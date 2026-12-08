@@ -162,11 +162,13 @@ export async function handleMcp(request: Request) {
     status: 500, outcome: "ok", duration_ms: 0,
   };
   let response: Response;
+  let tokenVerified = false;
   try {
     if (!["POST", "GET", "OPTIONS"].includes(request.method)) {
       throw new McpError(405, "method_not_allowed", "Use POST for MCP requests.");
     }
     const claims = await verifyMcpBearer(authorization);
+    tokenVerified = true;
     log.client = clientLabel(claims.client_id);
     const auth = await admitMcpCaller(claims, opaqueKey("admission", claims.sub));
     if (request.headers.has("origin") || request.headers.has("sec-fetch-site")) {
@@ -193,6 +195,7 @@ export async function handleMcp(request: Request) {
   }
   log.status = response.status;
   log.duration_ms = Math.round(performance.now() - started);
-  recordCall(log);
+  if (tokenVerified) recordCall(log);
+  else console.info(JSON.stringify(log));
   return response;
 }

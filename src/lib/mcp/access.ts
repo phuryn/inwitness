@@ -27,7 +27,7 @@ export function opaqueKey(purpose: string, value: string) {
   return createHmac("sha256", getServerEnv().CLERK_SECRET_KEY).update(purpose).update("\0").update(value).digest("hex");
 }
 
-const header = z.object({ typ: z.literal("at+jwt"), alg: z.literal("RS256"), kid: z.string().min(1).max(128) });
+const header = z.object({ typ: z.enum(["at+jwt", "application/at+jwt"]), alg: z.literal("RS256"), kid: z.string().min(1).max(128) });
 const claims = z.object({
   iss: z.string(), aud: z.union([z.string(), z.array(z.string())]),
   sub: z.string().regex(/^user_[A-Za-z0-9]+$/).max(128),

@@ -109,28 +109,45 @@ beforeEach(() => {
   mocks.receipt.mockResolvedValue({ data: null, error: null });
   mocks.log.mockResolvedValue({ error: null });
   mocks.after.length = 0;
+  vi.spyOn(console, "info").mockImplementation(() => {});
 });
 
 afterEach(() => {
   vi.resetAllMocks();
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
-it("challenges missing credentials on POST, GET and OPTIONS before processing any body", async () => {
+it("logs missing, malformed and invalid credentials and disallowed methods only to the console", async () => {
   for (const [method, handle] of [["POST", POST], ["GET", GET], ["OPTIONS", OPTIONS]] as const) {
     const response = await handle(request(method, undefined, null));
     expect(response.status).toBe(401);
     expect(response.headers.get("www-authenticate")).toBe('Bearer resource_metadata="' + metadata + '"');
     expect(response.headers.get("access-control-allow-origin")).toBeNull();
   }
-  expect((await DELETE(request("DELETE", undefined, "invalid"))).status).toBe(405);
+  expect((await DELETE(request("DELETE"))).status).toBe(405);
   expect(mocks.jwks).not.toHaveBeenCalled();
-  await Promise.all(mocks.after.map((work) => work()));
-  expect(mocks.log.mock.calls.map(([log]) => log.outcome)).toEqual([
-    "authentication_required", "authentication_required", "authentication_required", "method_not_allowed",
-  ]);
+  for (const bearer of ["malformed", token({ exp: 1 })]) {
+    expect((await POST(request("POST", rpc("ping"), bearer, { "mcp-method": "caller-provided" }))).status).toBe(401);
+  }
+  expect(mocks.after).toHaveLength(0);
+  expect(mocks.log).not.toHaveBeenCalled();
+  const expected = [
+    ["POST", 401, "authentication_required", null],
+    ["GET", 401, "authentication_required", null],
+    ["OPTIONS", 401, "authentication_required", null],
+    ["DELETE", 405, "method_not_allowed", null],
+    ["POST", 401, "invalid_token", "other"],
+    ["POST", 401, "invalid_token", "other"],
+  ];
+  expect(vi.mocked(console.info).mock.calls.map(([line, ...extra]) => [JSON.parse(line), ...extra])).toEqual(
+    expected.map(([http_method, status, outcome, method_header]) => [{
+      http_method, status, outcome, method_header, rpc_method: null, protocol_version: null,
+      tool: null, client: null, duration_ms: expect.any(Number),
+    }]),
+  );
 });
 
 it("links both resource documents to the exact endpoint and fails closed on a mismatched issuer relay", async () => {
@@ -150,6 +167,7 @@ it("links both resource documents to the exact endpoint and fails closed on a mi
 it("pins JWT type, issuer, audience and expiration and throttles arbitrary key IDs", async () => {
   const message = rpc("ping");
   expect((await POST(request("POST", message))).status).toBe(200);
+  expect((await POST(request("POST", message, token({}, { typ: "application/at+jwt" })))).status).toBe(200);
   for (const invalid of [token({ aud: origin }), token({ iss: origin }), token({ exp: 1 }),
     token({}, { typ: "JWT" }), token({}, { kid: "unknown" }), token({}, { kid: "different" })]) {
     const response = await POST(request("POST", message, invalid));
@@ -157,7 +175,7 @@ it("pins JWT type, issuer, audience and expiration and throttles arbitrary key I
     expect(response.headers.get("www-authenticate")).toContain('error="invalid_token"');
   }
   expect(mocks.jwks).toHaveBeenCalledTimes(1);
-  expect(mocks.member).toHaveBeenCalledTimes(1);
+  expect(mocks.member).toHaveBeenCalledTimes(2);
 });
 
 it("treats a JWKS outage as retryable and coalesces failed refreshes", async () => {
@@ -246,6 +264,9 @@ it("publishes four complete tool contracts and checks them against the real rout
   const listed = (await response.json()).result.tools as ReturnType<typeof listTools>;
   expect(listed).toEqual(listTools());
   expect(listed).toHaveLength(4);
+  expect(listed.find(({ name }) => name === "send_from_template")?.inputSchema).toMatchObject({ properties: {
+    values: { description: "Provide non-empty text for every sender field_id from list_templates." },
+  } });
   expect(JSON.stringify(listed).length).toBeLessThan(8000);
   expect(listed.map(({ name }) => name).sort()).toEqual(Object.keys(mcpFaqCapabilities).sort());
   const html = renderToStaticMarkup(<Landing upload={{ megabytes: 18, pages: 500 }} />);
@@ -320,7 +341,8 @@ it("returns app refusals in tool results, keeps retry headers, and never logs ca
   expect(Number(limited.response.headers.get("retry-after"))).toBeGreaterThan(0);
   expect(JSON.parse(limited.result.content[0].text)).toMatchObject({ error: { code: "daily_recipient_limit", retry_after: expect.any(Number) } });
   await Promise.all(mocks.after.map((work) => work()));
-  expect(mocks.log).toHaveBeenCalledTimes(2);
+  expect(mocks.log.mock.calls.map(([log]) => log.outcome)).toEqual(["not_found", "daily_recipient_limit"]);
+  expect(console.info).not.toHaveBeenCalled();
   expect(JSON.stringify(mocks.log.mock.calls)).not.toMatch(/signer@example|private|user_example|workspace|https:/);
 });
 

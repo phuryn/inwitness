@@ -48,7 +48,7 @@ Operators upgrading existing local or CI environments must now set:
 | `b3.integration.test.ts` | Concurrent signer finishes, canonical PDF reuse on retry, intermediate progress mail, ordered turn release, reminders, deadlines, bounce webhooks, signer correction, and completion certificate issuance |
 | `boundaries.integration.test.ts` | Cross-tenant and unauthorized denials across member pages, API routes, server actions, upload finalize limits (18 MB / 500 pages), oversized PDF redirects, and SQL RPC scope checks |
 | `library.integration.test.ts` | Nested folders, cycle rejection, non-empty delete refusal, independent library copies, version replacement, and agreement filing |
-| `templates.integration.test.ts` | Template creation/revision locking, role defaults, sender-filled values, Use snapshots, folder destination protection, and usage increments |
+| `templates.integration.test.ts` | Template creation/revision locking, role defaults, sender-filled values, Use snapshots, folder destination protection, usage increments, and MCP send receipts, replay, conflicts and refusal before draft creation |
 | `team.integration.test.ts` | Admin **Everyone** visibility, member removal provenance preservation, and atomic `take_over_agreement` |
 | `workspace-usage.integration.test.ts` | Shared daily/monthly sending allowances, UTC distinct recipient budget, local timezone resets, milestone notices (400/500), practice sample daily cap, and company details |
 | `launch-erasure.integration.test.ts` | Agreement and workspace erasure, final export, report-link and alert survival, operator review, sending pause across outbound paths, and the workspace-wide completed-copy budget |

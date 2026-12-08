@@ -490,6 +490,9 @@ export async function startTemplateDraft(
   const params = parsed.data;
   if (params.revision !== template.revision) throw new AgreementInputError(t("templates.stale"));
   const definition = templateDefinitionSchema.parse(template.definition);
+  if (sendRequest && definition.values.some(({ id }) => !Object.hasOwn(params.values, id) || !params.values[id])) {
+    throw new AgreementInputError(t("templates.mcpValuesRequired"));
+  }
   if (sendRequest && (params.replacementId || params.folderId !== undefined ||
       Object.keys(params.people).length !== definition.roles.length ||
       definition.roles.some(({ id }) => !Object.hasOwn(params.people, id)) ||

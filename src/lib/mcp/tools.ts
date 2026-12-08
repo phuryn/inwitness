@@ -29,7 +29,7 @@ const receiptInput = z.strictObject({
     email: z.email().trim().max(254).describe("Email address that should receive the invitation or signed copy."),
   }).describe("The person assigned to a template role.")).describe("Map every role_id from list_templates to a person, including copy roles."),
   values: z.record(z.string().min(1).max(128), z.string().trim().max(255).describe("Text to place on the signing PDF."))
-    .describe("Map field_id values from list_templates to text. Omit a field to leave it blank."),
+    .describe("Provide non-empty text for every sender field_id from list_templates."),
   message: z.string().trim().max(5000).optional().describe("Optional note included in signing invitations."),
   deadline_days: z.number().int().min(1).max(MAX_SCHEDULE_DAYS).optional()
     .describe("Days from sending until signing closes. Defaults to " + defaultSigningSchedule.deadlineDays + "."),

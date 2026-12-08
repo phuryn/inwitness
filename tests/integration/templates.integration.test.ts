@@ -4,6 +4,7 @@ import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { Client } from "pg";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { GET as templateFile } from "@/app/templates/[id]/file/route";
+import { en } from "@/i18n/en";
 import { setSessionVerifierForTesting, type MemberProfile, type VerifiedMemberAuth } from "@/lib/auth/session";
 import {
   copyMemberAgreement, readAgreement, sendMemberDraft, startTemplateDraft, updateMemberDraft, voidMemberAgreement,
@@ -17,6 +18,7 @@ import {
   createTemplate, deleteTemplate, editTemplate, fromAgreementDocument, listTemplates, requireOwnedDocument, requireTemplate,
 } from "@/lib/data/real/templates";
 import type { TemplateSettings } from "@/lib/domain/templates";
+import { tools } from "@/lib/mcp/tools";
 import { makeSealTestIdentity, startSealTestTsa } from "../fixtures/seal-test-ca.mjs";
 import { connectDevDb, createAdminSupabaseForTest } from "./db-client";
 
@@ -80,17 +82,19 @@ function trackPdf(prefix: string) {
   objectPaths.add(`${prefix}/original.pdf`);
 }
 
-async function fixture(valueRect = { page: 1, x: 30, y: 160, width: 180, height: 28 }) {
+async function fixture({ auth = owner, signInOrder = false,
+  valueRect = { page: 1, x: 30, y: 160, width: 180, height: 28 },
+} = {}) {
   const pdf = await PDFDocument.create();
   pdf.addPage([420, 300]);
-  const upload = await saveUploadedDocument(owner, "Template source.pdf", new Uint8Array(await pdf.save()));
-  const file = fromAgreementDocument(await requireOwnedDocument(owner, upload.id));
-  const folderId = await editFolder(owner, "create", null, null, "Clients");
-  const saveFolderId = await editFolder(owner, "create", null, folderId, "To sign");
+  const upload = await saveUploadedDocument(auth, "Template source.pdf", new Uint8Array(await pdf.save()));
+  const file = fromAgreementDocument(await requireOwnedDocument(auth, upload.id));
+  const folderId = await editFolder(auth, "create", null, null, "Clients");
+  const saveFolderId = await editFolder(auth, "create", null, folderId, "To sign");
   const settings: TemplateSettings = {
     name: "Reusable service contract", language: "Polish", folderId, saveFolderId,
     definition: {
-      signInOrder: false,
+      signInOrder,
       roles: [{ id: "signer", label: "Contractor", kind: "signer",
         defaultPerson: { name: "Template Sender", email: "sender@example.test" } }],
       fields: [{ id: "signature", signerId: "signer", type: "signature", required: true,
@@ -98,8 +102,8 @@ async function fixture(valueRect = { page: 1, x: 30, y: 160, width: 180, height:
       values: [{ id: "rate", label: "Rate", rect: valueRect }],
     },
   };
-  const id = await createTemplate(owner, profile(owner).member.name, file, settings);
-  trackPdf(`${owner.workspaceId}/library/${id}`);
+  const id = await createTemplate(auth, profile(auth).member.name, file, settings);
+  trackPdf(`${auth.workspaceId}/library/${id}`);
   return { id, settings, file };
 }
 
@@ -194,6 +198,52 @@ it("counts a committed Send once and keeps draft and sent copies after template 
   expect(sha256(new Uint8Array(await stored.data!.arrayBuffer()))).toBe(sent.document.sha256);
 });
 
+it("sends an MCP template once, replays its receipt, and refuses changed or incomplete input", async () => {
+  vi.stubEnv("EMAIL_TRANSPORT", "mailbox");
+  vi.stubEnv("APP_BASE_URL", "https://example.test");
+  vi.stubEnv("DEV_PREVIEW_ORIGIN", undefined);
+  try {
+    const auth = await member();
+    // Ordering queues an invitation for the verified sender without an external signer lookup.
+    const { id: templateId } = await fixture({ auth, signInOrder: true });
+    const { name, email } = profile(auth).member;
+    const input = { template_id: templateId, request_id: randomUUID(), people: { signer: { name, email } } };
+    const send = (values: Record<string, string>) => tools.send_from_template.run({ auth, headers }, { ...input, values });
+    const agreements = () => db.query("select id, status from public.agreements where workspace_id = $1", [auth.workspaceId]);
+    const receipts = () => db.query<{ request_id: string; agreement_id: string; sent_at: Date }>(
+      "select request_id, agreement_id, sent_at from public.mcp_send_requests where workspace_id = $1", [auth.workspaceId],
+    );
+    const invitations = () => db.query(`select id, agreement_id from public.email_outbox
+      where workspace_id = $1 and kind = 'signing_request'`, [auth.workspaceId]);
+
+    const incompleteValues: Record<string, string>[] = [{}, { rate: "   " }];
+    for (const values of incompleteValues) {
+      await expect(send(values)).rejects.toMatchObject({
+        code: "agreement_input", message: en["templates.mcpValuesRequired"],
+      });
+      expect((await agreements()).rows).toEqual([]);
+      expect((await receipts()).rows).toEqual([]);
+    }
+
+    const values = { rate: "EUR 500" };
+    const sent = await send(values);
+    expect(sent.url).toBe(`https://example.test/agreements/${sent.agreement_id}`);
+    const originalInvitations = (await invitations()).rows;
+    expect(originalInvitations).toEqual([{ id: expect.any(String), agreement_id: sent.agreement_id }]);
+
+    expect(await send(values)).toEqual(sent);
+    await expect(send({ rate: "EUR 600" })).rejects.toMatchObject({ status: 409, code: "request_conflict" });
+    expect((await invitations()).rows).toEqual(originalInvitations);
+    expect((await agreements()).rows).toEqual([{ id: sent.agreement_id, status: "waiting" }]);
+    expect((await receipts()).rows).toEqual([{
+      request_id: input.request_id, agreement_id: sent.agreement_id, sent_at: new Date(sent.sent_at),
+    }]);
+    expect(await requireTemplate(auth, templateId)).toMatchObject({ used_count: 1 });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 it("copies a sent template agreement after template deletion and signs only the changed value", async () => {
   const [{ env }, tsa] = await Promise.all([makeSealTestIdentity(), startSealTestTsa()]);
   for (const [name, value] of Object.entries({ ...env, SEAL_TSA_URLS: tsa.url, EMAIL_TRANSPORT: "mailbox" })) {
@@ -202,7 +252,7 @@ it("copies a sent template agreement after template deletion and signs only the 
   try {
     const sender = profile(owner);
     const valueRect = { page: 1, x: 0, y: 0, width: 420, height: 24 };
-    const { id: templateId, settings } = await fixture(valueRect);
+    const { id: templateId, settings } = await fixture({ valueRect });
     const oldRate = "EUR 4,200";
     const newRate = "EUR 5,600";
     const original = await startTemplateDraft(owner, sender, templateId, {
