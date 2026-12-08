@@ -1353,7 +1353,7 @@ export const en = {
   "landing.faq.mcp.chatgpt": "ChatGPT",
   "landing.faq.mcp.chatgpt1": "In ChatGPT on the web, open Plugins, choose +, then Add custom MCP server.",
   "landing.faq.mcp.chatgpt2": "Name it Inwitness, paste the URL above as the Server URL and choose OAuth.",
-  "landing.faq.mcp.chatgpt3": "Confirm the warning, choose Create as a plugin, install it and sign in to Inwitness when asked.",
+  "landing.faq.mcp.chatgpt3": "Confirm the warning, choose Create as a plugin and install it, then sign in to Inwitness and pick your organization.",
   "landing.faq.mcp.claude": "Claude",
   "landing.faq.mcp.claude1": "Open Customize → Connectors and choose + Add → Add custom connector. On Team and Enterprise plans, an owner adds it in Organization settings → Connectors.",
   "landing.faq.mcp.claude2": "Paste the URL above, choose Continue, keep OAuth as the sign-in method and choose Add.",
