@@ -22,6 +22,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 - **Design system:** screens compose `design/kit.css` from `design/tokens.css`; `design/README.md` documents the kit and contrast floors. The static artboards in `design/artboards/` are read-only design references. Any new raw colour, spacing or size value belongs in `design/tokens.css`, and any new reusable primitive belongs in `design/kit.css` (documented in `design/README.md`). Both light and dark themes must work.
 - **Copy and formatting:** all UI and email strings live in `src/i18n/en.ts`; dates format as `"2 Dec 2026"`.
 - **Product references:** start with `docs/product/brief.md`, `docs/flows.md` and `docs/product/decisions.md`. The approved artboards are read-only.
+- **Help guides:** Update a journey's guide in the same change as the journey. See `src/lib/guides.ts` and `tests/guides.test.tsx`.
 - **Schema changes:** write new SQL files under `supabase/migrations/`; never edit a migration that has already been applied.
 - **Secrets and live environments:** never commit `.env` files, keys, tokens or certificates, and never point local tests at production credentials.
 

@@ -22,6 +22,7 @@ Railway runs `web`, the private `gotenberg` service and the email-drain cron in 
 | Route | Behavior and check |
 |---|---|
 | `/`, `/privacy`, `/terms`, `/dpa`, `/how-signing-works` | Public. The member-home button uses Clerk's client activity cookie for its label. |
+| `/guides`, `/guides/[slug]` | Public member help in the shared public shell. The registry drives the index, guide metadata and sitemap. Unknown guide slugs return 404. |
 | `/sub-processors` | Permanent redirect to `/privacy#sub-processors`. |
 | `/report/[token]` | Public bearer page and same-origin action. The credential authorizes only a report against its agreement. |
 | `GET /api/organization/export` | Same-origin request from an admin of the active workspace. Streams a ZIP of completed agreement file pairs and records a completed export for the admin. |
@@ -145,7 +146,7 @@ The new worker claims completion receipts only after the certificate is publishe
 
 ## Public launch, erasure and abuse
 
-The passive public pages (`/`, the legal pages, `/how-signing-works`, reports and public signing or download surfaces) use the root theme and Clerk nonce policy. They make no application session read and load no Clerk client. The auth entry points and member routes mount the nonce-aware Clerk provider where their components need it. Pricing on the landing reads the singleton from `agreement_limit_defaults`. Its certificate image was rendered with the same PDF drawing code using sample data. [Metadata](seo.md)
+The passive public pages (`/`, the legal pages, `/how-signing-works`, `/guides` and its articles, reports and public signing or download surfaces) use the root theme and Clerk nonce policy. They make no application session read and load no Clerk client. The auth entry points and member routes mount the nonce-aware Clerk provider where their components need it. Pricing on the landing reads the singleton from `agreement_limit_defaults`. Its certificate image was rendered with the same PDF drawing code using sample data. [Metadata](seo.md)
 
 The public `/try` demo uses the regular signing experience with a fresh sample store for each visit and persistence disabled. The proxy gives it a nonce policy with same-origin connections and skips identity middleware. The demo reads bundled assets and updates consent, fields and the signature in page memory. Finish links to the pre-rendered Fernhill signed PDF and certificate under `public/samples/completed/`.
 

@@ -156,6 +156,64 @@ test("the old sub-processors URL permanently redirects to the table in the publi
   await expect(page.getByText(/openid, email, profile/)).toBeVisible();
 });
 
+test("the public guides link to each article and reflow in a single column", async ({ page }) => {
+  const viewport = page.viewportSize()!;
+  if (viewport.width < 768) await page.setViewportSize({ ...viewport, width: 320 });
+
+  async function checkLayout(selector: string) {
+    await page.evaluate(() => document.fonts.ready);
+    const { clientWidth, scrollWidth } = await page.evaluate(() => ({
+      clientWidth: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth,
+    }));
+    expect(scrollWidth).toBe(clientWidth);
+    for (const link of await page.getByRole("main").getByRole("link").all()) {
+      expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    }
+    const blocks = await page.locator(selector).evaluateAll((elements) =>
+      elements.map((element) => {
+        const { left, right, top, bottom } = element.getBoundingClientRect();
+        return { left, right, top, bottom };
+      }),
+    );
+    expect(blocks.length).toBeGreaterThan(0);
+    for (const [index, block] of blocks.entries()) {
+      expect(block.left).toBe(blocks[0].left);
+      expect(block.right).toBeLessThanOrEqual(clientWidth);
+      if (index > 0) expect(block.top).toBeGreaterThanOrEqual(blocks[index - 1].bottom);
+    }
+  }
+
+  async function checkMetadata(path: string) {
+    const response = await page.request.get(path);
+    expect(response.status()).toBe(200);
+    expect(response.headers()["x-robots-tag"]).toBe("noindex, nofollow");
+    const head = (await response.text()).split("</head>")[0];
+    expect(head).toMatch(/<title>[^<]+<\/title>/u);
+    expect(head).toContain('<meta name="description" content="');
+    expect(head).toContain(`<link rel="canonical" href="https://inwitness.app${path}"`);
+    expect(head).toContain(`<meta property="og:url" content="https://inwitness.app${path}"`);
+    expect(head).toContain('<meta property="og:image" content="https://inwitness.app/social-image.png"');
+    expect(head).toContain('<meta name="twitter:card" content="summary_large_image"');
+  }
+
+  await checkMetadata("/guides");
+  await page.goto("/guides");
+  await expect(page.getByRole("heading", { name: "Guides", exact: true })).toBeVisible();
+  await checkLayout("main li");
+  const guides = await page.getByRole("main").getByRole("list").getByRole("link").evaluateAll((links) =>
+    links.map((link) => ({ path: link.getAttribute("href")!, title: link.textContent! })),
+  );
+  for (const guide of guides) {
+    await checkMetadata(guide.path);
+    await page.getByRole("main").getByRole("link", { name: guide.title, exact: true }).click();
+    await expect(page.getByRole("heading", { name: guide.title, level: 1 })).toBeVisible();
+    await checkLayout("main article > section");
+    await page.getByRole("main").getByRole("link", { name: "Guides", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Guides", exact: true })).toBeVisible();
+  }
+  expect((await page.request.get("/guides/unknown-guide")).status()).toBe(404);
+});
+
 test("landing sections have working anchors and fit narrow viewports", async ({ page }) => {
   await page.goto("/");
   const sections = [

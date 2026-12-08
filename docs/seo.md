@@ -2,12 +2,13 @@
 
 Current implementation, 8 Dec 2026.
 
-Next serves titles and descriptions from the English translation file. The six public pages each have a canonical link, Open Graph and Twitter metadata, and JSON-LD in the served HTML. All public page URLs and the shared social image use the production origin.
+Next serves titles and descriptions from the English translation file. The indexed public pages each have a canonical link, Open Graph and Twitter metadata, and JSON-LD in the served HTML. All public page URLs and the shared social image use the production origin.
 
 | Route | Intended discovery | Metadata data source |
 |---|---|---|
 | `/` | Indexable on production | Product title and description, WebSite and SoftwareApplication data |
 | `/privacy`, `/terms`, `/dpa`, `/how-signing-works`, `/try` | Indexable on production | Page-specific title, description and WebPage data |
+| `/guides`, `/guides/[slug]` | Indexable on production | The guide registry supplies each title and summary for page and share metadata |
 | `/sub-processors` | Permanent redirect to `/privacy#sub-processors` | Canonical and other metadata come from the privacy policy |
 | `/sign-in`, `/sign-up`, member routes, bearer pages and mailbox | Noindex | Shared robots metadata and route-specific titles |
 
@@ -22,8 +23,8 @@ Next.js serves the SVG tab icon at `/icon.svg`, the 16, 32 and 48 px fallback at
 
 ## Crawling and indexing
 
-The configured `APP_BASE_URL` controls discovery. A configured origin of `https://inwitness.app` enables indexing for the six public pages. The request’s Host header has no effect on that decision.
+The configured `APP_BASE_URL` controls discovery. A configured origin of `https://inwitness.app` enables indexing for the public pages above. The request’s Host header has no effect on that decision.
 
 - Production `/robots.txt` allows `/` and disallows the member prefixes `/agreements`, `/library` and `/templates` and the token prefixes `/sign/`, `/download/` and `/report/`. It also disallows `/api/`, `/sign-in`, `/sign-up`, `/dev`, `/health` and `/ready`. Token pages still serve `noindex, nofollow`.
-- The production crawler file points to `https://inwitness.app/sitemap.xml`. The sitemap lists the six canonical public pages, including `/try`. Update a page’s content revision date in `src/lib/public-metadata.ts` alongside changes to its copy.
+- The production crawler file points to `https://inwitness.app/sitemap.xml`. The sitemap includes the public page list and every registered guide. Update content revision dates with changes to the copy in the corresponding registry, `src/lib/public-metadata.ts` or `src/lib/guides.ts`.
 - Preview and development HTML pages serve `noindex, nofollow`, with the same directive in `X-Robots-Tag` on page responses handled by the proxy. The crawler file disallows all URLs and the sitemap is empty. Verify discovery on the deployed host during launch. [Google’s indexing guidance](https://developers.google.com/search/docs/crawling-indexing/block-indexing)

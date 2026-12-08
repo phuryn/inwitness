@@ -99,6 +99,7 @@
 .hb-prose h2{font-family:var(--hb-font-title);font-size:var(--hb-text-lg);font-weight:var(--hb-weight-semibold);line-height:var(--hb-leading-tight);margin-top:var(--hb-space-3)}
 .hb-prose ul{display:grid;gap:var(--hb-space-2);list-style:disc;padding-left:var(--hb-space-5)}
 .hb-prose ol{display:grid;gap:var(--hb-space-2);list-style:decimal;padding-left:var(--hb-space-5)}
+.hb-prose-link{display:inline-flex;align-items:center;min-height:var(--hb-control-h)}
 
 /* public landing page */
 .hb-site-main.hb-site-main-full{max-width:none;padding:0}

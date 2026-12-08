@@ -2,12 +2,16 @@
 import type { Metadata, MetadataRoute } from "next";
 import { NextRequest, NextResponse } from "next/server";
 import { afterEach, expect, it, vi } from "vitest";
+import { guidePath, guides, guidesIndex } from "@/lib/guides";
 
 vi.mock("@clerk/nextjs/server", () => ({ clerkMiddleware: () => async () => NextResponse.next() }));
 
 const production = "https://inwitness.app";
 const development = "https://preview.example.test";
-const urls = ["/", "/privacy", "/terms", "/dpa", "/how-signing-works", "/try"];
+const urls = [
+  "/", "/privacy", "/terms", "/dpa", "/how-signing-works", "/try", guidesIndex.path,
+  ...guides.map(({ slug }) => guidePath(slug)),
+];
 const tokenPages = [
   "/src/app/sign/[token]/page.tsx",
   "/src/app/download/[token]/files/page.tsx",
@@ -27,7 +31,12 @@ function configure(baseUrl: string) {
   vi.stubEnv("APP_BASE_URL", baseUrl);
 }
 
-function pageMetadata(path: string) {
+async function pageMetadata(path: string) {
+  const guide = guides.find(({ slug }) => guidePath(slug) === path);
+  if (guide) {
+    const { generateMetadata } = await import("@/app/guides/[slug]/page");
+    return generateMetadata({ params: Promise.resolve({ slug: guide.slug }), searchParams: Promise.resolve({}) });
+  }
   return pages[`/src/app${path === "/" ? "" : path}/page.tsx`]().then(({ metadata }) => metadata);
 }
 
@@ -43,6 +52,19 @@ it.each([development, production])("sets the public robots metadata from the con
   for (const page of await Promise.all(urls.map(pageMetadata))) {
     expect(page.robots).toMatchObject({ index, follow: index });
   }
+});
+
+it.each([guidesIndex, ...guides])("uses registry copy in search and share metadata for $title", async (entry) => {
+  configure(production);
+  const { t } = await import("@/i18n");
+  const path = "slug" in entry ? guidePath(entry.slug) : entry.path;
+  const title = `${t(entry.title)} · ${t("app.name")}`;
+  const description = t(entry.summary);
+  expect(await pageMetadata(path)).toMatchObject({
+    title, description,
+    openGraph: { title, description, url: production + path },
+    twitter: { title, description, card: "summary_large_image" },
+  });
 });
 
 it.each([

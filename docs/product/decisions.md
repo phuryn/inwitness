@@ -24,3 +24,17 @@ This log records key decisions made during implementation. See the [product brie
 | D20 | 8 Dec 2026 | Offer personal recent agreements, agreement and signer status, workspace template roles and fields, and sending from a template with a caller-provided retry ID. Agents can never delete, void, decline, remind, change members, roles or settings, close the workspace, manage the library, upload files or download files. | Reopen if an additional agent action is explicitly approved. |
 | D21 | 8 Dec 2026 | Use the same server-side data functions as the app and publish no REST API in this version. | Reopen when there is a concrete REST client requirement. |
 | D22 | 8 Dec 2026 | Use Railway's edge for the hosted service and make the Cloudflare Tunnel reference topology an explicit opt-in. | Reopen if the hosted service changes ingress. This updates D17's ingress choice. |
+| D23 | 8 Dec 2026 | Publish [task-based help for members](#member-help-guides). Give outside signers a plain line of help on the signing screen in stage 3. | Keep help close to the job each person is doing. |
+
+### Member help guides
+
+The owner chose six guides, one per member job.
+
+1. Send an agreement for signature.
+2. Add signers and set the signing order.
+3. Create and use a template.
+4. Track an agreement, including reminders, correcting a signer and closing an agreement.
+5. Download and check the signed PDF. Link to `/how-signing-works` for verification.
+6. Connect ChatGPT or Claude.
+
+Guides are text-only, cover shipped behavior and use a scannable index without site search. The landing header omits Help. The footer links and the outside signer's help line land in stage 3.

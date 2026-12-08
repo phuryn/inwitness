@@ -266,6 +266,32 @@ export const en = {
   "public.nav.signIn": "Sign in",
   "public.nav.openAgreements": "Go to agreements",
   "public.nav.ariaLabel": "Public navigation",
+  "guides.title": "Guides",
+  "guides.summary": "Step-by-step help for sending and managing agreements in Inwitness.",
+  "guides.send.title": "Send an agreement for signature",
+  "guides.send.summary": "Upload a PDF or Word file, add signers, and place fields before you send.",
+  "guides.send.upload": "Upload your document",
+  "guides.send.start":
+    "On the Agreements welcome screen, choose {sendDocument}. From the agreements list, open {newAgreement} and choose {sendForSignature}.",
+  "guides.send.uploadFile":
+    "Choose {upload} to pick a PDF or Word file. When the file appears in your draft, check the agreement title.",
+  "guides.send.fileLimits":
+    "You can upload a file up to {maxUploadMb} MB. The PDF that goes out for signature can have up to {maxPdfPages} pages.",
+  "guides.send.people": "Add the people who need to sign",
+  "guides.send.addPeople":
+    "Enter each signer’s name and email address, then choose {addSigner}. You’re included as a signer to start with. Choose {removeSelf} if you’re only sending.",
+  "guides.send.addCopies":
+    "Enter the email address of anyone who only needs the signed document and choose {addCopy}. Choose {nextFields} to open the document and place fields.",
+  "guides.send.fields": "Place fields on the document",
+  "guides.send.placeFields":
+    "Use {placingFor} to choose a signer. On a phone, open the field palette. Choose {signature}, then move the field where that person should sign. Add any other fields they need to fill in.",
+  "guides.send.reviewNext":
+    "Give each signer a signature field. Choose {nextReview} to check the agreement.",
+  "guides.send.review": "Review and send",
+  "guides.send.checkAndSend":
+    "Check the document, people, email message and signing schedule. Use the send button at the bottom. It shows the signer’s name or how many signers you’re sending to.",
+  "guides.send.afterSending":
+    "The agreement page opens so you can follow who has signed. If you’re signing by yourself, choose {signNow} on the review screen to go straight to signing.",
   "public.footer.navAriaLabel": "Site",
   "public.footer.privacy": "Privacy policy",
   "public.footer.terms": "Terms",

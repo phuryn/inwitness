@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { t } from "@/i18n";
+import type { guidePath, guidesIndex } from "@/lib/guides";
 
 export const productionSite = "https://inwitness.app";
 
@@ -13,7 +14,7 @@ export const publicPages = {
   "/try": "2026-12-08",
 } as const;
 
-export type PublicPath = keyof typeof publicPages;
+export type PublicPath = keyof typeof publicPages | typeof guidesIndex.path | ReturnType<typeof guidePath>;
 
 export function isProductionSite() {
   return URL.parse(process.env.APP_BASE_URL?.trim() ?? "")?.href === productionSite + "/";
