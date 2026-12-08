@@ -19,6 +19,13 @@ describe("proxy matcher", () => {
     clerkHandler.mockClear();
   });
 
+  it("leaves MCP bearer authentication and public OAuth discovery to the route handlers", () => {
+    for (const path of ["/mcp", "/mcp/", "/.well-known/oauth-protected-resource/mcp",
+      "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server"]) {
+      expect(pattern.test(path), path).toBe(false);
+    }
+  });
+
   it("keeps the landing pictures and other public assets out of Clerk", () => {
     for (const path of ["/landing/pic-01-hero-light@2x.webp", "/samples/certificate-preview.webp", "/brand/inwitness-mark.svg"]) {
       expect(pattern.test(path), path).toBe(false);

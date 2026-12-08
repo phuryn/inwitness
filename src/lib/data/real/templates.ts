@@ -40,19 +40,39 @@ export function templateCard(auth: VerifiedMemberAuth, row: CardRow) {
 
 export type TemplateCard = ReturnType<typeof templateCard>;
 
-export async function listTemplates(auth: VerifiedMemberAuth, folder?: string | null) {
+async function* templatePages(auth: VerifiedMemberAuth, folder: string | null | undefined, size: number, start = 0) {
   requireWorkspaceAccess(auth.workspaceId, auth, "documents:read");
   if (folder !== undefined) await requireFolder(auth, folder);
   const query = getSupabaseAdmin().from("templates").select(cardColumns)
     .eq("workspace_id", auth.workspaceId).order("updated_at", { ascending: false }).order("id");
   const scoped = folder === undefined ? query : folder === null ? query.is("folder_id", null) : query.eq("folder_id", folder);
-  const rows: TemplateCard[] = [];
-  for (let offset = 0; ; offset += 500) {
-    const { data, error } = await scoped.range(offset, offset + 499);
+  for (let offset = start; ; offset += size) {
+    const { data, error } = await scoped.range(offset, offset + size - 1);
     checkDb(error);
-    rows.push(...(data ?? []).map((row) => templateCard(auth, row)));
-    if (!data || data.length < 500) return rows;
+    yield data ?? [];
+    if (!data || data.length < size) return;
   }
+}
+
+export async function listTemplates(auth: VerifiedMemberAuth, folder?: string | null) {
+  const rows: TemplateCard[] = [];
+  for await (const page of templatePages(auth, folder, 500)) {
+    rows.push(...page.map((row) => templateCard(auth, row)));
+  }
+  return rows;
+}
+
+export async function listTemplateInputs(auth: VerifiedMemberAuth, offset: number, limit: number) {
+  for await (const page of templatePages(auth, undefined, limit + 1, offset)) {
+    return {
+      templates: page.slice(0, limit).map((row) => {
+        const { roles, values } = templateDefinitionSchema.parse(row.definition);
+        return { id: row.id, name: row.name, roles, values };
+      }),
+      nextOffset: page.length > limit ? offset + limit : null,
+    };
+  }
+  return { templates: [], nextOffset: null };
 }
 
 export async function requireTemplate(auth: VerifiedMemberAuth, id: string, write = false) {

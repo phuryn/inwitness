@@ -151,23 +151,25 @@ describe("Stage A1 screens", () => {
     expect(hero.getByText("Free for your whole organization. No credit card.")).toBeInTheDocument();
   });
 
-  it("uses the same eight questions and answers in the landing disclosures and FAQPage schema", async () => {
+  it("uses the same nine questions and answers in the landing disclosures and FAQPage schema", async () => {
     const { container } = render(<Landing daily={42} monthly={487} upload={{ megabytes: 18, pages: 500 }} />);
     const schema = JSON.parse(container.querySelector('#faq script[type="application/ld+json"]')!.textContent!);
     expect(schema["@type"]).toBe("FAQPage");
     const faq = screen.getByRole("region", { name: "Frequently asked questions" });
     const disclosures = [...faq.querySelectorAll("details")];
-    expect(disclosures).toHaveLength(8);
+    expect(disclosures).toHaveLength(9);
     const entries = [];
     for (const details of disclosures) {
       expect(details.open).toBe(false);
       await userEvent.click(details.querySelector("summary")!);
       expect(details.open).toBe(true);
       const question = details.querySelector("h3")!.textContent;
-      const answer = details.querySelector("p")!;
+      const answer = details.querySelector(".hb-details-body")!;
       expect(answer).toBeVisible();
+      const text = answer.matches("p") ? answer.textContent
+        : [...answer.querySelectorAll("p, li")].map((line) => line.textContent).join(" ");
       entries.push({
-        "@type": "Question", name: question, acceptedAnswer: { "@type": "Answer", text: answer.textContent },
+        "@type": "Question", name: question, acceptedAnswer: { "@type": "Answer", text },
       });
     }
     expect(schema.mainEntity).toEqual(entries);
@@ -181,7 +183,8 @@ describe("Stage A1 screens", () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/Supabase Pro daily backups for up to 7 days/)).toBeInTheDocument();
     expect(within(screen.getByRole("contentinfo")).getAllByRole("link").map((link) => link.getAttribute("href")))
-      .toEqual(["/privacy", "/terms", "/dpa", "/privacy#sub-processors", "https://status.staygreen.io/inwitness"]);
+      .toEqual(["/privacy", "/terms", "/dpa", "/privacy#sub-processors", "https://status.staygreen.io/inwitness",
+        "https://github.com/phuryn/inwitness"]);
     unmount();
 
     render(<TermsPage />);

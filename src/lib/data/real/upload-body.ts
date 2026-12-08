@@ -12,19 +12,29 @@ export class UploadLimitError extends AgreementInputError {
 }
 
 export async function readUpload(request: Pick<Request, "headers" | "body">) {
-  if (Number(request.headers.get("content-length")) > MAX_UPLOAD_BYTES) {
+  return readBoundedBody(request, MAX_UPLOAD_BYTES, () => new UploadLimitError(),
+    () => new AgreementInputError(t("wizard.people.pdfReadError")));
+}
+
+export async function readBoundedBody(
+  request: Pick<Request, "headers" | "body">, limit: number, tooLarge: () => Error, missingBody?: () => Error,
+) {
+  if (Number(request.headers.get("content-length")) > limit) {
     await request.body?.cancel().catch(() => undefined);
-    throw new UploadLimitError();
+    throw tooLarge();
   }
   const reader = request.body?.getReader();
-  if (!reader) throw new AgreementInputError(t("wizard.people.pdfReadError"));
-  const bytes = new Uint8Array(MAX_UPLOAD_BYTES);
+  if (!reader) {
+    if (missingBody) throw missingBody();
+    return new Uint8Array();
+  }
+  const bytes = new Uint8Array(limit);
   let length = 0;
   try {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) return bytes.subarray(0, length);
-      if (length + value.byteLength > MAX_UPLOAD_BYTES) throw new UploadLimitError();
+      if (length + value.byteLength > limit) throw tooLarge();
       bytes.set(value, length);
       length += value.byteLength;
     }

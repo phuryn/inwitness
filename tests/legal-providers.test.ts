@@ -10,10 +10,11 @@ describe("public processing disclosures", () => {
   it("names the providers reached by the app, its CSP and production ingress", () => {
     const source = readdirSync("src", { recursive: true, encoding: "utf8" })
       .filter((file) => /\.tsx?$/u.test(file)).map((file) => read("src/" + file)).join("\n");
-    // The vocabulary identifier and user-initiated links do not contact providers during rendering.
+    // The vocabulary identifier, user-initiated links and verified client ID comparison do not make outbound requests.
     const requestSource = source.replaceAll('"@context": "https://schema.org"', "")
       .replace('<a href="https://status.staygreen.io/inwitness" rel="noopener noreferrer"', "<a")
-      .replace(/<a\s+href="https:\/\/github\.com\/phuryn\/inwitness"\s+rel="noopener noreferrer"/u, "<a");
+      .replace(/<a\s+href="https:\/\/github\.com\/phuryn\/inwitness"\s+rel="noopener noreferrer"/u, "<a")
+      .replace('if (clientId === "https://chatgpt.com/oauth/client.json") return "ChatGPT";', "");
     const externalHosts = [...new Set([...requestSource.matchAll(/https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/giu)].map((match) => match[1]))]
       .filter((host) => host !== "inwitness.app").sort();
     const hostProviders = {

@@ -22,6 +22,7 @@
 | `PORT` | `8080` for Railway `web`. The start command consumes it and the cron and connector use that port on private DNS. | web | Railway service setting | Update callers when changing it | Low |
 | `RAILWAY_ENVIRONMENT_NAME` | Railway supplies the environment name. The app uses the `production` value to require `CLIENT_IP_SOURCE` and seal material at boot even if development keys are still in place, and refuses mailbox mode. | web | Railway | Managed by Railway | Low |
 | `RAILWAY_SOURCE_REPO` | **Required** GitHub `owner/repo` slug read by `.railway/railway.ts` when evaluating Railway IaC (`railway config plan` / `apply`). Refuses to evaluate when unset or malformed. | Railway IaC | Operator deployment config | Update if the deployment repository changes | Low |
+| `INGRESS` | Set to `cloudflare-tunnel` when evaluating Railway IaC to include the optional connector. The default omits it in all environments. | Railway IaC | Deployment configuration | Change when switching ingress topology | Low |
 | `EMAIL_TRANSPORT` | Optional server override. `mailbox` serves the configured app origin with development Clerk test keys, a matching `DEV_SUPABASE_HOST`, and a non-production environment. `postmark` requires both provider variables, HTTPS and an unset `DEV_PREVIEW_ORIGIN`. The app rejects invalid settings at build and startup. | server | Host environment | Redeploy to apply | Low |
 | `POSTMARK_SERVER_TOKEN` | Set with `POSTMARK_FROM_EMAIL` for real mail. The explicit `mailbox` mode ignores both settings. An unset `EMAIL_TRANSPORT` requires an empty token to use the local or tunnel mailbox. | server | Postmark server → API tokens | Rotate on the same Postmark server to preserve outbound reconciliation | High (can send mail and access delivery history) |
 | `POSTMARK_FROM_EMAIL` | Verified sender address for invitations, progress updates and completion copies (for example `Inwitness <notifications@example.com>`). Set with `POSTMARK_SERVER_TOKEN`. | server | Postmark verified sender domain | Verify the new sender before changing the address | Low |
@@ -64,7 +65,7 @@ Provider configuration and deployment settings are in [Integrations](integration
 
 Keep `RAILPACK_NODE_VERSION` unset so Railpack reads the exact `26.13.1` pin in `package.json` and `.nvmrc`. Use the matching Clerk publishable key at build and runtime. See [Deployment settings](integrations.md#deployment-settings) for each service, including the cron and tunnel connector variables.
 
-The hosted service runs on Railway's own edge with a custom domain and `CLIENT_IP_SOURCE=railway-edge`. Cloudflare provides DNS only and proxies no page requests. Cloudflare Tunnel is an optional alternative for operators who keep the app origin private.
+The hosted service runs on Railway's own edge with a custom domain and `CLIENT_IP_SOURCE=railway-edge`. Cloudflare provides DNS only and proxies no page requests. A private origin can use the optional Cloudflare Tunnel topology with `INGRESS=cloudflare-tunnel` at IaC evaluation and `CLIENT_IP_SOURCE=cloudflare-tunnel` at app runtime.
 
 ## Production deployment checklist
 

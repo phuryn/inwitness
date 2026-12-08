@@ -12,9 +12,12 @@ export async function POST(request: Request) {
     return new Response(null, { status: 404, headers });
   }
   try {
-    const { data, error } = await getSupabaseAdmin().rpc("run_agreement_schedule");
+    const db = getSupabaseAdmin();
+    const { data, error } = await db.rpc("run_agreement_schedule");
     if (error) return new Response(null, { status: 503, headers });
-    await Promise.all([drainErasureJobs(), sweepAbandonedUploads()]);
+    await Promise.all([drainErasureJobs(), sweepAbandonedUploads(), db.rpc("prune_mcp_records").then(({ error }) => {
+      if (error) console.error("mcp_retention_failed");
+    })]);
     return Response.json(data, { headers });
   } catch {
     return new Response(null, { status: 503, headers });

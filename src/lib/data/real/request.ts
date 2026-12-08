@@ -56,14 +56,19 @@ export function eventContext(headers: Pick<Headers, "get">) {
   };
 }
 
-export class AgreementInputError extends Error {}
+export class AgreementInputError extends Error {
+  constructor(message: string, readonly code = "agreement_input", readonly retryAt?: string) {
+    super(message);
+  }
+}
 export class SampleLimitError extends AgreementInputError {}
+export class SendRequestExistsError extends Error {}
 
 export function checkDb(error: { code?: string; message: string; details?: string } | null) {
   if (!error) return;
   if (error.code === "PT404") throw createNotFoundAuthzError();
   if (error.code === "PT429" && error.message === "workspace_sending_paused") {
-    throw new AgreementInputError(t("organization.sendingPaused"));
+    throw new AgreementInputError(t("organization.sendingPaused"), "workspace_sending_paused");
   }
   if (error.code === "PT429" && error.message === "signer_correction_limit") {
     throw new AgreementInputError(t("schedule.signerCorrectionLimit"));
@@ -72,12 +77,13 @@ export function checkDb(error: { code?: string; message: string; details?: strin
     throw new AgreementInputError(t("schedule.dailyCorrectionLimit"));
   }
   if (error.code === "PT429" && error.message === "daily_recipient_limit") {
-    throw new AgreementInputError(t("organization.dailyRecipientRefusal"));
+    throw new AgreementInputError(t("organization.dailyRecipientRefusal"), error.message);
   }
   if (error.code === "PT429" && error.message === "completed_copy_already_requested") {
     throw new AgreementInputError(t("proof.copyDuplicate"));
   }
   if (error.code === "PT409") {
+    if (error.message === "mcp_request_exists") throw new SendRequestExistsError();
     const conflicts = {
       stale_draft: "b2.staleDraft",
       void_before_delete: "erase.voidFirst",
@@ -90,10 +96,12 @@ export function checkDb(error: { code?: string; message: string; details?: strin
     const daily = error.message === "daily_agreement_limit";
     const sample = error.message === "daily_sample_limit";
     let date: string | undefined;
+    let retryAt: string | undefined;
     try {
       const { reset_at, timezone } = JSON.parse(error.details ?? "");
       if (typeof reset_at === "string" && Number.isFinite(Date.parse(reset_at)) && typeof timezone === "string") {
         date = formatDateTime(reset_at, timezone);
+        retryAt = reset_at;
       }
     } catch {
       // Older API responses can omit the structured reset time.
@@ -103,7 +111,7 @@ export function checkDb(error: { code?: string; message: string; details?: strin
     }
     throw new AgreementInputError(date
       ? t(daily ? "organization.dailyRefusal" : "organization.monthlyRefusal", { date })
-      : t(daily ? "organization.dailyRefusalFallback" : "organization.monthlyRefusalFallback"));
+      : t(daily ? "organization.dailyRefusalFallback" : "organization.monthlyRefusalFallback"), error.message, retryAt);
   }
   throw new Error(t("auth.actionFailed"));
 }

@@ -298,6 +298,14 @@ export type Database = {
   };
   public: {
     Tables: {
+      mcp_send_requests: Table<{
+        workspace_id: string; member_id: string; request_id: string; intent_hash: string;
+        agreement_id: string; draft_revision: number; sent_at: string | null;
+      }>;
+      mcp_call_log: Table<{
+        http_method: string; rpc_method: string | null; protocol_version: string | null; method_header: string | null;
+        tool: string | null; client: string | null; status: number; outcome: string; duration_ms: number;
+      }>;
       agreement_limit_defaults: Table<{
         singleton: boolean; daily_limit: number; monthly_limit: number;
         daily_recipient_limit: number; daily_completed_copy_limit: number;
@@ -399,6 +407,25 @@ export type Database = {
       };
     };
     Functions: {
+      spend_mcp_budget: {
+        Args: { p_scope: string; p_key: string };
+        Returns: number;
+      };
+      prune_mcp_records: { Args: Record<never, never>; Returns: undefined };
+      start_mcp_template_agreement: {
+        Args: Omit<AgreementActor, "p_agreement_id"> & EventContext & {
+          p_request_id: string; p_intent_hash: string; p_template_id: string; p_template_revision: number;
+          p_document_id: string; p_draft: Json; p_values: Json;
+        };
+        Returns: AgreementRow;
+      };
+      send_mcp_template_agreement: {
+        Args: AgreementActor & EventContext & {
+          p_request_id: string; p_revision: number; p_pdf_id: string | null; p_byte_size: number | null;
+          p_sha256: string | null; p_deliveries: Json; p_deadline_days: number; p_reminder_days: number;
+        };
+        Returns: AgreementRow;
+      };
       erase_agreement: {
         Args: AgreementActor & { p_org_role: string; p_confirmed: boolean };
         Returns: boolean;

@@ -2,8 +2,7 @@ import { defineRailway, github, image, project, service } from "railway/iac";
 
 // Railway services for Inwitness (decision D17). Variables are unmanaged here: operators
 // set them per environment, and docs/integrations.md § Deployment settings lists every one.
-// This reference adds the optional Cloudflare Tunnel in production. The hosted
-// service uses Railway's edge with a custom domain and DNS-only Cloudflare.
+// The default topology uses Railway's edge and DNS-only Cloudflare.
 
 // Scheduled email drain: a POST over the private network with the bearer from CRON_SECRET.
 // Run the agreement schedule first so the drain can deliver its queued mail.
@@ -68,17 +67,20 @@ export default defineRailway((ctx) => {
   });
 
   // The optional tunnel deployment keeps web private and sets TUNNEL_TOKEN on this connector.
-  const cloudflared = service("cloudflared", {
-    source: image("cloudflare/cloudflared:2026.12.0"),
-    deploy: { startCommand: "cloudflared tunnel --no-autoupdate run", restartPolicyType: "ALWAYS" },
-    replicas,
-  });
+  const resources = [gotenberg, web, drainEmail];
+  if (process.env.INGRESS === "cloudflare-tunnel") {
+    resources.push(service("cloudflared", {
+      source: image("cloudflare/cloudflared:2026.12.0"),
+      deploy: { startCommand: "cloudflared tunnel --no-autoupdate run", restartPolicyType: "ALWAYS" },
+      replicas,
+    }));
+  }
 
   // Keep the existing directive in the serialized configuration. This SDK's
   // ProjectDefinition type has no project-level variables field.
   const definition = {
     variables: { managed: false },
-    resources: ctx.isEnvironment("production") ? [gotenberg, web, drainEmail, cloudflared] : [gotenberg, web, drainEmail],
+    resources,
   };
   return project("inwitness", definition);
 });

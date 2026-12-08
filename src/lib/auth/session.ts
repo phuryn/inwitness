@@ -1,6 +1,6 @@
 import "server-only";
 
-import { auth, clerkClient } from "@clerk/nextjs/server";
+import { auth, clerkClient, createClerkClient } from "@clerk/nextjs/server";
 import { isClerkAPIResponseError } from "@clerk/nextjs/errors";
 import { cache } from "react";
 import { t } from "@/i18n";
@@ -8,8 +8,14 @@ import type { Member, Organization, SignatureStyle } from "@/lib/data/types";
 import { isSignatureStyle } from "@/lib/domain/signature-styles";
 import { matchVerifiedMemberEmails } from "@/lib/domain/rules";
 import { clerkLogoUrl } from "@/lib/domain/workspace-identity";
+import { getServerEnv } from "@/lib/env";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { WorkspaceMemberRow, WorkspaceRow } from "@/lib/supabase/types";
+
+/** The OAuth endpoint uses the configured instance without reading browser session data. */
+export function getOAuthClerkClient() {
+  return createClerkClient({ secretKey: getServerEnv().CLERK_SECRET_KEY, telemetry: { disabled: true } });
+}
 
 export interface VerifiedMemberAuth {
   readonly kind: "active";

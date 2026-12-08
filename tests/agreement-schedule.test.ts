@@ -150,7 +150,7 @@ it("authorizes the schedule independently of the mail bearer and returns bounded
   }));
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ expired: 1, reminders: 2 });
-  expect(rpc).toHaveBeenCalledExactlyOnceWith("run_agreement_schedule");
+  expect(rpc.mock.calls).toEqual([["run_agreement_schedule"], ["prune_mcp_records"]]);
   expect(drainErasure).toHaveBeenCalledOnce();
   expect(sweepUploads).toHaveBeenCalledOnce();
 });

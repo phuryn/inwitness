@@ -20,6 +20,7 @@ const PRODUCT_TABLES = [
   "abuse_reports", "agreement_retired_documents", "erased_agreement_usage", "erasure_jobs",
   "workspace_final_exports", "workspace_usage_milestones", "workspace_sample_sends", "workspace_correction_usage",
   "agreement_recipient_usage", "completed_copy_usage", "workspace_creation_usage", "abuse_report_tombstones",
+  "mcp_send_requests", "mcp_budgets", "mcp_call_log",
 ];
 
 describe("Schema catalog posture and deny-all backstop", () => {

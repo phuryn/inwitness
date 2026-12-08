@@ -112,3 +112,7 @@ From the agreement page, **Send a copy** takes an email address and optional nam
 
 1. Open **Report this email** from an invitation or reminder. Choose a reason and submit. The receipt confirms submission without requiring a member session or reporter details.
 2. An operator reviews the queued report and can pause sending with a reason. During the pause, Send, **Save and resend** and **Send a copy** show the support address. Send preserves the draft. Existing invitations, reminders, signatures and completion deliveries continue.
+
+## Connecting an AI client
+
+Open Inwitness in the workspace once, then add `https://inwitness.app/mcp` as a custom MCP server. Sign in through Clerk and select the workspace. A member can find recent personal agreements, check signing progress, list templates, or send an agreement from a template. A send uses the template's signing order, destination and fields, and counts toward the usual workspace allowances. Reuse the same request ID to retry a send. See the [MCP contract](mcp.md).

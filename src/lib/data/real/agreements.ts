@@ -11,9 +11,9 @@ import { canReadAllAgreements, type Permission } from "@/lib/auth/permissions";
 import { findWorkspaceMembersByEmail, getMemberProfile, type MemberProfile, type VerifiedMemberAuth } from "@/lib/auth/session";
 import { evidenceEventText } from "@/lib/data/agreement-evidence";
 import { copyableAgreementStatuses, fieldsThatFitReplacement, signingClosure } from "@/lib/domain/agreement-closure";
-import { correctionEligibility, defaultSigningSchedule, signingScheduleSchema } from "@/lib/domain/agreement-schedule";
+import { correctionEligibility, defaultSigningSchedule, signingScheduleSchema, signingWindowOpen } from "@/lib/domain/agreement-schedule";
 import type { Agreement, AgreementDocument, AgreementEvent, AgreementField, AgreementSigner, AgreementViewCounts, CopyRecipient, CreateDraftInput, Member } from "@/lib/data/types";
-import { getAutoFilledSignerValue, getInitials, normalizeEmail } from "@/lib/domain/rules";
+import { getAutoFilledSignerValue, getInitials, normalizeEmail, signingTurn } from "@/lib/domain/rules";
 import {
   assignTemplateRoles, carryTemplateFields, senderValueSchema, templateDefinitionSchema, templateUseSchema,
   type SenderValue, type TemplateDefinition, type TemplateUse,
@@ -51,6 +51,26 @@ function actor(auth: VerifiedMemberAuth, id: string) {
 function currentStatus(row: AgreementRow) {
   return signingClosure(row.status, undefined, undefined, row.expires_at, Boolean(row.completion_event_id))?.status === "expired"
     ? "expired" as const : row.status;
+}
+
+export async function readAgreementProgress(id: string, auth: VerifiedMemberAuth, profile: MemberProfile) {
+  const row = await visibleAgreementRow(id, auth);
+  const db = getSupabaseAdmin();
+  const [signers, events, sender] = await Promise.all([
+    db.from("agreement_signers").select(publicSignerColumns)
+      .eq("workspace_id", auth.workspaceId).eq("agreement_id", id).order("position"),
+    db.from("agreement_events").select("at, signer_id, kind, identity_version")
+      .eq("workspace_id", auth.workspaceId).eq("agreement_id", id).eq("kind", "opened").order("at"),
+    senderProfile(row.sender_id, auth, profile.member),
+  ]);
+  checkDb(signers.error);
+  checkDb(events.error);
+  const people = await Promise.all((signers.data ?? []).map(async (signer) =>
+    signerView(signer, await legacySignerProfile(signer, sender), events.data ?? [])));
+  const status = currentStatus(row);
+  const next = signingWindowOpen({ status, completionPending: Boolean(row.completion_event_id), expiresAt: row.expires_at ?? undefined })
+    ? people.filter((person) => person.status !== "signed" && !signingTurn(Boolean(row.sign_in_order), people, person.id).length) : [];
+  return { row, status, people, next };
 }
 
 async function senderProfile(senderId: string, auth: VerifiedMemberAuth, own: Member) {
@@ -215,6 +235,14 @@ async function personalAgreementRows(auth: VerifiedMemberAuth, profile: MemberPr
     .sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
+export async function listRecentPersonalAgreements(
+  auth: VerifiedMemberAuth, profile: MemberProfile, limit: number, status?: Agreement["status"],
+) {
+  requireWorkspaceAccess(auth.workspaceId, auth, "agreements:read");
+  return (await personalAgreementRows(auth, profile)).map((row) => ({ row, status: currentStatus(row) }))
+    .filter((entry) => !status || entry.status === status).slice(0, limit);
+}
+
 export async function memberViewCounts(auth: VerifiedMemberAuth, profile: MemberProfile): Promise<AgreementViewCounts> {
   requireWorkspaceAccess(auth.workspaceId, auth, "agreements:read");
   const db = getSupabaseAdmin();
@@ -341,7 +369,8 @@ async function saveDraft(
   auth: VerifiedMemberAuth, member: Member, draft: ParsedDraft,
   headers: Headers, revision: number | null, id: string | null, isSample = false,
   source?: LibraryDocumentRow,
-  templateDraft?: { values: SenderValue[]; source?: TemplateRow; replacement?: boolean },
+  templateDraft?: { values: SenderValue[]; source?: TemplateRow; replacement?: boolean;
+    sendRequest?: { id: string; intentHash: string } },
 ) {
   const signers = draft.signers ?? [];
   const copies = draft.copyRecipients ?? [];
@@ -380,6 +409,12 @@ async function saveDraft(
       p_workspace_id: auth.workspaceId, p_member_id: auth.memberId,
       p_source_id: source.id, p_version_id: source.version_id, p_document_id: draft.documentId,
       p_draft: args.p_draft, ...eventContext(headers),
+    });
+    if (templateDraft?.source && templateDraft.sendRequest) return db.rpc("start_mcp_template_agreement", {
+      p_workspace_id: auth.workspaceId, p_member_id: auth.memberId,
+      p_request_id: templateDraft.sendRequest.id, p_intent_hash: templateDraft.sendRequest.intentHash,
+      p_template_id: templateDraft.source.id, p_template_revision: templateDraft.source.revision,
+      p_document_id: draft.documentId, p_draft: args.p_draft, p_values: templateDraft.values, ...eventContext(headers),
     });
     if (templateDraft?.source) return db.rpc("start_template_agreement", {
       p_workspace_id: auth.workspaceId, p_member_id: auth.memberId,
@@ -446,14 +481,21 @@ function templateValues(
 
 export async function startTemplateDraft(
   auth: VerifiedMemberAuth, profile: MemberProfile, templateId: string, input: unknown, headers: Headers,
+  sendRequest?: { id: string; intentHash: string; message: string },
 ) {
   requireWorkspaceAccess(auth.workspaceId, auth, "agreements:write");
   const template = await requireTemplate(auth, templateId);
-  const parsed = templateUseSchema.safeParse(input);
+  const parsed = templateUseSchema.safeParse(sendRequest ? { ...(input as object), revision: template.revision } : input);
   if (!parsed.success) throw new AgreementInputError(t("templates.invalidUse"));
   const params = parsed.data;
   if (params.revision !== template.revision) throw new AgreementInputError(t("templates.stale"));
   const definition = templateDefinitionSchema.parse(template.definition);
+  if (sendRequest && (params.replacementId || params.folderId !== undefined ||
+      Object.keys(params.people).length !== definition.roles.length ||
+      definition.roles.some(({ id }) => !Object.hasOwn(params.people, id)) ||
+      Object.keys(params.values).some((id) => !definition.values.some((field) => field.id === id)))) {
+    throw new AgreementInputError(t("templates.invalidUse"));
+  }
   const { fields, values, dropped } = params.replacementId
     ? carryTemplateFields(definition.fields, definition.values, await uploadedTemplatePages(auth, params.replacementId))
     : { ...definition, dropped: [] };
@@ -463,10 +505,11 @@ export async function startTemplateDraft(
   const draft = draftSchema.safeParse({
     ...assignTemplateRoles(definition.roles, params.people),
     title: template.name, documentId, fields, folderId: params.folderId, signInOrder: definition.signInOrder,
+    message: sendRequest?.message,
   });
   if (!draft.success) throw new AgreementInputError(t("templates.invalidPeople"));
   return saveDraft(auth, profile.member, draft.data, headers, null, null, false, undefined, {
-    source: template, replacement: Boolean(params.replacementId), values: templateValues(values, params.values),
+    source: template, replacement: Boolean(params.replacementId), values: templateValues(values, params.values), sendRequest,
   });
 }
 
@@ -604,12 +647,13 @@ export async function assertSendingNotPaused(workspace: string) {
   const { data, error } = await getSupabaseAdmin().from("workspace_agreement_limits")
     .select("pause_reason").eq("workspace_id", workspace).maybeSingle();
   checkDb(error);
-  if (data?.pause_reason) throw new AgreementInputError(t("organization.sendingPaused"));
+  if (data?.pause_reason) throw new AgreementInputError(t("organization.sendingPaused"), "workspace_sending_paused");
 }
 
 export async function sendMemberDraft(
   auth: VerifiedMemberAuth, profile: MemberProfile, id: string, revision: number, headers: Headers,
   suppliedSchedule: unknown = defaultSigningSchedule,
+  sendRequestId?: string,
 ) {
   const schedule = signingScheduleSchema.safeParse(suppliedSchedule);
   if (!schedule.success) throw new AgreementInputError(t("schedule.invalid"));
@@ -681,7 +725,10 @@ export async function sendMemberDraft(
   const prepared = values.length ? await stagePdfWithSenderValues(
     await requireOwnedDocument(auth, row.document_id), frozen, values,
   ) : null;
-  const { data, error } = prepared ? await db.rpc("send_template_agreement", {
+  const { data, error } = sendRequestId ? await db.rpc("send_mcp_template_agreement", {
+    ...args, p_request_id: sendRequestId,
+    p_pdf_id: prepared?.id ?? null, p_byte_size: prepared?.size ?? null, p_sha256: prepared?.sha256 ?? null,
+  }) : prepared ? await db.rpc("send_template_agreement", {
     ...args, p_pdf_id: prepared.id, p_byte_size: prepared.size, p_sha256: prepared.sha256,
   }) : await db.rpc("send_scheduled_agreement", args);
   if (prepared && error?.code && /^(?:PT|23|PGRST)/.test(error.code)) await removeTemplateObjects(prepared.paths);

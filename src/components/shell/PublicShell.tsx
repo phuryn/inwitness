@@ -50,7 +50,7 @@ export function PublicShell({ children, fullWidth = false }: PublicShellProps) {
       <footer className="hb-site-foot">
         <div className="hb-site-foot-inner">
           <p className="hb-meta">{t("public.footer.note")}</p>
-          <LegalLinks />
+          <LegalLinks publicFooter />
         </div>
       </footer>
     </div>

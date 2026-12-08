@@ -10,7 +10,7 @@ export default function PrivacyPage() {
     <LegalSection paragraphs={["privacy.intro"]} />
     <LegalSection heading="privacy.companyHeading" paragraphs={["legal.company", "privacy.controller", "privacy.processor"]} />
     <p><Link className="hb-link" href="/dpa">{t("public.footer.dpa")}</Link></p>
-    <LegalSection heading="privacy.membersHeading" paragraphs={["privacy.account", "privacy.workspace", "privacy.access"]} />
+    <LegalSection heading="privacy.membersHeading" paragraphs={["privacy.account", "privacy.workspace", "privacy.access", "privacy.mcpAccess"]} />
     <LegalSection heading="privacy.googleHeading" paragraphs={["privacy.googleScopes", "privacy.google", "privacy.ai"]} />
     <LegalSection heading="privacy.signersHeading" paragraphs={["privacy.invitation", "privacy.signing"]} />
     <LegalSection heading="privacy.copiesHeading" paragraphs={["privacy.copies", "privacy.copyDelivery"]} />
@@ -56,7 +56,7 @@ export default function PrivacyPage() {
     <p>{t("privacy.transferCopies")}</p>
     <LegalSection heading="privacy.keepHeading" paragraphs={[
       "privacy.keepAccount", "privacy.keepAgreements", "privacy.keepLinks", "privacy.keepOperations",
-      "legal.mailRetention", "privacy.keepWorkspace", "privacy.backups",
+      "privacy.keepMcp", "legal.mailRetention", "privacy.keepWorkspace", "privacy.backups",
     ]} />
     <LegalSection heading="privacy.securityHeading" paragraphs={["privacy.security", "privacy.secretLinks"]} />
     <LegalSection heading="privacy.rightsHeading" paragraphs={["privacy.rights", "privacy.requests"]} />

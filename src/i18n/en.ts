@@ -1215,6 +1215,8 @@ export const en = {
   "public.footer.dpa": "Data processing agreement",
   "public.footer.processors": "Sub-processors",
   "public.footer.status": "Status",
+  "public.footer.github": "GitHub",
+  "public.footer.githubLabel": "Inwitness on GitHub",
   "landing.hero.title": "Free e-signature for small organizations",
   "landing.hero.heading": "Inwitness: free e-signature for small organizations",
   "landing.meta.description": "Send PDFs and Word documents for electronic signature. Outside signers need no account. Get a sealed signed PDF and certificate when everyone finishes.",
@@ -1345,6 +1347,18 @@ export const en = {
   "landing.faq.signature.answer": "Yes. Draw with a finger, pen or mouse, or choose from up to eight handwriting styles, depending on the name and initials.",
   "landing.faq.reader.question": "Why might my PDF reader say the seal’s validity is unknown?",
   "landing.faq.reader.answer": "Inwitness uses its own sealing certificate. If your PDF reader does not trust it, compare the SHA-256 fingerprint in the seal’s signature properties with the one on How signing works.",
+  "landing.faq.mcp.question": "Can I use Inwitness from ChatGPT or Claude?",
+  "landing.faq.mcp.url": "https://inwitness.app/mcp",
+  "landing.faq.mcp.chatgpt": "ChatGPT",
+  "landing.faq.mcp.chatgpt1": "In ChatGPT on the web, open Plugins, choose +, then Add custom MCP server.",
+  "landing.faq.mcp.chatgpt2": "Name it Inwitness, paste the URL above and choose OAuth.",
+  "landing.faq.mcp.chatgpt3": "Create the plugin, sign in to Inwitness and choose your workspace.",
+  "landing.faq.mcp.claude": "Claude",
+  "landing.faq.mcp.claude1": "Open Customize → Connectors and choose + Add → Add custom connector.",
+  "landing.faq.mcp.claude2": "Paste the URL above, use OAuth and add the connector.",
+  "landing.faq.mcp.claude3": "Choose Connect, sign in to Inwitness and pick your workspace.",
+  "landing.faq.mcp.can": "An agent can {actions}.",
+  "landing.faq.mcp.cannot": "An agent can never delete, void, decline, send reminders, change members, roles or settings, close the workspace, manage the library, upload files or download files.",
   "landing.social.alt": "Inwitness — Free e-signature for small organizations",
   "legal.lastUpdated": "Last updated 7 Dec 2026",
   "legal.mailRetention": "Postmark keeps message content, including attachments, and individual message activity and metadata for 45 days by default. It keeps records of hard bounces and spam complaints indefinitely to suppress future delivery to those addresses. Copies already held by Postmark follow its retention when a workspace closes.",
@@ -1405,6 +1419,8 @@ export const en = {
   "privacy.safeguards": "For transfers subject to GDPR transfer restrictions, our data processing agreement requires a valid transfer mechanism. The European Commission's adequacy decision covers transfers to certified US recipients under the EU–US Data Privacy Framework (DPF) within the scope of their certification. European Commission Standard Contractual Clauses (SCCs) provide safeguards where they apply to a transfer. The providers below describe these mechanisms in their published terms or privacy notices.",
   "privacy.transferCopies": "Contact us for a copy of the safeguards that apply to a transfer of your personal data.",
   "privacy.keepHeading": "How long we keep it",
+  "privacy.mcpAccess": "If you connect an AI client, it receives the agreement and template details it requests within your workspace access. When you use it to send an agreement, it passes the people, field values and message you supply to Inwitness. Review how your chosen client handles this data.",
+  "privacy.keepMcp": "We keep MCP request outcomes and timing for 30 days. Those logs omit account identifiers, addresses, tokens, tool inputs and agreement content. We keep template send receipts until workspace closure so a retried request sends at most once.",
   "privacy.keepAccount": "Clerk account details are kept until the account is deleted. Contact us to request personal account deletion. If our service agreement with Clerk ends, Clerk's published addendum provides for return on request and deletion of customer personal data within 90 days of termination. Removing a member from a workspace ends their membership access. Names and addresses already recorded in agreements or saved template defaults can remain in those workspace records and in copies already delivered.",
   "privacy.keepAgreements": "Agreements and their evidence stay in the workspace until an authorized user deletes them or an admin closes the organization. The sender can delete a draft. The sender or an admin can delete a completed, declined, voided or expired agreement. A waiting agreement must be voided first. Authorized users can also remove library documents and templates. Agreements made from those files have their own copies.",
   "privacy.keepLinks": "A signing link stops granting access to the document when the agreement closes or the link is replaced. Completion links in email are valid for 90 days from issue while the agreement exists. The last signer can also receive a download link valid for 15 minutes. Link expiry controls access. Agreement records and files follow the deletion rules above.",
@@ -1565,3 +1581,10 @@ export const en = {
 } as const;
 
 export type TranslationKey = keyof typeof en;
+
+export const mcpFaqCapabilities = {
+  list_recent_agreements: "list recent agreements",
+  get_agreement: "check who has signed and who’s next",
+  list_templates: "list templates",
+  send_from_template: "send an agreement from a template",
+} as const;

@@ -1,0 +1,139 @@
+import "server-only";
+
+import { createHmac, createPublicKey, verify, type KeyObject } from "node:crypto";
+import { isClerkAPIResponseError } from "@clerk/nextjs/errors";
+import { z } from "zod";
+import { AuthzError } from "@/lib/auth/errors";
+import { requireWorkspaceAccess } from "@/lib/auth/guards";
+import { getOAuthClerkClient, type VerifiedMemberAuth } from "@/lib/auth/session";
+import { getServerEnv } from "@/lib/env";
+import { getSupabaseAdmin } from "@/lib/supabase/server";
+import { mcpResource } from "./metadata";
+
+export class McpError extends Error {
+  constructor(readonly status: number, readonly code: string, message: string, readonly retryAfter?: number) {
+    super(message);
+  }
+}
+
+export const authorizationUnavailable = () =>
+  new McpError(503, "authorization_unavailable", "Authorization is temporarily unavailable. Try again shortly.");
+
+function invalidToken() {
+  return new McpError(401, "invalid_token", "Sign in again to connect to Inwitness.");
+}
+
+export function opaqueKey(purpose: string, value: string) {
+  return createHmac("sha256", getServerEnv().CLERK_SECRET_KEY).update(purpose).update("\0").update(value).digest("hex");
+}
+
+const header = z.object({ typ: z.literal("at+jwt"), alg: z.literal("RS256"), kid: z.string().min(1).max(128) });
+const claims = z.object({
+  iss: z.string(), aud: z.union([z.string(), z.array(z.string())]),
+  sub: z.string().regex(/^user_[A-Za-z0-9]+$/).max(128),
+  org_id: z.string().regex(/^org_[A-Za-z0-9]+$/).max(128).optional(),
+  exp: z.number().int(), nbf: z.number().int().optional(), client_id: z.string().max(2048).optional(),
+});
+
+let keyList: { refreshAt: number; keys: Promise<Map<string, KeyObject>> } | undefined;
+
+async function signingKeys() {
+  const { keys } = await getOAuthClerkClient().jwks.getJwks();
+  const usable = new Map<string, KeyObject>();
+  for (const key of keys ?? []) {
+    if (key.kty === "RSA" && key.kid && (!key.alg || key.alg === "RS256") && (!key.use || key.use === "sig")) {
+      usable.set(key.kid, createPublicKey({ format: "jwk", key: { ...key } }));
+    }
+  }
+  if (!usable.size) throw new Error();
+  return usable;
+}
+
+export async function verifyMcpBearer(authorization: string | null) {
+  if (authorization === null) throw new McpError(401, "authentication_required", "Connect with your Inwitness account.");
+  const match = authorization.length <= 16_384 &&
+    /^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/i.exec(authorization);
+  if (!match) throw invalidToken();
+  const [encodedHeader, encodedClaims, signature] = match[1].split(".");
+  let parsedHeader: z.infer<typeof header>;
+  try {
+    parsedHeader = header.parse(JSON.parse(Buffer.from(encodedHeader, "base64url").toString("utf8")));
+  } catch {
+    throw invalidToken();
+  }
+
+  if (!keyList || keyList.refreshAt <= Date.now()) {
+    keyList = { refreshAt: Date.now() + 60_000, keys: signingKeys() };
+  }
+  const keys = await keyList.keys.catch(() => { throw authorizationUnavailable(); });
+  const key = keys.get(parsedHeader.kid);
+  if (!key) throw invalidToken();
+  if (!verify("RSA-SHA256", Buffer.from(encodedHeader + "." + encodedClaims), key, Buffer.from(signature, "base64url"))) {
+    throw invalidToken();
+  }
+
+  const { url, issuer } = mcpResource();
+  const now = Math.floor(Date.now() / 1000);
+  let payload: z.infer<typeof claims>;
+  try {
+    payload = claims.parse(JSON.parse(Buffer.from(encodedClaims, "base64url").toString("utf8")));
+  } catch {
+    throw invalidToken();
+  }
+  if (payload.iss !== issuer || ![payload.aud].flat().includes(url) || payload.exp <= now ||
+      (payload.nbf !== undefined && payload.nbf > now)) throw invalidToken();
+  return payload;
+}
+
+export async function spendMcpBudget(scope: "admission" | "actor" | "workspace", key: string) {
+  const { data, error } = await getSupabaseAdmin().rpc("spend_mcp_budget", { p_scope: scope, p_key: key });
+  if (error || data === null) throw authorizationUnavailable();
+  if (data > 0) throw new McpError(429, "rate_limited", "Too many Inwitness requests. Try again shortly.", data);
+}
+
+export async function admitMcpCaller(
+  claims: Awaited<ReturnType<typeof verifyMcpBearer>>,
+  actor: string,
+): Promise<VerifiedMemberAuth> {
+  const { sub: userId, org_id: organizationId } = claims;
+  const db = getSupabaseAdmin();
+  await spendMcpBudget("admission", actor);
+  if (!organizationId) throw new McpError(403, "organization_required", "Choose an organization when connecting Inwitness.");
+
+  const workspace = await db.from("workspaces").select("id, timezone")
+    .eq("clerk_org_id", organizationId).maybeSingle();
+  if (workspace.error) throw authorizationUnavailable();
+  if (!workspace.data) throw new McpError(403, "organization_not_found", "Open Inwitness in this organization before connecting.");
+  const workspaceId = workspace.data.id;
+
+  let orgRole: string | undefined;
+  try {
+    const { data } = await getOAuthClerkClient().organizations.getOrganizationMembershipList({
+      organizationId, userId: [userId], limit: 1,
+    });
+    orgRole = data.find((membership) => membership.publicUserData?.userId === userId)?.role;
+  } catch (error) {
+    if (!isClerkAPIResponseError(error) || error.status !== 404) throw authorizationUnavailable();
+  }
+
+  const identity = {
+    kind: "active", clerkUserId: userId, clerkOrgId: organizationId,
+    orgRole: orgRole ?? "", workspaceId, workspaceTimezone: workspace.data.timezone,
+  } as const;
+  try {
+    requireWorkspaceAccess(workspaceId, { ...identity, memberId: "" }, "agreements:send");
+  } catch (error) {
+    if (!(error instanceof AuthzError)) throw error;
+    throw new McpError(403, "forbidden", "You need permission to send agreements in this organization.");
+  }
+  await spendMcpBudget("actor", opaqueKey("workspace-actor", workspaceId + ":" + userId));
+  await spendMcpBudget("workspace", opaqueKey("workspace", workspaceId));
+
+  const existing = await db.from("workspace_members").select("id")
+    .eq("workspace_id", workspaceId).eq("clerk_user_id", userId).maybeSingle();
+  if (existing.error) throw authorizationUnavailable();
+  if (existing.data) return { ...identity, memberId: existing.data.id };
+  const member = await db.rpc("ensure_workspace_member", { p_workspace_id: workspaceId, p_clerk_user_id: userId });
+  if (member.error || !member.data) throw authorizationUnavailable();
+  return { ...identity, memberId: member.data.id };
+}

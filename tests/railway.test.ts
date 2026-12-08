@@ -7,6 +7,7 @@ const fixtureRepo = "example-org/inwitness";
 
 beforeEach(() => {
   vi.stubEnv("RAILWAY_SOURCE_REPO", fixtureRepo);
+  vi.stubEnv("INGRESS", undefined);
 });
 
 afterEach(() => {
@@ -15,7 +16,7 @@ afterEach(() => {
 
 it.each([
   ["development", "us-west2", ["gotenberg", "web", "drain-email"]],
-  ["production", "europe-west4-drams3a", ["gotenberg", "web", "drain-email", "cloudflared"]],
+  ["production", "europe-west4-drams3a", ["gotenberg", "web", "drain-email"]],
 ])("places all %s services in %s", async (environmentName, region, names) => {
   const definition = await railway(createRailwayContext({ environmentName }), project);
   expect(definition.resources).toMatchObject(names.map((name) => ({
@@ -26,10 +27,12 @@ it.each([
   )).toEqual(names.map(() => [region]));
 });
 
-it("runs the Cloudflare Tunnel connector in production only, always restarted", async () => {
+it("adds the always-restarted Cloudflare Tunnel connector only with explicit tunnel ingress", async () => {
   const find = async (environmentName: string) => (await railway(createRailwayContext({ environmentName }), project))
     .resources?.flat().find((resource) => resource.name === "cloudflared");
   expect(await find("development")).toBeUndefined();
+  expect(await find("production")).toBeUndefined();
+  vi.stubEnv("INGRESS", "cloudflare-tunnel");
   expect(await find("production")).toMatchObject({
     deploy: { startCommand: "cloudflared tunnel --no-autoupdate run", restartPolicyType: "ALWAYS" },
   });

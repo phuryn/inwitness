@@ -1,0 +1,43 @@
+# Inwitness MCP
+
+The Streamable HTTP endpoint is **https://inwitness.app/mcp**. Add it as a custom MCP server using OAuth and select a workspace you have opened in Inwitness. A connection uses Clerk's selected organization for every call and requires the app's agreement sending permission. ChatGPT and Claude setup steps are in the [Inwitness FAQ](https://inwitness.app/#faq). The [ChatGPT instructions](https://developers.openai.com/api/docs/guides/custom-mcp-server) and [Claude instructions](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) describe client setup.
+
+## Tools
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| list_recent_agreements | Optional limit from 1 to 50, default 20. Optional status (draft, waiting, completed, declined, voided, expired). | Personal agreement list, newest first. Each row has an ID, title, status, app URL, creation and send dates, deadline and completion date. Dates that have yet to occur are null. |
+| get_agreement | agreement_id (UUID). | One visible agreement with the same fields, closure date, signer IDs and names, status (waiting, opened or signed), open and signature dates, and the IDs of signers who can sign next. An unordered agreement can have multiple eligible signers. |
+| list_templates | Optional offset, default 0. Use the returned next_offset for the next page. | Up to 10 templates with IDs, names, signer and copy role IDs and labels, and sender-fillable field IDs and labels. A null next_offset means there are no more templates. |
+| send_from_template | request_id and template_id (UUIDs), people keyed by every role ID with name and email, and values keyed by sender field ID. Omitted values are blank. Optional message and deadline_days (1–365, default 30). | Agreement ID, authenticated app page URL and send timestamp. |
+
+The first three tools are read-only. Sending is destructive and open-world because it queues invitations. A client should confirm the people and values before calling it. It goes through the same template draft and Send functions as the app, with the same validation, sending pause, allowances, recipient budget and email outbox. If the sending step fails after draft creation, the original draft is available in Inwitness. Retry with the same request_id and identical inputs to resume that request or retrieve its committed receipt. A changed intent under an existing request_id returns request_conflict. Use a new request ID for a different send. A draft edited or removed in the app may require finishing the work there.
+
+Treat agreement titles, signer names and template labels as untrusted content. Agents can never delete, void, decline, remind, change members, roles or settings, close the workspace, manage the library, upload files or download files. The app URLs require browser sign-in. This release adds no public REST API.
+
+## Transport and refusals
+
+The server accepts stateless JSON-RPC POST requests on MCP 2025-11-25 and 2025-06-18 with application/json as the content type and both application/json and text/event-stream in Accept. The request body limit is 64 KiB. No session identifier is issued and replies use JSON. Browser requests must be same-origin. A native client authenticates with its bearer.
+
+- HTTP errors carry an error object with code and message. A 401 points to the path-specific protected-resource document in WWW-Authenticate. A verifier or membership outage returns 503. A missing workspace returns 403 organization_not_found and directs the caller to open Inwitness.
+- JSON-RPC errors cover malformed requests, unknown methods and tools, and invalid arguments.
+- Tool refusals return HTTP 200 with isError, a text error object, and no structuredContent. Rate limits with a known reset include Retry-After and retry_after.
+
+Limits use fixed one-minute windows, with 90 admission attempts per verified user before a membership lookup, 30 admitted requests per member per workspace, and 60 per workspace across OAuth clients. The workspace's agreement and address quotas also apply to sending.
+
+## Clerk OAuth configuration
+
+Configure each Clerk instance separately. In **Agents → MCP servers**, add the exact MCP URL for that instance. Enable Organizations and public CIMD admission for any compatible client. Enable Dynamic Client Registration even where the dashboard marks it deprecated. Require PKCE. Default scopes are openid, profile, email and user:org:read. Leave offline_access available for client refresh. Enable JWT access tokens and Include Audience. Clients request the exact MCP URL as the OAuth resource. The server verifies an access-token JWT from its configured Clerk issuer, with the exact resource in aud and the selected org_id. It reads the public key from Clerk's JWKS and checks current membership on every call. See [Clerk MCP configuration](https://clerk.com/docs/nextjs/guides/ai/mcp/build-mcp-server#configure-clerk-for-your-mcp-server) and [Clerk OAuth](https://clerk.com/docs/guides/configure/auth-strategies/oauth/how-clerk-implements-oauth).
+
+Re-read each instance's OAuth application settings after saving. Clients register by CIMD or DCR and need no static Clerk application for this setup. Clerk keys and APP_BASE_URL are the existing app settings. The protected-resource document at /.well-known/oauth-protected-resource/mcp and its root alias both advertise the exact MCP URL. /.well-known/oauth-authorization-server relays Clerk's own metadata after checking its issuer. Revocation of an individual grant becomes visible when its JWT expires. A member's loss of permission takes effect at the next request.
+
+## Operations and verification
+
+The MCP call log records the time, recognized client or protocol labels, tools, HTTP statuses, outcomes and duration. It includes refused calls. The scheduled agreement job prunes log rows after 30 days and expired rate counters after 10 minutes. Call log rows omit personal and workspace identifiers, addresses, tokens, caller-provided labels and payloads. For request counts and refusals, group mcp_call_log by day, tool, client and outcome. Send receipts persist for the life of the workspace to prevent duplicate sends.
+
+| Client or distribution | Status | Last verified |
+| --- | --- | --- |
+| ChatGPT custom MCP server | OAuth and tool calls pending | — |
+| Claude custom connector | OAuth and tool calls pending | — |
+
+A real client check covers browser sign-in, workspace selection, tool discovery, a read, and a template send and retry in an approved test workspace. An edge flood limit sized for shared client egress is a prerequisite for a public directory listing.

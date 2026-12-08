@@ -1,6 +1,6 @@
 # Permissions
 
-Current implementation, 5 Dec 2026.
+Current implementation, 8 Dec 2026.
 
 `SessionVerifier` in `src/lib/auth/session.ts` verifies the Clerk active organization and user. The active claim identifies where the member is acting. `resolveAgreement` and `resolveDocument` find the resource's tenant and `requireWorkspaceAccess` confirms it and the permission. `requireSigner` uses the independent invitation hash and agreement state. No Clerk role is stored in Postgres. The theme cookie carries a light or dark preference, with path `/`, `SameSite=Lax` and one year of persistence. Clerk supplies the session cookies and client activity marker.
 
@@ -20,6 +20,7 @@ Member columns describe access to the target workspace. Each member can use thei
 | Create, edit, rename, move or delete a template | `documents:write` to create. Admin can edit or delete any workspace template. Save from an agreement requires its sender. | `documents:write` to create. An author can edit or delete their templates. Save from an agreement requires its sender. | 404 for foreign templates and file or folder sources | No access | Sign-in for the member page |
 | Start a draft from a library document or move an agreement | `agreements:write` and library read access to copy a source document. The current sender can move their filed agreement | Same | 404 for foreign IDs | No access through a grant | No access |
 | Open wizard and edit or send a draft | `agreements:write`, `agreements:send`, sender-owned | Same | 404 for this draft | Sign-in | Sign-in |
+| Connect to `/mcp` and use its tools | Clerk OAuth for the selected workspace and live `agreements:send`. Recent agreements use personal visibility. Agreement detail and templates use the same permissions as the app. | Same admission rule; agreement detail is limited to own and eligible waiting agreements | 404 for foreign agreement and template IDs | No access through a grant | 401 and OAuth discovery challenge |
 | Member signing and saved style | `agreements:write`, assigned member signer and eligible turn. Saving a style requires a same-origin request and the active workspace ID | Same | 404 for this agreement | Sign-in for the member page | Sign-in for the member page |
 | Invitation signing and closed notice | Bearer token and eligible turn determine access | Same | Same | Own PDF, consent, values, style and Finish on their turn. Plain notice for early or closed links | 404 without a valid token |
 | Decline with a reason | Assigned unsigned member signer on their turn with `agreements:write` | Same | 404 for member signing in this workspace | Own unsigned invitation on their turn | 404 without a valid token |

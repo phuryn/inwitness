@@ -1,0 +1,333 @@
+// @vitest-environment node
+import { generateKeyPairSync, sign } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { GET as pathResource } from "@/app/.well-known/oauth-protected-resource/mcp/route";
+import { GET as rootResource } from "@/app/.well-known/oauth-protected-resource/route";
+import { GET as issuerDocument } from "@/app/.well-known/oauth-authorization-server/route";
+import { GET, POST, OPTIONS, DELETE } from "@/app/mcp/route";
+import { Landing } from "@/app/Landing";
+import { mcpFaqCapabilities, en } from "@/i18n/en";
+import { createNotFoundAuthzError } from "@/lib/auth/errors";
+import { AgreementInputError, SendRequestExistsError } from "@/lib/data/real/request";
+import { listTools, tools } from "@/lib/mcp/tools";
+
+const origin = "https://example.test";
+const issuer = "https://clerk.example.test";
+const url = origin + "/mcp";
+const metadata = origin + "/.well-known/oauth-protected-resource/mcp";
+const agreementId = "9acbd30d-45e8-47d1-97b8-4a2d92316ca0";
+const templateId = "ad220226-eddd-471a-9baa-cf29572e7f70";
+const requestId = "d5499303-37d1-47d3-b9ec-facd9f296a00";
+const at = "2026-12-08T10:00:00Z";
+const row = { id: agreementId, title: "Test agreement", created_at: at, sent_at: at, completed_at: null };
+const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const jwk = { ...publicKey.export({ format: "jwk" }), kid: "example-key", kty: "RSA", alg: "RS256", use: "sig" };
+let testTime = Date.parse(at);
+
+const mocks = vi.hoisted(() => ({
+  jwks: vi.fn(), member: vi.fn(), budget: vi.fn(), log: vi.fn(), workspace: vi.fn(),
+  profile: vi.fn(), recent: vi.fn(), agreement: vi.fn(), templates: vi.fn(), start: vi.fn(), send: vi.fn(),
+  receipt: vi.fn(), pause: vi.fn(), agreementRow: vi.fn(), after: [] as (() => Promise<void>)[],
+}));
+vi.mock("next/server", async (importOriginal) => ({
+  ...await importOriginal<typeof import("next/server")>(),
+  after: (work: () => Promise<void>) => mocks.after.push(work),
+}));
+vi.mock("@/lib/auth/session", () => ({
+  getOAuthClerkClient: () => ({ jwks: { getJwks: mocks.jwks }, organizations: { getOrganizationMembershipList: mocks.member } }),
+  getMemberProfile: mocks.profile,
+  getInvitationSenderProfile: mocks.profile,
+}));
+vi.mock("@/lib/data/real/agreements", () => ({
+  listRecentPersonalAgreements: mocks.recent, readAgreementProgress: mocks.agreement,
+  startTemplateDraft: mocks.start, sendMemberDraft: mocks.send, assertSendingNotPaused: mocks.pause,
+}));
+vi.mock("@/lib/data/real/templates", () => ({ listTemplateInputs: mocks.templates }));
+vi.mock("@/lib/supabase/server", () => ({
+  getSupabaseAdmin: () => ({
+    rpc: mocks.budget,
+    from(table: string) {
+      if (table === "mcp_call_log") return { insert: mocks.log };
+      const criteria: Record<string, string> = {};
+      const query = {
+        eq(column: string, value: string) { criteria[column] = value; return query; },
+        maybeSingle() {
+          if (table === "workspaces") return mocks.workspace(criteria);
+          if (table === "mcp_send_requests") return mocks.receipt(criteria);
+          if (table === "agreements") return mocks.agreementRow(criteria);
+          return { data: { id: "member" }, error: null };
+        },
+      };
+      return { select: () => query };
+    },
+  }),
+}));
+
+function token(overrides: Record<string, unknown> = {}, headerOverrides: Record<string, unknown> = {}) {
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const header = encode({ kid: jwk.kid, typ: "at+jwt", alg: "RS256", ...headerOverrides });
+  const payload = encode({
+    iss: issuer, aud: [url], sub: "user_example", org_id: "org_example", client_id: "https://example.com/client.json",
+    scope: "openid profile email user:org:read", exp: Math.floor(Date.now() / 1000) + 3600, ...overrides,
+  });
+  const message = header + "." + payload;
+  return message + "." + sign("RSA-SHA256", Buffer.from(message), privateKey).toString("base64url");
+}
+
+const wire = { accept: "application/json, text/event-stream", "content-type": "application/json" };
+function request(method = "POST", payload?: unknown, bearer: string | null = token(), headers: Record<string, string> = {}) {
+  return new Request(url, {
+    method,
+    body: payload === undefined ? undefined : JSON.stringify(payload),
+    headers: { ...wire, ...(bearer === null ? {} : { authorization: "Bearer " + bearer }), ...headers },
+  });
+}
+function rpc(method: string, params?: unknown) {
+  return { jsonrpc: "2.0", id: 1, method, params };
+}
+async function call(name: string, args?: object) {
+  const response = await POST(request("POST", rpc("tools/call", { name, arguments: args, _meta: { arbitrary: "private" } })));
+  const body = await response.json();
+  return { response, ...body };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  testTime += 61_000;
+  vi.setSystemTime(testTime);
+  for (const [key, value] of Object.entries({
+    APP_BASE_URL: origin, NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_test_" + Buffer.from("clerk.example.test" + "$").toString("base64"),
+    CLERK_SECRET_KEY: "sk_test_example", SUPABASE_URL: "https://data.example.test", SUPABASE_SECRET_KEY: "example-placeholder",
+  })) vi.stubEnv(key, value);
+  mocks.jwks.mockResolvedValue({ keys: [jwk] });
+  mocks.workspace.mockResolvedValue({ data: { id: "workspace", timezone: "UTC" }, error: null });
+  mocks.member.mockResolvedValue({ data: [{ role: "org:member", publicUserData: { userId: "user_example" } }] });
+  mocks.budget.mockResolvedValue({ data: 0, error: null });
+  mocks.receipt.mockResolvedValue({ data: null, error: null });
+  mocks.log.mockResolvedValue({ error: null });
+  mocks.after.length = 0;
+});
+
+afterEach(() => {
+  vi.resetAllMocks();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+it("challenges missing credentials on POST, GET and OPTIONS before processing any body", async () => {
+  for (const [method, handle] of [["POST", POST], ["GET", GET], ["OPTIONS", OPTIONS]] as const) {
+    const response = await handle(request(method, undefined, null));
+    expect(response.status).toBe(401);
+    expect(response.headers.get("www-authenticate")).toBe('Bearer resource_metadata="' + metadata + '"');
+    expect(response.headers.get("access-control-allow-origin")).toBeNull();
+  }
+  expect((await DELETE(request("DELETE", undefined, "invalid"))).status).toBe(405);
+  expect(mocks.jwks).not.toHaveBeenCalled();
+  await Promise.all(mocks.after.map((work) => work()));
+  expect(mocks.log.mock.calls.map(([log]) => log.outcome)).toEqual([
+    "authentication_required", "authentication_required", "authentication_required", "method_not_allowed",
+  ]);
+});
+
+it("links both resource documents to the exact endpoint and fails closed on a mismatched issuer relay", async () => {
+  const documents = await Promise.all([pathResource(), rootResource()].map((response) => response.json()));
+  expect(documents[0]).toEqual(documents[1]);
+  expect(documents[0]).toMatchObject({ resource: url, authorization_servers: [issuer] });
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ issuer }))
+    .mockResolvedValueOnce(Response.json({ issuer: origin }));
+  vi.stubGlobal("fetch", fetch);
+  expect((await issuerDocument()).headers.get("access-control-allow-origin")).toBe("*");
+  expect(fetch.mock.calls[0][0]).toBe(issuer + "/.well-known/oauth-authorization-server");
+  const failed = await issuerDocument();
+  expect(failed.status).toBe(502);
+  expect(failed.headers.get("cache-control")).toBe("no-store");
+});
+
+it("pins JWT type, issuer, audience and expiration and throttles arbitrary key IDs", async () => {
+  const message = rpc("ping");
+  expect((await POST(request("POST", message))).status).toBe(200);
+  for (const invalid of [token({ aud: origin }), token({ iss: origin }), token({ exp: 1 }),
+    token({}, { typ: "JWT" }), token({}, { kid: "unknown" }), token({}, { kid: "different" })]) {
+    const response = await POST(request("POST", message, invalid));
+    expect(response.status).toBe(401);
+    expect(response.headers.get("www-authenticate")).toContain('error="invalid_token"');
+  }
+  expect(mocks.jwks).toHaveBeenCalledTimes(1);
+  expect(mocks.member).toHaveBeenCalledTimes(1);
+});
+
+it("treats a JWKS outage as retryable and coalesces failed refreshes", async () => {
+  mocks.jwks.mockRejectedValue(new Error("network"));
+  for (const bearer of [token(), token({}, { kid: "unknown" })]) {
+    const response = await POST(request("POST", rpc("ping"), bearer));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error: { code: "authorization_unavailable" } });
+    expect(response.headers.get("www-authenticate")).toBeNull();
+  }
+  expect(mocks.jwks).toHaveBeenCalledTimes(1);
+  expect(mocks.member).not.toHaveBeenCalled();
+});
+
+it("rechecks live membership and sending permission on every call, ignoring JWT role", async () => {
+  const sameToken = token({ org_role: "org:admin" });
+  const initialize = rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {},
+    clientInfo: { name: "test", version: "1" }, _meta: { locale: "en" } });
+  const first = await POST(request("POST", initialize, sameToken));
+  expect(await first.json()).toMatchObject({ result: { protocolVersion: "2025-06-18", serverInfo: { name: "inwitness" } } });
+  mocks.member.mockResolvedValueOnce({ data: [{ role: "org:viewer", publicUserData: { userId: "user_example" } }] })
+    .mockResolvedValueOnce({ data: [] })
+    .mockRejectedValueOnce(new Error("network"));
+  for (const status of [403, 403, 503]) {
+    expect((await POST(request("POST", rpc("ping"), sameToken))).status).toBe(status);
+  }
+  expect(mocks.member).toHaveBeenCalledTimes(4);
+  expect(mocks.member).toHaveBeenLastCalledWith({ organizationId: "org_example", userId: ["user_example"], limit: 1 });
+});
+
+it("never provisions a missing workspace, and limits admission before membership lookups", async () => {
+  mocks.workspace.mockResolvedValue({ data: null, error: null });
+  const missing = await POST(request("POST", rpc("ping")));
+  expect(missing.status).toBe(403);
+  expect(await missing.json()).toMatchObject({ error: {
+    code: "organization_not_found", message: expect.stringContaining("Open Inwitness"),
+  } });
+  mocks.budget.mockResolvedValueOnce({ data: 12, error: null });
+  const limited = await POST(request("POST", rpc("ping")));
+  expect(limited.status).toBe(429);
+  expect(limited.headers.get("retry-after")).toBe("12");
+  expect(mocks.member).not.toHaveBeenCalled();
+  expect(mocks.budget.mock.calls.map(([name, args]) => [name, args.p_scope])).toEqual([
+    ["spend_mcp_budget", "admission"], ["spend_mcp_budget", "admission"],
+  ]);
+});
+
+it("negotiates the transport, bounds streamed bodies, and keeps JSON-RPC errors distinct", async () => {
+  const ping = rpc("ping");
+  for (const [headers, expected] of [
+    [{ "mcp-protocol-version": "2026-07-28" }, 400],
+    [{ accept: "application/json, text/event-stream;q=0" }, 406],
+    [{ "content-type": "text/plain" }, 415],
+    [{ origin: "https://example.com" }, 403],
+  ] as const) expect((await POST(request("POST", ping, token(), headers))).status).toBe(expected);
+  const large = request("POST", "a".repeat(65_536));
+  expect(large.headers.has("content-length")).toBe(false);
+  expect((await POST(large)).status).toBe(413);
+  const invalid = await POST(new Request(url, { method: "POST", headers: { ...wire, authorization: "Bearer " + token() }, body: "{" }));
+  expect(await invalid.json()).toMatchObject({ error: { code: -32700 } });
+  for (const [payload, code] of [[[], -32600], [rpc("resources/list"), -32601],
+    [rpc("tools/call", { name: "void_agreement" }), -32602]] as const) {
+    const response = await POST(request("POST", payload));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ error: { code } });
+  }
+  const noId = await POST(request("POST", { jsonrpc: "2.0", method: "tools/call", params: { name: "send_from_template" } }));
+  expect(noId.status).toBe(202);
+  expect(mocks.send).not.toHaveBeenCalled();
+});
+
+const inputs = {
+  request_id: requestId, template_id: templateId, people: { buyer: { name: "Example Person", email: "signer@example.test" } },
+  values: { price: "100" },
+};
+it("publishes four complete tool contracts and checks them against the real route handlers and FAQ", async () => {
+  mocks.recent.mockResolvedValue([{ row, status: "waiting" }]);
+  mocks.agreement.mockResolvedValue({ row, status: "waiting", people: [
+    { id: "buyer", name: "Example Person", status: "waiting", email: "signer@example.test" },
+  ], next: [{ id: "buyer" }] });
+  mocks.templates.mockResolvedValue({ templates: [{ id: templateId, name: "Example template",
+    roles: [{ id: "buyer", label: "Buyer", kind: "signer" }], values: [{ id: "price", label: "Price" }] }], nextOffset: null });
+  mocks.start.mockResolvedValue({ id: agreementId, revision: 0 });
+  mocks.send.mockResolvedValue({ id: agreementId, sentAt: at });
+  const response = await POST(request("POST", rpc("tools/list")));
+  const listed = (await response.json()).result.tools as ReturnType<typeof listTools>;
+  expect(listed).toEqual(listTools());
+  expect(listed).toHaveLength(4);
+  expect(JSON.stringify(listed).length).toBeLessThan(8000);
+  expect(listed.map(({ name }) => name).sort()).toEqual(Object.keys(mcpFaqCapabilities).sort());
+  const html = renderToStaticMarkup(<Landing upload={{ megabytes: 18, pages: 500 }} />);
+  expect(html).toContain(en["landing.faq.mcp.question"]);
+  for (const phrase of Object.values(mcpFaqCapabilities)) expect(html).toContain(phrase);
+  expect(html).toContain(en["landing.faq.mcp.url"]);
+  expect(html).toMatch(/>Status<\/a><a href="https:\/\/github\.com\/phuryn\/inwitness"[^>]+aria-label="Inwitness on GitHub"/);
+  function descriptions(schema: unknown) {
+    if (!schema || typeof schema !== "object") return;
+    if ("properties" in schema) {
+      for (const property of Object.values(schema.properties as Record<string, object>)) expect(property).toHaveProperty("description");
+    }
+    for (const value of Object.values(schema)) descriptions(value);
+  }
+  const args = { list_recent_agreements: {}, get_agreement: { agreement_id: agreementId }, list_templates: {}, send_from_template: inputs };
+  for (const entry of listed) {
+    descriptions(entry.inputSchema);
+    expect(entry.outputSchema).toMatchObject({ type: "object" });
+    expect(entry.outputSchema).not.toHaveProperty("additionalProperties");
+    const name = entry.name as keyof typeof tools;
+    const writes = name === "send_from_template";
+    expect(entry.annotations).toEqual({ title: entry.title, readOnlyHint: !writes, destructiveHint: writes,
+      openWorldHint: writes, idempotentHint: true });
+    const { result } = await call(name, args[name]);
+    expect(z.fromJSONSchema(entry.outputSchema).safeParse(result.structuredContent).success).toBe(true);
+    expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
+    expect(result.content[0].text).not.toContain("signer@example.test");
+  }
+  expect(mocks.recent).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: "workspace" }), undefined, 20, undefined);
+  expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ memberId: "member" }), undefined,
+    agreementId, 0, expect.any(Headers), { deadlineDays: 30, reminderDays: 3 }, requestId);
+  expect((await call("send_from_template", { ...inputs, people: { buyer: { ...inputs.people.buyer, admin: true } } })).error.code).toBe(-32602);
+});
+
+it("scopes retries by member and workspace, returns the committed result, and refuses a changed intent", async () => {
+  const committed = { agreement_id: agreementId, draft_revision: 0, sent_at: at, intent_hash: "" };
+  mocks.start.mockImplementationOnce(async (_auth, _profile, _template, _input, _headers, request) => {
+    committed.intent_hash = request.intentHash;
+    mocks.receipt.mockResolvedValue({ data: committed, error: null });
+    throw new SendRequestExistsError();
+  });
+  const first = (await call("send_from_template", inputs)).result;
+  expect(first.structuredContent).toEqual({ agreement_id: agreementId, url: origin + "/agreements/" + agreementId, sent_at: at });
+  expect((await call("send_from_template", inputs)).result).toEqual(first);
+  const changed = (await call("send_from_template", { ...inputs, message: "Another send" })).result;
+  expect(changed.isError).toBe(true);
+  expect(JSON.parse(changed.content[0].text)).toMatchObject({ error: { code: "request_conflict" } });
+  expect(mocks.receipt).toHaveBeenLastCalledWith({ workspace_id: "workspace", member_id: "member", request_id: requestId });
+  expect(mocks.start).toHaveBeenCalledTimes(1);
+  expect(mocks.send).not.toHaveBeenCalled();
+});
+
+it("refuses a foreign agreement through the app's normal lookup and visibility guard", async () => {
+  const { readAgreementProgress } = await vi.importActual<typeof import("@/lib/data/real/agreements")>("@/lib/data/real/agreements");
+  mocks.agreement.mockImplementation(readAgreementProgress);
+  mocks.agreementRow.mockResolvedValueOnce({ data: { id: agreementId, workspace_id: "another-workspace" }, error: null })
+    .mockResolvedValueOnce({ data: null, error: null });
+  const foreign = (await call("get_agreement", { agreement_id: agreementId })).result;
+  const missing = (await call("get_agreement", { agreement_id: agreementId })).result;
+  expect(foreign).toEqual(missing);
+  expect(foreign).not.toHaveProperty("structuredContent");
+  expect(JSON.parse(foreign.content[0].text)).toMatchObject({ error: { code: "not_found" } });
+  expect(mocks.agreementRow.mock.calls).toEqual([[{ id: agreementId }], [{ id: agreementId }]]);
+});
+
+it("returns app refusals in tool results, keeps retry headers, and never logs caller content", async () => {
+  mocks.agreement.mockRejectedValue(createNotFoundAuthzError());
+  await call("get_agreement", { agreement_id: agreementId });
+  mocks.pause.mockRejectedValue(new AgreementInputError("Sending limit reached.", "daily_recipient_limit"));
+  const limited = await call("send_from_template", inputs);
+  expect(limited.response.status).toBe(200);
+  expect(Number(limited.response.headers.get("retry-after"))).toBeGreaterThan(0);
+  expect(JSON.parse(limited.result.content[0].text)).toMatchObject({ error: { code: "daily_recipient_limit", retry_after: expect.any(Number) } });
+  await Promise.all(mocks.after.map((work) => work()));
+  expect(mocks.log).toHaveBeenCalledTimes(2);
+  expect(JSON.stringify(mocks.log.mock.calls)).not.toMatch(/signer@example|private|user_example|workspace|https:/);
+});
+
+it("keeps the public MCP log retention disclosure tied to the scheduled database cleanup", () => {
+  const migration = readFileSync("supabase/migrations/20261208000800_mcp.sql", "utf8");
+  const days = /delete from public\.mcp_call_log where at < now\(\) - interval '(\d+) days'/.exec(migration)?.[1];
+  expect(days).toBeDefined();
+  expect(en["privacy.keepMcp"]).toContain("for " + days + " days");
+  expect(readFileSync("src/app/api/internal/agreement-schedule/route.ts", "utf8")).toContain('rpc("prune_mcp_records")');
+});

@@ -21,6 +21,10 @@ In hosted production, primary agreement storage, document preparation, and seali
 - **PDF & sealing:** `pdfjs-dist`, `pdf-lib`, `@pdf-lib/fontkit`, `pkijs` / `asn1js`
 - **Deployment:** Railway IaC (`.railway/railway.ts`) with optional Cloudflare Tunnel ingress
 
+## MCP
+
+Connect a custom MCP client to `https://inwitness.app/mcp` with Clerk OAuth. It can check agreement and signing status, list templates, and send an agreement from a template. Agents can never delete, void, decline, remind, change members, roles or settings, close the workspace, manage the library, upload files or download files. See the [tool contract and Clerk settings](docs/mcp.md).
+
 ## Self-hosting
 
 The legal pages, sub-processor list, contact and abuse addresses, Inwitness brand, and certificate issuer artwork describe HURYN Sp. z o.o.'s hosted service at inwitness.app. Before making your own instance available, replace these with your own. Use your own provider accounts and agreements, and supply your own sealing certificate and private key. The trust a recipient places in a seal depends on your certificate and the verifier's trust store.
@@ -44,7 +48,7 @@ All required and optional environment variables are documented in [docs/variable
 3. **Postmark** — Verify your sender domain, configure `POSTMARK_SERVER_TOKEN` and `POSTMARK_FROM_EMAIL`, set `EMAIL_TRANSPORT=postmark`, generate independent 32+ character URL-safe values for `CRON_SECRET`, `REMINDERS_CRON_SECRET`, `POSTMARK_WEBHOOK_SECRET`, and `SIGNING_LINK_SECRET`, and register the outbound bounce/complaint webhook at `/api/webhooks/postmark`. Set `ABUSE_REPORT_EMAIL` to a monitored inbox unless you monitor `abuse@<APP_BASE_URL host>`. Postmark requires the explicit address at startup when the URL has no email domain, including for localhost and IP addresses.
 4. **Gotenberg (optional):** Run `gotenberg/gotenberg:8.38.0` on a private network with Basic auth and the hardened LibreOffice flags in [docs/integrations.md](docs/integrations.md#private-gotenberg). Set `GOTENBERG_URL`, `GOTENBERG_USERNAME`, and `GOTENBERG_PASSWORD`. Without it, PDF uploads work and Word uploads prompt for a PDF.
 5. **Sealing certificate:** Generate an X.509 certificate and matching PKCS#8 RSA (2048+ bits) or EC P-256 private key, base64-encode both PEM files, and set `SEAL_CERTIFICATE` and `SEAL_PRIVATE_KEY` (plus optional `SEAL_TSA_URLS`).
-6. **Scheduled jobs & ingress** — Trigger `POST /api/internal/agreement-schedule` (with `REMINDERS_CRON_SECRET`) and `POST /api/internal/drain-email` (with `CRON_SECRET`) every five minutes over private HTTP. Use `CLIENT_IP_SOURCE=none` unless the deployment uses Railway's edge or the private Cloudflare Tunnel setup. Set `CLIENT_IP_SOURCE=railway-edge` for Railway's edge and a DNS-only custom domain, as used by the hosted service. The Railway example in `.railway/railway.ts` includes the optional alternative Cloudflare Tunnel setup, which uses `CLIENT_IP_SOURCE=cloudflare-tunnel`.
+6. **Scheduled jobs & ingress** — Trigger `POST /api/internal/agreement-schedule` (with `REMINDERS_CRON_SECRET`) and `POST /api/internal/drain-email` (with `CRON_SECRET`) every five minutes over private HTTP. Use `CLIENT_IP_SOURCE=none` unless the deployment uses Railway's edge or the private Cloudflare Tunnel setup. Set `CLIENT_IP_SOURCE=railway-edge` for Railway's edge and a DNS-only custom domain, as used by the hosted service. To opt into the private Cloudflare Tunnel topology, evaluate the Railway IaC with `INGRESS=cloudflare-tunnel` and set `CLIENT_IP_SOURCE=cloudflare-tunnel` in the app.
 
 ## Local development and testing
 

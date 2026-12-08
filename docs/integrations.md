@@ -23,6 +23,8 @@ Configure these settings on your Clerk development and production instances:
 
 Use separate Clerk instances for development (`pk_test_*` / `sk_test_*`) and production (`pk_live_*` / `sk_live_*`).
 
+The [MCP configuration](mcp.md#clerk-oauth-configuration) describes the OAuth settings for each instance and the checks for an authenticated client.
+
 ## Supabase
 
 Provision a Postgres 17 project per environment and apply the SQL files in `supabase/migrations/` in order using the Supabase CLI (`npx supabase db push --db-url "$DB_URL"`). Never link a production projectref into tracked files.
@@ -66,7 +68,7 @@ Defaults and overrides are read together in Postgres. A cleared override inherit
 
 ### Railway web
 
-The hosted service uses Railway's own edge with the `inwitness.app` custom domain. Cloudflare provides DNS only and proxies no page requests. For an optional Cloudflare Tunnel deployment, the reference `.railway/railway.ts` file includes `cloudflared` in its `production` configuration.
+The hosted service uses Railway's own edge with the `inwitness.app` custom domain. Cloudflare provides DNS only and proxies no page requests. The reference IaC adds `cloudflared` only when evaluated with `INGRESS=cloudflare-tunnel`.
 
 `.railway/railway.ts` defines `web`, `gotenberg`, and `drain-email` in `us-west2` (development) and `europe-west4-drams3a` (production). Keep Supabase in the same region as each deployment. Production `web` deploys from the `production` branch and development deploys `main`. Variables are managed separately per environment. The web service builds with Railpack using Node `26.13.1`, starts with `npm run start -- -H ::` using Next.js's `PORT` handling, and restarts on failure. [Railway infrastructure as code](https://docs.railway.com/infrastructure-as-code) · [Railpack Node versions](https://railpack.com/languages/node/)
 
@@ -186,7 +188,7 @@ You can verify conversion and Polish glyph rendering using [railway-umowa.docx](
 
 ### Optional Cloudflare Tunnel deployment
 
-For tunnel ingress, `.railway/railway.ts` defines a `cloudflared` service in `production` in the same region as `web`, with restart policy **Always**, `TUNNEL_TOKEN` set only on `cloudflared`, and Start Command `cloudflared tunnel --no-autoupdate run`.
+Set `INGRESS=cloudflare-tunnel` in the environment evaluating `.railway/railway.ts` to add a connector in the same region as `web`. The connector restarts automatically and receives its own `TUNNEL_TOKEN`. The IaC omits the service when `INGRESS` is unset, including for `production`.
 
 Cutover order:
 
