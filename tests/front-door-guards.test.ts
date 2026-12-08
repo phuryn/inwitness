@@ -29,11 +29,11 @@ describe("Front door, session seam, and Supabase boundary source guards", () => 
       ...walkFiles(path.join(ROOT_DIR, "src", "app", "privacy"), [".ts", ".tsx"]),
       ...walkFiles(path.join(ROOT_DIR, "src", "app", "terms"), [".ts", ".tsx"]),
       ...walkFiles(path.join(ROOT_DIR, "src", "app", "sign"), [".ts", ".tsx"]),
-      ...["dpa", "sub-processors", "report", "how-signing-works", "download", "sign-in", "sign-up"]
+      ...["dpa", "sub-processors", "report", "how-signing-works", "download", "sign-in", "sign-up", "support", "guides"]
         .flatMap((route) => walkFiles(path.join(ROOT_DIR, "src", "app", route), [".ts", ".tsx"])),
       path.join(ROOT_DIR, "src", "components", "shell", "PublicShell.tsx"),
       path.join(ROOT_DIR, "src", "components", "shell", "LegalPage.tsx"),
-      path.join(ROOT_DIR, "src", "components", "shell", "LegalLinks.tsx"),
+      path.join(ROOT_DIR, "src", "components", "shell", "SiteFooter.tsx"),
       path.join(ROOT_DIR, "src", "components", "auth", "AuthChrome.tsx"),
       path.join(ROOT_DIR, "src", "components", "shell", "MemberHomeButton.tsx"),
       path.join(ROOT_DIR, "src", "components", "auth", "ClerkNonceProvider.tsx"),

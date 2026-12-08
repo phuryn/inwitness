@@ -9,8 +9,8 @@ const subscribeToTimeZone = () => () => undefined;
 const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const serverTimeZone = () => undefined;
 
-export function SigningClosedNotice({ closure = { status: "completed" }, fullPage = false }: {
-  closure?: SigningClosure; fullPage?: boolean;
+export function SigningClosedNotice({ closure = { status: "completed" } }: {
+  closure?: SigningClosure;
 }) {
   const viewerTimeZone = useSyncExternalStore<string | undefined>(subscribeToTimeZone, browserTimeZone, serverTimeZone);
   const copy = signingClosureCopy({ ...closure, timeZone: closure.timeZone ?? viewerTimeZone });
@@ -24,7 +24,7 @@ export function SigningClosedNotice({ closure = { status: "completed" }, fullPag
         <h1 className="hb-h1">{copy.title}</h1>
         <p className="hb-sub">{copy.body}</p>
       </main>
-      <SignerFooter fullPage={fullPage} />
+      <SignerFooter />
     </SignerFrame>
   );
 }

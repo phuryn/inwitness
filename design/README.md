@@ -21,6 +21,11 @@ Source Sans 3, a humanist sans, reads warmly at small sizes and has true tabular
 - **Icon** (no edge): icon-only controls with an aria-label, 44px square. The only quiet variant; text never wears it.
 - Buttons have 8px corners; tags are pills, so a pill always means a label, never something to press.
 
+## Public help
+
+- `hb-site-foot-map` groups the public footer links by Product, Help and Legal. The groups stack on phones. `hb-site-foot-links` keeps the member, signer and sign-in footers compact.
+- `hb-prose-index` gives the guide titles full-height link targets and uses a divider to keep each title and summary together.
+
 ## What changed and why
 Refined from the first tab: a page thumbnail now leads every row (the one element only this product has), the current item in the rail is a step darker so it reads on the grey rail (4.9:1 for muted text on it), and the next-field guide is an ink flag on the page itself, as DocuSign's is, rather than a button at the bottom. For the prototype the current rail item also carries a 3px ink bar at its left edge (3:1 or more against the rail and the item), and the kit gained the shared building blocks the screens compose: card, banner, dialog, menu, steps, switch, meter, timeline, facts and empty state. Round 2 (2 Dec 2026): the rail bar is drawn as a border, so Windows high contrast keeps it; nested rail items for the library's folders; Inwitness's own small mark for signed pages (Signed with Inwitness and the agreement ID, in paper colours in both themes, 6.25:1); and one email card with attachments, shared by the phone and desktop emails.
 

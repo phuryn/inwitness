@@ -71,7 +71,7 @@ test("the public signing demo finishes with only same-origin GET requests and no
   expect(sockets).toEqual([]);
 });
 
-test("leaving /try through a legal footer link loads a full page so Clerk sign-up works", async ({ context, page }) => {
+test("the signing footer opens a full page in a new tab and preserves unsent consent", async ({ context, page }) => {
   const preClickLegalRequests: string[] = [];
   let clicked = false;
   context.on("request", (request) => {
@@ -83,17 +83,17 @@ test("leaving /try through a legal footer link loads a full page so Clerk sign-u
   await page.goto("/try");
   const privacyLink = page.getByRole("navigation", { name: "Site", exact: true })
     .getByRole("link", { name: "Privacy policy", exact: true });
-  await privacyLink.scrollIntoViewIfNeeded();
-  await expect(privacyLink).toBeVisible();
-  await expect(page.getByRole("checkbox")).toBeEnabled();
+  const consent = page.getByRole("checkbox", { name: "I agree" });
+  await consent.check();
+  await expect(consent).toBeChecked();
   expect(preClickLegalRequests).toEqual([]);
 
   clicked = true;
-  await privacyLink.click();
-  await expect(page).toHaveURL(/\/privacy\/?$/u, { timeout: 15_000 });
-  await expect(page.getByRole("heading", { name: "Privacy policy", exact: true })).toBeVisible();
-
-  await page.getByRole("banner").getByRole("link", { name: "Start free", exact: true }).click();
-  await expect(page).toHaveURL(/\/sign-up\/?$/u, { timeout: 15_000 });
-  await expect(page.locator(".cl-formFieldInput__firstName")).toBeVisible({ timeout: 15_000 });
+  const [popup] = await Promise.all([page.waitForEvent("popup"), privacyLink.click()]);
+  await expect(popup).toHaveURL(/\/privacy\/?$/u);
+  await expect(popup.getByRole("heading", { name: "Privacy policy", exact: true })).toBeVisible();
+  expect(await popup.evaluate(() => window.opener)).toBeNull();
+  await popup.close();
+  await expect(page).toHaveURL(/\/try$/u);
+  await expect(consent).toBeChecked();
 });

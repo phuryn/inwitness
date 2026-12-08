@@ -27,7 +27,10 @@ function GuideParagraph({ guide, text }: { guide: Guide; text: string }) {
     if (Object.hasOwn(guide.controls, name)) {
       return <strong key={index}>{t(guide.controls[name].label)}</strong>;
     }
-    return Object.hasOwn(guide.numbers, name) ? guide.numbers[name] : part;
+    const link = guide.links?.[name];
+    if (link) return <Link key={index} href={link.href} className="hb-link">{t(link.label)}</Link>;
+    if (guide.text && Object.hasOwn(guide.text, name)) return guide.text[name];
+    return Object.hasOwn(guide.numbers, name) ? guide.numbers[name].toLocaleString("en-US") : part;
   })}</p>;
 }
 

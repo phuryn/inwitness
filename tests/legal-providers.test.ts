@@ -12,8 +12,8 @@ describe("public processing disclosures", () => {
       .filter((file) => /\.tsx?$/u.test(file)).map((file) => read("src/" + file)).join("\n");
     // The vocabulary identifier, user-initiated links and verified client ID comparison do not make outbound requests.
     const requestSource = source.replaceAll('"@context": "https://schema.org"', "")
-      .replace('<a href="https://status.staygreen.io/inwitness" rel="noopener noreferrer"', "<a")
-      .replace(/<a\s+href="https:\/\/github\.com\/phuryn\/inwitness"\s+rel="noopener noreferrer"/u, "<a")
+      .replace(/\bhref: "(?:https:\/\/status\.staygreen\.io\/inwitness|https:\/\/github\.com\/phuryn\/inwitness|https:\/\/help\.openai\.com\/en\/articles\/12584461-connecting-custom-mcp-servers-in-chatgpt|https:\/\/support\.claude\.com\/en\/articles\/11175166-get-started-with-custom-connectors-using-remote-mcp)"/gu, "")
+      .replace(/<a\s+href="https:\/\/github\.com\/phuryn\/inwitness\/(?:issues|blob\/main\/SECURITY\.md)"\s+target="_blank"\s+rel="noopener noreferrer"/gu, "<a")
       .replace('if (clientId === "https://chatgpt.com/oauth/client.json") return "ChatGPT";', "");
     const externalHosts = [...new Set([...requestSource.matchAll(/https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/giu)].map((match) => match[1]))]
       .filter((host) => host !== "inwitness.app").sort();

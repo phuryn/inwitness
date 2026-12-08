@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { t } from "@/i18n";
-import type { guidePath, guidesIndex } from "@/lib/guides";
+import type { guidePath, guidesIndex } from "@/lib/guide-paths";
 
 export const productionSite = "https://inwitness.app";
 
@@ -12,6 +12,7 @@ export const publicPages = {
   "/dpa": "2026-12-08",
   "/how-signing-works": "2026-12-08",
   "/try": "2026-12-08",
+  "/support": "2026-12-08",
 } as const;
 
 export type PublicPath = keyof typeof publicPages | typeof guidesIndex.path | ReturnType<typeof guidePath>;

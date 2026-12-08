@@ -4,7 +4,7 @@
 
 If you discover a security vulnerability in Inwitness, please report it privately by email rather than opening a public issue:
 
-- **Email:** [contact@inwitness.app](mailto:contact@inwitness.app)
+- **Email:** [security@inwitness.app](mailto:security@inwitness.app)
 
 Include a clear description of the issue, the affected routes or files, and steps to reproduce it. Reports are reviewed and coordinated before public disclosure.
 

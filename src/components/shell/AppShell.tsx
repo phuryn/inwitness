@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { LegalLinks } from "./LegalLinks";
+import { SiteFooter } from "./SiteFooter";
 import { ProductLogoLink } from "./ProductLogoLink";
 import {
   useEffect,
@@ -452,7 +452,7 @@ export function AppShell({
         <main className="hb-main">
           <div className="hb-main-inner">
             {children}
-            <footer className="hb-app-foot"><LegalLinks /></footer>
+            <SiteFooter variant="member" />
           </div>
         </main>
       </div>

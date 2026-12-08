@@ -1,6 +1,11 @@
-import type { TranslationKey } from "@/i18n";
+import { joinNames, t, type TranslationKey } from "@/i18n";
+import { mcpCapabilityRestrictions, mcpFaqCapabilities } from "@/i18n/en";
 import { MAX_UPLOAD_BYTES } from "@/lib/data/real/upload-body";
 import { MAX_PDF_PAGES } from "@/lib/pdf/freeze";
+import { mcpToolLimits } from "@/lib/mcp/tools";
+import { connectGuidePath, connectGuideSlug } from "./guide-paths";
+
+export { guidePath, guidesIndex } from "./guide-paths";
 
 type GuideControl = {
   label: TranslationKey;
@@ -18,18 +23,18 @@ export type Guide = {
   }[];
   controls: Readonly<Record<string, GuideControl>>;
   numbers: Readonly<Record<string, number>>;
+  links?: Readonly<Record<string, { href: string; label: TranslationKey }>>;
+  text?: Readonly<Record<string, string>>;
 };
-
-export const guidesIndex = {
-  path: "/guides",
-  title: "guides.title",
-  summary: "guides.summary",
-  lastModified: "2026-12-08",
-} as const;
 
 const people = "src/components/wizard/DocumentsAndPeopleStep.tsx";
 const fields = "src/components/wizard/FieldEditorStep.tsx";
 const review = "src/components/wizard/ReviewAndSendStep.tsx";
+const templateList = "src/components/templates/TemplatesWorkspace.tsx";
+const templateSettings = "src/components/templates/TemplateSettingsForm.tsx";
+const useTemplate = "src/components/templates/UseTemplateForm.tsx";
+const detail = "src/components/agreements/AgreementDetailView.tsx";
+const downloads = "src/components/agreements/CompletionDownloadLinks.tsx";
 
 export const guides: readonly Guide[] = [
   {
@@ -62,8 +67,121 @@ export const guides: readonly Guide[] = [
       maxPdfPages: MAX_PDF_PAGES,
     },
   },
+  {
+    slug: "add-signers-and-set-the-signing-order",
+    title: "guides.people.title",
+    summary: "guides.people.summary",
+    lastModified: "2026-12-08",
+    steps: [
+      { title: "guides.people.recipients", paragraphs: ["guides.people.add", "guides.people.self"] },
+      { title: "guides.people.order", paragraphs: ["guides.people.together", "guides.people.inOrder"] },
+      { title: "guides.people.invitation", paragraphs: ["guides.people.outside"] },
+    ],
+    controls: {
+      addSigner: { label: "wizard.people.addSignerButton", file: people },
+      addCopy: { label: "wizard.people.addCopyButton", file: people },
+      removeSelf: { label: "wizard.people.dontNeedToSign", file: people },
+      addSelf: { label: "wizard.people.addMeBack", file: people },
+      order: { label: "order.switch", file: people },
+    },
+    numbers: {},
+  },
+  {
+    slug: "create-and-use-a-template",
+    title: "guides.template.title",
+    summary: "guides.template.summary",
+    lastModified: "2026-12-08",
+    steps: [
+      { title: "guides.template.create", paragraphs: ["guides.template.document", "guides.template.people"] },
+      { title: "guides.template.fields", paragraphs: ["guides.template.place"] },
+      { title: "guides.template.send", paragraphs: ["guides.template.use", "guides.template.review", "guides.template.agent"] },
+    ],
+    controls: {
+      templates: { label: "templates.title", file: templateList },
+      newTemplate: { label: "templates.new", file: templateList },
+      fromLibrary: { label: "templates.fromLibrary", file: templateSettings },
+      signerRole: { label: "templates.addSigner", file: templateSettings },
+      copyRole: { label: "templates.addCopy", file: templateSettings },
+      save: { label: "templates.save", file: templateSettings },
+      senderText: { label: "templates.valueField", file: "src/components/templates/TemplateFieldEditor.tsx" },
+      use: { label: "templates.use", file: templateList },
+      continueReview: { label: "templates.review", file: useTemplate },
+      continueFields: { label: "templates.placeMissing", file: useTemplate },
+    },
+    numbers: {},
+    links: { connect: { href: connectGuidePath, label: "guides.connect.title" } },
+  },
+  {
+    slug: "track-an-agreement",
+    title: "guides.track.title",
+    summary: "guides.track.summary",
+    lastModified: "2026-12-08",
+    steps: [
+      { title: "guides.track.status", paragraphs: ["guides.track.open", "guides.track.closed"] },
+      { title: "guides.track.followUp", paragraphs: ["guides.track.reminder", "guides.track.schedule", "guides.track.correction"] },
+      { title: "guides.track.replace", paragraphs: ["guides.track.void", "guides.track.copy"] },
+    ],
+    controls: {
+      remind: { label: "schedule.remind", file: detail },
+      editSchedule: { label: "schedule.edit", file: "src/components/agreements/AgreementScheduleCard.tsx" },
+      correct: { label: "schedule.correct", file: detail },
+      correctEmail: { label: "schedule.correctEmail", file: detail },
+      saveResend: { label: "schedule.saveResend", file: "src/components/agreements/CorrectSignerDialog.tsx" },
+      void: { label: "closure.void", file: detail },
+      voidAgreement: { label: "closure.voidConfirm", file: "src/components/agreements/AgreementClosureDialog.tsx" },
+      copy: { label: "closure.copyEdit", file: detail },
+    },
+    numbers: {},
+  },
+  {
+    slug: "download-and-check-the-signed-pdf",
+    title: "guides.download.title",
+    summary: "guides.download.summary",
+    lastModified: "2026-12-08",
+    steps: [
+      { title: "guides.download.agreement", paragraphs: ["guides.download.files"] },
+      { title: "guides.download.email", paragraphs: ["guides.download.recipients"] },
+      { title: "guides.download.check", paragraphs: ["guides.download.verify"] },
+    ],
+    controls: {
+      download: { label: "detail.downloadHeading", file: detail },
+      combined: { label: "proof.combined", file: downloads },
+      pdf: { label: "proof.signed", file: downloads },
+      certificate: { label: "proof.certificate", file: downloads },
+    },
+    numbers: {},
+    links: { howSigningWorks: { href: "/how-signing-works", label: "landing.nav.howItWorks" } },
+  },
+  {
+    slug: connectGuideSlug,
+    title: "guides.connect.title",
+    summary: "guides.connect.summary",
+    lastModified: "2026-12-08",
+    steps: [
+      { title: "guides.connect.start", paragraphs: ["guides.connect.signInFirst", "guides.connect.server"] },
+      { title: "guides.connect.chatgpt", paragraphs: ["guides.connect.chatgptDesktop", "guides.connect.chatgptAuth", "guides.connect.chatgptWeb"] },
+      { title: "guides.connect.claude", paragraphs: ["guides.connect.claudeDesktop", "guides.connect.claudeAlternate"] },
+      { title: "guides.connect.access", paragraphs: ["guides.connect.can", "guides.connect.cannot", "guides.connect.identity"] },
+      { title: "guides.connect.limits", paragraphs: ["guides.connect.recent", "guides.connect.progress", "guides.connect.templates", "guides.connect.send"] },
+    ],
+    controls: {},
+    numbers: {
+      recentMin: mcpToolLimits.recentMin,
+      recentMax: mcpToolLimits.recentMax,
+      recentDefault: mcpToolLimits.recentDefault,
+      templatePageSize: mcpToolLimits.templatePageSize,
+      deadlineMin: mcpToolLimits.deadlineMin,
+      deadlineMax: mcpToolLimits.deadlineMax,
+      deadlineDefault: mcpToolLimits.deadlineDefault,
+    },
+    links: {
+      chatgptWeb: { href: "https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt", label: "guides.connect.chatgptWebLabel" },
+      claudeHelp: { href: "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp", label: "guides.connect.claudeHelp" },
+    },
+    text: {
+      serverUrl: t("landing.faq.mcp.url"),
+      actions: joinNames(Object.values(mcpFaqCapabilities)),
+      restrictions: mcpCapabilityRestrictions,
+    },
+  },
 ];
-
-export function guidePath(slug: string): `${typeof guidesIndex.path}/${string}` {
-  return `${guidesIndex.path}/${slug}`;
-}

@@ -9,10 +9,11 @@ import { GET as rootResource } from "@/app/.well-known/oauth-protected-resource/
 import { GET as issuerDocument } from "@/app/.well-known/oauth-authorization-server/route";
 import { GET, POST, OPTIONS, DELETE } from "@/app/mcp/route";
 import { Landing } from "@/app/Landing";
-import { mcpFaqCapabilities, en } from "@/i18n/en";
+import GuidePage from "@/app/guides/[slug]/page";
+import { mcpCapabilityRestrictions, mcpFaqCapabilities, en } from "@/i18n/en";
 import { createNotFoundAuthzError } from "@/lib/auth/errors";
 import { AgreementInputError, SendRequestExistsError } from "@/lib/data/real/request";
-import { listTools, tools } from "@/lib/mcp/tools";
+import { instructions, listTools, tools } from "@/lib/mcp/tools";
 
 const origin = "https://example.test";
 const issuer = "https://clerk.example.test";
@@ -271,9 +272,15 @@ it("publishes four complete tool contracts and checks them against the real rout
   expect(listed.map(({ name }) => name).sort()).toEqual(Object.keys(mcpFaqCapabilities).sort());
   const html = renderToStaticMarkup(<Landing upload={{ megabytes: 18, pages: 500 }} />);
   expect(html).toContain(en["landing.faq.mcp.question"]);
-  for (const phrase of Object.values(mcpFaqCapabilities)) expect(html).toContain(phrase);
   expect(html).toContain(en["landing.faq.mcp.url"]);
-  expect(html).toMatch(/>Status<\/a><a href="https:\/\/github\.com\/phuryn\/inwitness"[^>]+aria-label="Inwitness on GitHub"/);
+  expect(html).toContain('href="/guides/connect-chatgpt-or-claude"');
+  const guide = renderToStaticMarkup(await GuidePage({
+    params: Promise.resolve({ slug: "connect-chatgpt-or-claude" }), searchParams: Promise.resolve({}),
+  }));
+  for (const phrase of Object.values(mcpFaqCapabilities)) expect(guide).toContain(phrase);
+  expect(guide).toContain(en["landing.faq.mcp.url"]);
+  expect(guide).toContain(mcpCapabilityRestrictions);
+  expect(instructions).toContain(mcpCapabilityRestrictions);
   function descriptions(schema: unknown) {
     if (!schema || typeof schema !== "object") return;
     if ("properties" in schema) {

@@ -25,7 +25,7 @@ export function SigningTurnNotice({ predecessors, member, fullPage = false, ...h
           ? <a href="/agreements" className="hb-link hb-tap-link">{t("sign.backToAgreements")}</a>
           : <Link href="/agreements" className="hb-link hb-tap-link">{t("sign.backToAgreements")}</Link>}</p>}
       </main>
-      <SignerFooter fullPage={fullPage} />
+      <SignerFooter />
     </SignerFrame>
   );
 }

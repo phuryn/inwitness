@@ -1,50 +1,105 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { ComponentProps } from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import postcss from "postcss";
 import { expect, it, vi } from "vitest";
-import { LegalLinks } from "@/components/shell/LegalLinks";
+import { SiteFooter } from "@/components/shell/SiteFooter";
 import manifest from "@/app/manifest";
+import PrivacyPage from "@/app/privacy/page";
+import SupportPage from "@/app/support/page";
 import { brandColors } from "@/lib/brand-colors";
+import { guidePath, guides } from "@/lib/guides";
 
 vi.mock("next/link", () => ({
-  default: ({ href, children, ...props }: ComponentProps<"a">) => (
-    <a data-next-link="true" href={href} {...props}>{children}</a>
+  default: ({ href, children, className, target, rel }: ComponentProps<"a">) => (
+    <a data-next-link="true" href={href} className={className} target={target} rel={rel}>{children}</a>
   ),
 }));
 
 const statusUrl = "https://status.staygreen.io/inwitness";
+const githubUrl = "https://github.com/phuryn/inwitness";
+const externalDestinations = [statusUrl, githubUrl];
+const publicGroups = {
+  Product: ["/try", "/how-signing-works", "/guides/connect-chatgpt-or-claude"],
+  Help: ["/guides", "/support", statusUrl, githubUrl],
+  Legal: ["/privacy", "/terms", "/dpa", "/privacy#sub-processors"],
+} as const;
+const footerLinks = {
+  public: Object.values(publicGroups).flat(),
+  member: ["/guides", "/support", statusUrl, "/privacy", "/terms"],
+  signer: ["/privacy", "/terms"],
+  auth: [...publicGroups.Legal, statusUrl],
+} as const;
+const variants = ["public", "member", "signer", "auth"] as const;
 
-it("links to the public status page from the shared footer", () => {
-  render(<LegalLinks />);
-  expect(screen.getByRole("link", { name: /^Status$/ })).toHaveAttribute("href", statusUrl);
+const linksIn = (element: HTMLElement) => within(element).getAllByRole("link");
+const hrefsIn = (element: HTMLElement) => linksIn(element).map((link) => link.getAttribute("href"));
+
+it.each(variants)("shows exactly the %s footer destinations in order", (variant) => {
+  render(<SiteFooter variant={variant} />);
+  const nav = screen.getByRole("navigation", { name: "Site" });
+  expect(hrefsIn(nav)).toEqual(footerLinks[variant]);
+  if (variant === "public") {
+    expect(screen.getByText("Inwitness · Free e-signature for small organizations")).toBeVisible();
+    for (const [label, hrefs] of Object.entries(publicGroups)) {
+      expect(hrefsIn(within(nav).getByRole("group", { name: label }))).toEqual(hrefs);
+    }
+  }
 });
 
-it("opens Status in the same window and sends no referrer", () => {
-  render(<LegalLinks />);
-  expect(document.querySelector(`a[href="${statusUrl}"][rel="noopener noreferrer"]:not([target])`)).toBeInTheDocument();
+it("resolves every footer destination to an app route or an allow-listed external URL", () => {
+  const routes = import.meta.glob("/src/app/**/page.tsx");
+  const guideRoute = "/src/app/guides/[slug]/page.tsx";
+  const registeredGuidePaths = guides.map(({ slug }) => guidePath(slug));
+  const { container, unmount } = render(<PrivacyPage />);
+  expect(container.querySelector("#sub-processors")).toBeVisible();
+  unmount();
+  for (const variant of variants) {
+    const footer = render(<SiteFooter variant={variant} />);
+    for (const link of linksIn(footer.getByRole("navigation", { name: "Site" }))) {
+      const href = link.getAttribute("href")!;
+      if (href.startsWith("/") && !href.startsWith("//")) {
+        const [path, fragment] = href.split("#");
+        if (fragment) expect(href).toBe("/privacy#sub-processors");
+        const page = path.startsWith("/guides/")
+          ? guideRoute
+          : `/src/app${path}/page.tsx`;
+        if (page === guideRoute) expect(registeredGuidePaths).toContain(path);
+        expect(routes, href).toHaveProperty([page]);
+      } else {
+        expect(externalDestinations).toContain(href);
+        expect(link).toHaveAttribute("target", "_blank");
+        expect(link).toHaveAttribute("rel", "noopener noreferrer");
+      }
+    }
+    footer.unmount();
+  }
 });
 
-it("keeps the repository link and mark out of the public footer", () => {
-  render(<LegalLinks />);
-  expect(screen.queryByRole("link", { name: /GitHub/i })).not.toBeInTheDocument();
-  expect(screen.getByRole("navigation").querySelector("svg")).toBeNull();
+it("uses full document links on the demo and preserves input with a new tab during signing", () => {
+  const { rerender } = render(<SiteFooter variant="signer" />);
+  expect(hrefsIn(screen.getByRole("navigation"))).toEqual(footerLinks.signer);
+  expect(document.querySelector("a[data-next-link]")).toBeNull();
+  rerender(<SiteFooter variant="signer" newTab />);
+  for (const link of linksIn(screen.getByRole("navigation"))) {
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(link).not.toHaveAttribute("data-next-link");
+  }
 });
 
-it("names the shared footer navigation Site", () => {
-  render(<LegalLinks />);
-  expect(screen.getByRole("navigation", { name: /^Site$/ })).toBeInTheDocument();
-});
-
-it("renders plain document links for legal pages when fullPage is set", () => {
-  const { rerender } = render(<LegalLinks />);
-  expect(document.querySelectorAll("a[data-next-link='true']")).toHaveLength(4);
-  rerender(<LegalLinks fullPage />);
-  expect(document.querySelectorAll("a[data-next-link='true']")).toHaveLength(0);
-  expect([...document.querySelectorAll("a")].map((anchor) => anchor.getAttribute("href"))).toEqual([
-    "/privacy", "/terms", "/dpa", "/privacy#sub-processors", statusUrl,
-  ]);
+it("lists the right support contacts and keeps the security mailbox aligned with the policy", () => {
+  render(<SupportPage />);
+  const main = within(screen.getByRole("main"));
+  const contact = main.getByRole("link", { name: "contact@inwitness.app" });
+  const security = main.getByRole("link", { name: "security@inwitness.app" });
+  expect(contact).toHaveAttribute("href", "mailto:contact@inwitness.app");
+  expect(security).toHaveAttribute("href", "mailto:security@inwitness.app");
+  expect(readFileSync("SECURITY.md", "utf8")).toContain(`(${security.getAttribute("href")})`);
+  expect(main.getByRole("link", { name: "GitHub Issues" })).toHaveAttribute("href", githubUrl + "/issues");
+  expect(main.getByRole("link", { name: "security policy" })).toHaveAttribute("href", githubUrl + "/blob/main/SECURITY.md");
+  expect(main.getByText("Contact the person who sent it. Inwitness can’t see or change your document.")).toBeVisible();
 });
 
 it("replaces the scaffold favicon", () => {

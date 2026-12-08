@@ -502,6 +502,8 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
     expect(
       screen.getByText("From Agnieszka Marciniak, Brightline Software")
     ).toBeInTheDocument();
+    const help = "Questions about this document? Contact Agnieszka Marciniak, who sent it. Inwitness never asks for your password.";
+    expect(within(screen.getByRole("main")).getByText(help)).toBeVisible();
     const footer = screen.getByRole("contentinfo", { name: "Inwitness links" });
     expect(within(footer).getByText("Inwitness")).toBeInTheDocument();
     expect(
@@ -530,6 +532,11 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
 
     // Sofia starts at 1 of 4 done because Full name is auto-filled.
     expect(await screen.findByText("1 of 4 done")).toBeInTheDocument();
+    expect(within(screen.getByRole("main")).getByText(help)).toBeVisible();
+    for (const link of within(screen.getByRole("contentinfo", { name: "Inwitness links" })).getAllByRole("link")) {
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    }
     expect(screen.queryByRole("button", { name: "Finish" })).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Next · 2 of 4" })

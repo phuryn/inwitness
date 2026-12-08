@@ -1,12 +1,13 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { StatusLink } from "@/components/shell/LegalLinks";
+import { StatusLink } from "@/components/shell/SiteFooter";
 import { PublicShell } from "@/components/shell/PublicShell";
 import { PublicPageSchema } from "@/components/shell/PublicPageSchema";
 import { Icon } from "@/components/ui/Icon";
 import { joinNames, t } from "@/i18n";
 import { mcpFaqCapabilities } from "@/i18n/en";
+import { connectGuidePath } from "@/lib/guide-paths";
 import { landingPictures, type LandingPictureId } from "./landing-pictures";
 
 const signerSteps = ["email", "consent", "fields", "signature", "finish", "delivery"] as const;
@@ -241,12 +242,8 @@ function DataStrip() {
 
 function FAQ({ limits, upload }: { limits?: Limits; upload: UploadLimits }) {
   const mcpUrl = t("landing.faq.mcp.url");
-  const mcpClients = (["chatgpt", "claude"] as const).map((client) => ({
-    name: t(`landing.faq.mcp.${client}`),
-    steps: ([1, 2, 3] as const).map((step) => t(`landing.faq.mcp.${client}${step}`)),
-  }));
-  const can = t("landing.faq.mcp.can", { actions: joinNames(Object.values(mcpFaqCapabilities)) });
-  const cannot = t("landing.faq.mcp.cannot");
+  const mcpAnswer = t("landing.faq.mcp.answer", { actions: joinNames(Object.values(mcpFaqCapabilities)) });
+  const mcpGuideTitle = t("guides.connect.title");
   const mcpQuestion = t("landing.faq.mcp.question");
   const entries = [
     { question: t("landing.faq.free.question"), answer: limits
@@ -264,7 +261,7 @@ function FAQ({ limits, upload }: { limits?: Limits; upload: UploadLimits }) {
     "@type": "FAQPage",
     mainEntity: [...entries, {
       question: mcpQuestion,
-      answer: [mcpUrl, ...mcpClients.flatMap(({ name, steps }) => [name, ...steps]), can, cannot].join(" "),
+      answer: `${mcpUrl} ${mcpAnswer} ${mcpGuideTitle}`,
     }].map(({ question, answer }) => ({
       "@type": "Question", name: question,
       acceptedAnswer: { "@type": "Answer", text: answer },
@@ -282,14 +279,10 @@ function FAQ({ limits, upload }: { limits?: Limits; upload: UploadLimits }) {
         ))}
         <details className="hb-details">
           <summary><h3>{mcpQuestion}</h3><Icon name="chevronDown" /></summary>
-          <div className="hb-details-body hb-prose">
+          <div className="hb-details-body hb-stack-xs">
             <p><code>{mcpUrl}</code></p>
-            {mcpClients.map(({ name, steps }) => <div key={name} className="hb-stack-xs">
-              <p><strong>{name}</strong></p>
-              <ol>{steps.map((step) => <li key={step}>{step}</li>)}</ol>
-            </div>)}
-            <p>{can}</p>
-            <p>{cannot}</p>
+            <p>{mcpAnswer}</p>
+            <p><Link href={connectGuidePath} className="hb-link hb-tap-link">{mcpGuideTitle}</Link></p>
           </div>
         </details>
       </div>

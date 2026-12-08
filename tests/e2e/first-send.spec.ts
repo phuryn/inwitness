@@ -1160,14 +1160,12 @@ test("j-first-send and j-phone: sends, signs and serves one canonical PDF across
     expect((await unauthenticated.request.get(url! + "/pdf")).status()).toBe(404);
     await capture(unauthenticated, "14-closed");
     await expect(unauthenticated.locator('head meta[name="referrer"]')).toHaveAttribute("content", "no-referrer");
-    const statusUrl = "https://status.staygreen.io/inwitness";
-    await unauthenticated.route(statusUrl, (route) => route.fulfill({ body: "Inwitness status" }), { times: 1 });
-    const [statusRequest] = await Promise.all([
-      unauthenticated.waitForRequest(statusUrl),
-      unauthenticated.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Status", exact: true }).click(),
+    const [privacyRequest] = await Promise.all([
+      unauthenticated.waitForRequest((request) => new URL(request.url()).pathname === "/privacy"),
+      unauthenticated.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Privacy policy", exact: true }).click(),
     ]);
-    expect(await statusRequest.headerValue("referer")).toBeNull();
-    await expect(unauthenticated).toHaveURL(statusUrl);
+    expect(await privacyRequest.headerValue("referer")).toBeNull();
+    await expect(unauthenticated).toHaveURL(/\/privacy$/u);
     expect((await unauthenticated.goto("/sign/invalid-invalid-invalid"))?.status()).toBe(404);
     for (const path of [agreementRoute, agreementRoute + "/sign", "/agreements/new" + wizardQuery,
       "/agreements/new/fields" + wizardQuery, "/agreements/new/review" + wizardQuery, "/dev/mailbox"]) {

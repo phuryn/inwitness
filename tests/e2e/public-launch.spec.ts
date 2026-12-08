@@ -24,6 +24,11 @@ async function storage(page: Page) {
 }
 
 const githubUrl = "https://github.com/phuryn/inwitness";
+const publicFooter = {
+  Product: ["/try", "/how-signing-works", "/guides/connect-chatgpt-or-claude"],
+  Help: ["/guides", "/support", statusUrl, githubUrl],
+  Legal: legal.map(([href]) => href),
+};
 
 test("P5 public pages share the site footer, use no browser storage and lead to Clerk sign-up", async ({ browser, page }) => {
   await mkdir(directory, { recursive: true });
@@ -32,6 +37,7 @@ test("P5 public pages share the site footer, use no browser storage and lead to 
     ...legal.filter(([path]) => !path.includes("#")),
     ["/how-signing-works", "How this was signed"],
     ["/try", "Agree to sign electronically"],
+    ["/support", "Support"],
     ["/report/invalid", "Report this email"],
   ];
   const robots = await page.request.get("/robots.txt");
@@ -74,14 +80,19 @@ test("P5 public pages share the site footer, use no browser storage and lead to 
       expect(await storage(isolated)).toEqual({ local: [], session: [], databases: [] });
       expect((await context.cookies(isolated.url())).every(({ name }) => essentialCookies.test(name))).toBe(true);
       const footer = isolated.getByRole("navigation", { name: "Site", exact: true });
-      // The sample signing page keeps the signer's footer, which has no GitHub link.
       const signerFooter = path === "/try";
-      const publicFooterLinks = [...legal.map(([href]) => href), statusUrl, ...(signerFooter ? [] : [githubUrl])];
+      const publicFooterLinks = signerFooter ? ["/privacy", "/terms"] : Object.values(publicFooter).flat();
       expect(await footer.getByRole("link").evaluateAll((anchors) => anchors.map((anchor) => anchor.getAttribute("href"))))
         .toEqual(publicFooterLinks);
-      await expect(footer.getByRole("link", { name: "Status", exact: true })).toHaveAttribute("rel", "noopener noreferrer");
       if (!signerFooter) {
-        await expect(footer.getByRole("link", { name: "Inwitness on GitHub", exact: true })).toHaveAttribute("rel", "noopener noreferrer");
+        for (const [label, hrefs] of Object.entries(publicFooter)) {
+          expect(await footer.getByRole("group", { name: label }).getByRole("link")
+            .evaluateAll((anchors) => anchors.map((anchor) => anchor.getAttribute("href")))).toEqual(hrefs);
+        }
+      }
+      for (const link of await (signerFooter ? footer.getByRole("link") : footer.locator('a[href^="https:"]')).all()) {
+        await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+        await expect(link).toHaveAttribute("target", "_blank");
       }
       if (path === "/" || legal.some(([href]) => path === href)) {
         const name = path === "/" ? "landing" : path.slice(1);
@@ -94,8 +105,8 @@ test("P5 public pages share the site footer, use no browser storage and lead to 
       }
     } finally { await context.close(); }
   }
-  expect(titles.size).toBe(6);
-  expect(descriptions.size).toBe(6);
+  expect(titles.size).toBe(7);
+  expect(descriptions.size).toBe(7);
 
   const landing = await page.goto("/");
   const head = (await landing!.text()).split("</head>")[0];
@@ -113,6 +124,7 @@ test("P5 public pages share the site footer, use no browser storage and lead to 
     return svg.documentElement.localName === "svg" && !svg.querySelector("parsererror");
   }, await icon.text())).toBe(true);
   const banner = page.getByRole("banner");
+  await expect(banner.getByRole("link", { name: /^(Help|Guides|Support)$/u })).toHaveCount(0);
   await captureBrandMenu(page, "public", true);
   await expect(banner.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/agreements");
   await expect(banner.getByRole("link", { name: "Start free" })).toHaveAttribute("href", "/sign-up");
@@ -166,7 +178,7 @@ test("the public guides link to each article and reflow in a single column", asy
       clientWidth: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth,
     }));
     expect(scrollWidth).toBe(clientWidth);
-    for (const link of await page.getByRole("main").getByRole("link").all()) {
+    for (const link of await page.locator("main .hb-prose-link, main .hb-crumbs a").all()) {
       expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     }
     const blocks = await page.locator(selector).evaluateAll((elements) =>

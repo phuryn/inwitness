@@ -171,7 +171,7 @@ function DemoDone() {
     </div>
     {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- A document navigation applies the sign-up page's CSP. */}
     <a className="hb-btn hb-btn-primary" href="/sign-up">{t("landing.hero.primaryCta")}</a>
-    <SignerFooter fullPage />
+    <SignerFooter />
   </main>;
 }
 
@@ -732,7 +732,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
     );
   }
 
-  if (lookupStatus === "closed") return <SigningClosedNotice closure={closure} fullPage={demo} />;
+  if (lookupStatus === "closed") return <SigningClosedNotice closure={closure} />;
   if (lookupStatus === "waiting-turn" && turnNotice) {
     return <SigningTurnNotice {...turnNotice} member={accessKind === "member"} fullPage={demo} />;
   }
@@ -759,7 +759,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
           </span>
           <h1 className="hb-h1">{t("sign.completedLinkTitle")}</h1>
           <p className="hb-sub">{t("sign.completedLinkBody")}</p>
-          <SignerFooter fullPage={demo} />
+          <SignerFooter />
         </main>
       </div>
     );
@@ -806,12 +806,15 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
             }
           />
         </main>
-        <SignerFooter fullPage={demo} />
+        <SignerFooter />
       </div>
     );
   }
 
   const { agreement, organization, signer } = session;
+  const outsideHelp = !demo && accessKind === "token" && !signer.isOrgMember
+    ? <p className="hb-meta">{t("sign.outsideHelp", { senderName: agreement.senderName })}</p>
+    : null;
 
   const signerMap = new Map(agreement.signers.map((s) => [s.id, s]));
   const signerPosition = agreement.signers.findIndex(({ id }) => id === signer.id);
@@ -910,6 +913,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
               ) : null}
 
               <p>{t(demo ? "demo.consent" : "sign.consent.body")}</p>
+              {outsideHelp}
               {agreement.signInOrder && (
                 <p className="hb-meta">
                   {t("order.email.position", { position: signerPosition + 1, total: agreement.signers.length })}
@@ -991,7 +995,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
               </div>
             </div>
           </main>
-          <SignerFooter fullPage={demo} />
+          <SignerFooter newTab />
         </>
       ) : null}
 
@@ -1023,6 +1027,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
           </div>
 
           <main className={`hb-sign-body${phoneSheet ? " hb-sign-sheet-open" : ""}`} style={keyboardStyle}>
+            {outsideHelp}
             {documentFailed ? (
               <Banner tone="bad" title={t("sign.documentLoadFailedTitle")}>
                 {t("sign.documentLoadFailedBody")}
@@ -1450,7 +1455,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
               );
             })}
 
-            <SignerFooter fullPage={demo} />
+            <SignerFooter newTab />
           </main>
 
           {/* Sticky bottom bar */}

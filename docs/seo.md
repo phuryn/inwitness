@@ -9,6 +9,7 @@ Next serves titles and descriptions from the English translation file. The index
 | `/` | Indexable on production | Product title and description, WebSite and SoftwareApplication data |
 | `/privacy`, `/terms`, `/dpa`, `/how-signing-works`, `/try` | Indexable on production | Page-specific title, description and WebPage data |
 | `/guides`, `/guides/[slug]` | Indexable on production | The guide registry supplies each title and summary for page and share metadata |
+| `/support` | Indexable on production | Support contacts and reporting links |
 | `/sub-processors` | Permanent redirect to `/privacy#sub-processors` | Canonical and other metadata come from the privacy policy |
 | `/sign-in`, `/sign-up`, member routes, bearer pages and mailbox | Noindex | Shared robots metadata and route-specific titles |
 

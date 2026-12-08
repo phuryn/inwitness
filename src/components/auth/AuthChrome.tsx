@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
-import { LegalLinks } from "@/components/shell/LegalLinks";
+import { SiteFooter } from "@/components/shell/SiteFooter";
 import { MemberHomeButton } from "@/components/shell/MemberHomeButton";
 import { ProductLogoLink } from "@/components/shell/ProductLogoLink";
 
@@ -38,9 +38,7 @@ export function AuthChrome({
         </div>
       </main>
 
-      <footer className="hb-quiet-foot">
-        <LegalLinks />
-      </footer>
+      <SiteFooter variant="auth" />
     </div>
   );
 }

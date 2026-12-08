@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { t } from "@/i18n";
 import { ThemeToggle } from "../ui/ThemeToggle";
 import { MemberHomeButton } from "./MemberHomeButton";
-import { LegalLinks } from "./LegalLinks";
+import { SiteFooter } from "./SiteFooter";
 import { ProductLogoLink } from "./ProductLogoLink";
 
 export interface PublicShellProps {
@@ -47,12 +47,7 @@ export function PublicShell({ children, fullWidth = false }: PublicShellProps) {
 
       <main className={fullWidth ? "hb-site-main hb-site-main-full" : "hb-site-main"}>{children}</main>
 
-      <footer className="hb-site-foot">
-        <div className="hb-site-foot-inner">
-          <p className="hb-meta">{t("public.footer.note")}</p>
-          <LegalLinks publicFooter />
-        </div>
-      </footer>
+      <SiteFooter variant="public" />
     </div>
   );
 }

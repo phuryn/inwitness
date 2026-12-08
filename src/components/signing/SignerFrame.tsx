@@ -1,6 +1,6 @@
 "use client";
 
-import { LegalLinks } from "@/components/shell/LegalLinks";
+import { SiteFooter } from "@/components/shell/SiteFooter";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
@@ -132,14 +132,6 @@ export function SignerFrame({ children, title, senderName, organization, sampleD
   );
 }
 
-export function SignerFooter({ fullPage = false }: { fullPage?: boolean } = {}) {
-  return (
-    <footer className="hb-sign-foot" aria-label={t("sign.footerAriaLabel")}>
-      <span className="hb-inline">
-        <Icon name="brand" size="sm" />
-        <span>{t("app.name")}</span>
-      </span>
-      <LegalLinks fullPage={fullPage} />
-    </footer>
-  );
+export function SignerFooter({ newTab }: { newTab?: boolean } = {}) {
+  return <SiteFooter variant="signer" newTab={newTab} />;
 }

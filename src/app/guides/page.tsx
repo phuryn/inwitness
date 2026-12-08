@@ -16,7 +16,7 @@ export default function GuidesPage() {
       <PublicPageSchema path={guidesIndex.path} name={title} />
       <section className="hb-prose" aria-labelledby="guides-title">
         <h1 className="hb-h1" id="guides-title">{title}</h1>
-        <ul>
+        <ul className="hb-prose-index" role="list">
           {guides.map((guide) => (
             <li key={guide.slug}>
               <h2><Link href={guidePath(guide.slug)} className="hb-link hb-prose-link">{t(guide.title)}</Link></h2>
