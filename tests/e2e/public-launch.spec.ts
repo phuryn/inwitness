@@ -23,6 +23,8 @@ async function storage(page: Page) {
   }));
 }
 
+const githubUrl = "https://github.com/phuryn/inwitness";
+
 test("P5 public pages share the site footer, use no browser storage and lead to Clerk sign-up", async ({ browser, page }) => {
   await mkdir(directory, { recursive: true });
   const targets = [
@@ -72,10 +74,15 @@ test("P5 public pages share the site footer, use no browser storage and lead to 
       expect(await storage(isolated)).toEqual({ local: [], session: [], databases: [] });
       expect((await context.cookies(isolated.url())).every(({ name }) => essentialCookies.test(name))).toBe(true);
       const footer = isolated.getByRole("navigation", { name: "Site", exact: true });
-      const publicFooterLinks = [...legal.map(([href]) => href), statusUrl];
+      // The sample signing page keeps the signer's footer, which has no GitHub link.
+      const signerFooter = path === "/try";
+      const publicFooterLinks = [...legal.map(([href]) => href), statusUrl, ...(signerFooter ? [] : [githubUrl])];
       expect(await footer.getByRole("link").evaluateAll((anchors) => anchors.map((anchor) => anchor.getAttribute("href"))))
         .toEqual(publicFooterLinks);
       await expect(footer.getByRole("link", { name: "Status", exact: true })).toHaveAttribute("rel", "noopener noreferrer");
+      if (!signerFooter) {
+        await expect(footer.getByRole("link", { name: "Inwitness on GitHub", exact: true })).toHaveAttribute("rel", "noopener noreferrer");
+      }
       if (path === "/" || legal.some(([href]) => path === href)) {
         const name = path === "/" ? "landing" : path.slice(1);
         for (const colorScheme of ["light", "dark"] as const) {
