@@ -268,7 +268,7 @@ export const en = {
   "public.nav.ariaLabel": "Public navigation",
   "guides.title": "Guides",
   "guides.summary": "Step-by-step help for sending and managing agreements in Inwitness.",
-  "guides.send.title": "Send an agreement for signature",
+  "guides.send.title": "How to send an agreement for signature",
   "guides.send.summary": "Upload a PDF or Word file, add signers, and place fields before you send.",
   "guides.send.upload": "Upload your document",
   "guides.send.start":
@@ -292,7 +292,7 @@ export const en = {
     "Check the document, people, email message and signing schedule. Use the send button at the bottom. It shows the signer’s name or how many signers you’re sending to.",
   "guides.send.afterSending":
     "The agreement page opens so you can follow who has signed. If you’re signing by yourself, choose {signNow} on the review screen to go straight to signing.",
-  "guides.people.title": "Add signers and set the signing order",
+  "guides.people.title": "How to add signers and set the signing order",
   "guides.people.summary": "Choose who signs, who gets a copy, and when each signer can act.",
   "guides.people.recipients": "Add signers and copy recipients",
   "guides.people.add": "Enter each signer’s name and email and choose {addSigner}. Use {addCopy} for anyone who only needs the signed PDF and certificate of completion.",
@@ -302,7 +302,7 @@ export const en = {
   "guides.people.inOrder": "Turn it on to invite signers in the order shown. If you’re signing, you move to the end by default. Drag the handles or focus a handle and use the arrow keys to change the order. The next invitation goes out when the current signer finishes.",
   "guides.people.invitation": "How outside signers open the document",
   "guides.people.outside": "Outside signers open their personal link from the invitation email and sign in their browser. They don’t need an Inwitness account.",
-  "guides.template.title": "Create and use a template",
+  "guides.template.title": "How to create and use a template",
   "guides.template.summary": "Reuse a document with signer roles, placed fields and text you fill in each time.",
   "guides.template.create": "Start with a document",
   "guides.template.document": "Open {templates} and choose {newTemplate}. Upload a PDF or Word file, or choose {fromLibrary}. Name the template and choose the document language.",
@@ -313,7 +313,7 @@ export const en = {
   "guides.template.use": "Choose {use} beside the template. Enter or confirm the people for each role and fill in the sender’s text.",
   "guides.template.review": "Choose {continueReview}, or {continueFields} if the draft needs fields. Check the document, people and values before sending.",
   "guides.template.agent": "Agents can only send from templates. See {connect}.",
-  "guides.track.title": "Track an agreement",
+  "guides.track.title": "How to track an agreement",
   "guides.track.summary": "Read the agreement’s status, follow up with signers, or send a replacement.",
   "guides.track.status": "Read the status",
   "guides.track.open": "Draft means you haven’t sent it. Waiting means signatures are still due. Completed means everyone has signed.",
@@ -325,7 +325,7 @@ export const en = {
   "guides.track.replace": "Stop signing or send a replacement",
   "guides.track.void": "To stop a waiting agreement, choose {void}, give a reason and confirm with {voidAgreement}. Signing stops and any signatures already given stay in the record.",
   "guides.track.copy": "Open a declined, voided, expired or completed agreement you sent and choose {copy} to start a new draft. Review the copied people and fields, make any changes and send it.",
-  "guides.download.title": "Download and check the signed PDF",
+  "guides.download.title": "How to download and check the signed PDF",
   "guides.download.summary": "Find the signed PDF and certificate of completion, and see how to verify them.",
   "guides.download.agreement": "Get the files from the agreement",
   "guides.download.files": "Open the completed agreement and go to {download}. Choose {combined} for both in a single PDF, or {certificate} for the certificate on its own. On the final signing screen, {pdf} downloads just the signed document.",
@@ -333,7 +333,7 @@ export const en = {
   "guides.download.recipients": "The sender, every signer and each copy recipient gets a completion email with both files attached or a link to download them.",
   "guides.download.check": "Check the signed file",
   "guides.download.verify": "See {howSigningWorks} to check the signed PDF and its certificate.",
-  "guides.connect.title": "Connect ChatGPT or Claude",
+  "guides.connect.title": "How to connect ChatGPT or Claude",
   "guides.connect.summary": "Set up Inwitness as a custom MCP server and see what your agent can do.",
   "guides.connect.start": "Before you connect",
   "guides.connect.signInFirst": "Sign in to Inwitness once first. Open the organization you want to connect.",
@@ -381,7 +381,7 @@ export const en = {
   "public.footer.signUp": "Sign up",
   "public.footer.signIn": "Sign in",
   "public.footer.sampleWorkspace": "Sample workspace",
-  "public.footer.note": "Inwitness · Free e-signature for small organizations",
+  "public.footer.copyright": "© 2026 HURYN Sp. z o.o.",
 
   // Landing page (/)
 

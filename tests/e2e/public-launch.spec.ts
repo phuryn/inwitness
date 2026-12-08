@@ -195,12 +195,12 @@ test("the public guides link to each article and reflow in a single column", asy
     }
   }
 
-  async function checkMetadata(path: string) {
+  async function checkMetadata(path: string, title: string) {
     const response = await page.request.get(path);
     expect(response.status()).toBe(200);
     expect(response.headers()["x-robots-tag"]).toBe("noindex, nofollow");
     const head = (await response.text()).split("</head>")[0];
-    expect(head).toMatch(/<title>[^<]+<\/title>/u);
+    expect(head).toContain(`<title>${title} · Inwitness</title>`);
     expect(head).toContain('<meta name="description" content="');
     expect(head).toContain(`<link rel="canonical" href="https://inwitness.app${path}"`);
     expect(head).toContain(`<meta property="og:url" content="https://inwitness.app${path}"`);
@@ -208,7 +208,7 @@ test("the public guides link to each article and reflow in a single column", asy
     expect(head).toContain('<meta name="twitter:card" content="summary_large_image"');
   }
 
-  await checkMetadata("/guides");
+  await checkMetadata("/guides", "Guides");
   await page.goto("/guides");
   await expect(page.getByRole("heading", { name: "Guides", exact: true })).toBeVisible();
   await checkLayout("main li");
@@ -216,7 +216,8 @@ test("the public guides link to each article and reflow in a single column", asy
     links.map((link) => ({ path: link.getAttribute("href")!, title: link.textContent! })),
   );
   for (const guide of guides) {
-    await checkMetadata(guide.path);
+    expect(guide.title).toMatch(/^How to /u);
+    await checkMetadata(guide.path, guide.title);
     await page.getByRole("main").getByRole("link", { name: guide.title, exact: true }).click();
     await expect(page.getByRole("heading", { name: guide.title, level: 1 })).toBeVisible();
     await checkLayout("main article > section");
@@ -374,4 +375,32 @@ test("discovery gets theme colours, a manifest and a bounded component health re
     samples.push({ elapsed, body });
   }
   console.log(`Local health (${test.info().project.name}): ${JSON.stringify(samples)}`);
+});
+
+test("the footer keeps compact rows under a mouse, 44 px rows on touch, and headings one full row above their links", async ({ browser }) => {
+  for (const touch of [false, true]) {
+    const context = await browser.newContext(touch
+      ? { viewport: { width: 320, height: 800 }, hasTouch: true, isMobile: true }
+      : { viewport: { width: 1440, height: 900 }, hasTouch: false });
+    const page = await context.newPage();
+    await page.goto("/");
+    expect(await page.evaluate(() => matchMedia("(hover: hover) and (pointer: fine)").matches)).toBe(!touch);
+    const groups = page.getByRole("navigation", { name: "Site", exact: true }).getByRole("group");
+    for (const group of await groups.all()) {
+      const boxes = await group.locator(".hb-site-foot-heading, a").evaluateAll((elements) =>
+        elements.map((element) => element.getBoundingClientRect()).map(({ top, height }) => ({ centre: top + height / 2, height })));
+      const [heading, ...links] = boxes;
+      for (const { height } of boxes) {
+        if (touch) expect(height).toBeGreaterThanOrEqual(44);
+        else {
+          expect(height).toBeGreaterThanOrEqual(24);
+          expect(height).toBeLessThan(44);
+        }
+      }
+      expect(Math.abs(heading.height - links[0].height)).toBeLessThanOrEqual(1);
+      const steps = boxes.slice(1).map(({ centre }, index) => centre - boxes[index].centre);
+      for (const step of steps) expect(Math.abs(step - steps[0])).toBeLessThanOrEqual(1);
+    }
+    await context.close();
+  }
 });

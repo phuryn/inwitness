@@ -83,14 +83,23 @@
 .hb-site-nav-link{display:inline-flex;align-items:center;min-height:var(--hb-control-h);padding:0 var(--hb-space-2);border-radius:var(--hb-radius-btn);color:var(--hb-color-muted);font-weight:var(--hb-weight-medium)}
 .hb-site-nav-link:hover{background:var(--hb-color-hover);color:var(--hb-color-ink)}
 .hb-site-main{width:100%;max-width:var(--hb-page-max);margin:0 auto;padding:var(--hb-space-6) var(--hb-space-5) var(--hb-space-7);min-width:0}
-.hb-site-foot{border-top:var(--hb-border) solid var(--hb-color-line);background:var(--hb-color-surface)}
-.hb-site-foot-inner{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);align-items:start;gap:var(--hb-space-5);max-width:var(--hb-page-max);margin:0 auto;padding:var(--hb-space-5)}
-.hb-site-foot-map{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--hb-space-3) var(--hb-space-5)}
-.hb-site-foot-group{display:grid;align-content:start;justify-items:start;font-size:var(--hb-text-sm)}
-.hb-site-foot-group>.hb-strong{margin-bottom:var(--hb-space-1)}
+.hb-site-foot{border-top:var(--hb-border) solid var(--hb-color-line);background:var(--hb-color-surface);color:var(--hb-color-muted);font-size:var(--hb-text-sm)}
+.hb-site-foot-inner{display:flex;align-items:center;flex-wrap:wrap;gap:var(--hb-space-2) var(--hb-space-5);max-width:var(--hb-page-max);margin:0 auto;padding:var(--hb-space-2) var(--hb-space-5)}
+.hb-site-foot a,.hb-site-foot-heading{display:inline-flex;align-items:center;min-height:var(--hb-control-h)}
+.hb-site-foot a:hover{color:var(--hb-color-ink);text-decoration:underline}
+.hb-site-foot-public .hb-site-foot-inner{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,3fr);align-items:start;gap:var(--hb-space-5);padding-block:var(--hb-space-6) var(--hb-space-5)}
+.hb-site-foot-brand{display:grid;gap:var(--hb-space-2)}
+.hb-site-foot-brand strong{font-family:var(--hb-font-title);font-size:var(--hb-text-xl);font-weight:var(--hb-weight-display);line-height:var(--hb-leading-tight);color:var(--hb-color-ink)}
+.hb-site-foot-map{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--hb-space-4) var(--hb-space-5)}
+.hb-site-foot-heading{color:var(--hb-color-ink)}
 .hb-site-foot-links{display:flex;flex-wrap:wrap;align-items:center;gap:var(--hb-space-1) var(--hb-space-4);font-size:var(--hb-text-sm)}
-.hb-site-foot-links a,.hb-crumbs a{display:inline-flex;align-items:center;min-height:var(--hb-control-h)}
-.hb-app-foot{margin-top:var(--hb-space-5);border-top:var(--hb-border) solid var(--hb-color-line)}
+.hb-site-foot-copyright{margin-inline-start:auto}
+.hb-site-foot-public .hb-site-foot-copyright{grid-column:1 / -1;margin:0;padding-top:var(--hb-space-4);border-top:var(--hb-border) solid var(--hb-color-line)}
+.hb-app-foot{margin-top:var(--hb-space-5)}
+@media (hover: hover) and (pointer: fine){
+  .hb-site-foot a,.hb-site-foot-heading{min-height:var(--hb-footer-row-h)}
+}
+.hb-crumbs a{display:inline-flex;align-items:center;min-height:var(--hb-control-h)}
 .hb-certificate-preview{min-width:0;margin:0;text-align:center}
 .hb-certificate-preview img{display:block;width:100%;height:auto;border-radius:var(--hb-radius-paper);box-shadow:var(--hb-shadow-paper)}
 .hb-hero-band{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:var(--hb-space-6);align-items:center;padding:var(--hb-space-4) 0 var(--hb-space-6)}
@@ -153,8 +162,6 @@
 .hb-quiet{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:100dvh;background:var(--hb-color-canvas)}
 .hb-quiet-top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:var(--hb-space-3);padding:var(--hb-space-3) var(--hb-space-6)}
 .hb-quiet-mid{display:grid;place-items:center;padding:var(--hb-space-5) var(--hb-space-4)}
-.hb-quiet-foot{padding:var(--hb-space-4) var(--hb-space-6) var(--hb-space-5);text-align:center}
-.hb-quiet-foot .hb-site-foot-links,.hb-sign-foot .hb-site-foot-links{justify-content:center}
 .hb-auth-card{width:min(100%,calc(var(--hb-dialog-w) - var(--hb-space-6)));gap:var(--hb-space-4);padding:var(--hb-space-6)}
 .hb-or{display:flex;align-items:center;gap:var(--hb-space-3);font-size:var(--hb-text-sm);color:var(--hb-color-muted)}
 .hb-or::before,.hb-or::after{content:"";flex:1 1 auto;height:var(--hb-border);background:var(--hb-color-line)}
@@ -586,7 +593,6 @@ input.hb-switch:checked::before{left:auto;right:var(--hb-space-0);background:var
 .hb-done-order>li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:var(--hb-space-3);padding:var(--hb-space-3) 0;border-bottom:var(--hb-border) solid var(--hb-color-line)}
 .hb-done-order-numbered>li{grid-template-columns:var(--hb-step-dot) auto minmax(0,1fr) auto}
 .hb-tap-link{display:inline-flex;align-items:center;min-height:var(--hb-control-h)}
-.hb-sign-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:var(--hb-space-1) var(--hb-space-3);padding:var(--hb-space-2) var(--hb-space-4) var(--hb-space-4);font-size:var(--hb-text-sm);color:var(--hb-color-muted)}
 .hb-center{text-align:center}
 
 /* development email template preview (/dev/emails) */
@@ -656,8 +662,11 @@ input.hb-switch:checked::before{left:auto;right:var(--hb-space-0);background:var
 .hb-site-head-inner{flex-wrap:nowrap;padding:var(--hb-space-1) var(--hb-space-2);gap:var(--hb-space-1)}
 .hb-site-nav{display:none}
 .hb-site-main{padding:var(--hb-space-5) var(--hb-space-3) var(--hb-space-6)}
-.hb-site-foot-inner,.hb-site-foot-map{grid-template-columns:minmax(0,1fr)}
-.hb-site-foot-inner{padding:var(--hb-space-4) var(--hb-space-3)}
+.hb-site-foot-inner{padding-inline:var(--hb-space-3)}
+.hb-site-foot-public .hb-site-foot-inner{grid-template-columns:minmax(0,1fr);padding-block:var(--hb-space-5) var(--hb-space-4)}
+.hb-site-foot-map{grid-template-columns:repeat(2,minmax(0,1fr))}
+.hb-site-foot-group:last-child{grid-column:1 / -1}
+.hb-site-foot-copyright{flex-basis:100%;margin-inline-start:0}
 .hb-landing-inner{padding:var(--hb-space-6) var(--hb-space-3)}
 .hb-landing-section{gap:var(--hb-space-4)}
 .hb-landing-faq,.hb-landing-closing>.hb-landing-inner{grid-template-columns:minmax(0,1fr)}

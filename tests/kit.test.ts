@@ -149,6 +149,7 @@ describe("Paper and ink tokens (design/tokens.css)", () => {
       ["--hb-color-ink", "--hb-color-rail"],
       ["--hb-color-muted", "--hb-color-bg"],
       ["--hb-color-muted", "--hb-color-current"],
+      ["--hb-color-muted", "--hb-color-surface"],
       ["--hb-color-accent", "--hb-color-bg"],
       ["--hb-color-accent", "--hb-color-accent-wash"],
       ["--hb-color-on-accent", "--hb-color-accent-fill"],
@@ -168,6 +169,7 @@ describe("Paper and ink tokens (design/tokens.css)", () => {
       ["--hb-color-edge", "--hb-color-rail"],
       ["--hb-color-edge", "--hb-color-raised"],
       ["--hb-color-focus", "--hb-color-bg"],
+      ["--hb-color-focus", "--hb-color-surface"],
       ["--hb-color-paper-accent", "--hb-color-paper"],
       ["--hb-color-current-mark", "--hb-color-current"],
       ["--hb-color-danger", "--hb-color-raised"],
@@ -346,9 +348,26 @@ describe("Paper and ink primitives (design/kit.css)", () => {
     const segRule = rulesBySelector.get(".hb-seg");
     expect(segRule?.overflow).toBeUndefined();
 
-    // Footer links and breadcrumbs carry 44 px tap targets
-    const tapTargets = rulesBySelector.get(".hb-site-foot-links a,.hb-crumbs a");
-    expect(tapTargets?.["min-height"]).toBe("var(--hb-control-h)");
+    expect(rulesBySelector.get(".hb-crumbs a")?.["min-height"]).toBe("var(--hb-control-h)");
+  });
+
+  it("keeps 44 px footer rows by default and tightens them only under a mouse", () => {
+    const tapRules: { selector: string; media: string | null }[] = [];
+    root.walkRules(/\.hb-site-foot\b/u, (rule) => {
+      rule.walkDecls(/^(?:min-)?(?:height|block-size)$/u, ({ value }) => {
+        if (value !== "var(--hb-control-h)" && value !== "44px") return;
+        const parent = rule.parent;
+        const media = parent?.type === "atrule" && parent.name === "media" ? parent.params : null;
+        tapRules.push({ selector: rule.selector, media });
+      });
+    });
+    expect(tapRules).toEqual([{ selector: ".hb-site-foot a,.hb-site-foot-heading", media: null }]);
+    const fineRows: string[] = [];
+    root.walkAtRules("media", (at) => {
+      if (at.params !== "(hover: hover) and (pointer: fine)") return;
+      at.walkRules(/\.hb-site-foot\b/u, (rule) => rule.walkDecls("min-height", ({ value }) => { fineRows.push(`${rule.selector}|${value}`); }));
+    });
+    expect(fineRows).toEqual([".hb-site-foot a,.hb-site-foot-heading|var(--hb-footer-row-h)"]);
   });
 });
 

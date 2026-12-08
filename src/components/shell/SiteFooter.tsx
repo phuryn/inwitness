@@ -39,12 +39,12 @@ const compactLinks = {
   auth: [...legal, status],
 } as const;
 
-function FooterLink({ destination: { href, label, external }, newTab, fullPage }: {
+function FooterLink({ destination: { href, label, external }, newTab, fullPage, className }: {
   destination: Destination;
   newTab?: boolean;
   fullPage?: boolean;
+  className?: string;
 }) {
-  const className = "hb-link hb-tap-link";
   if (external || newTab) {
     return <a href={href} className={className} target="_blank" rel="noopener noreferrer">{t(label)}</a>;
   }
@@ -55,7 +55,7 @@ function FooterLink({ destination: { href, label, external }, newTab, fullPage }
 }
 
 export function StatusLink() {
-  return <FooterLink destination={status} />;
+  return <FooterLink destination={status} className="hb-link hb-tap-link" />;
 }
 
 type SiteFooterProps =
@@ -63,37 +63,39 @@ type SiteFooterProps =
   | { variant: "signer"; newTab?: boolean };
 
 export function SiteFooter(props: SiteFooterProps) {
-  if (props.variant === "public") {
-    return (
-      <footer className="hb-site-foot">
-        <div className="hb-site-foot-inner">
-          <p className="hb-meta">{t("public.footer.note")}</p>
-          <nav className="hb-site-foot-map" aria-label={t("public.footer.navAriaLabel")}>
-            {publicGroups.map(({ title, links }) => (
-              <div className="hb-site-foot-group" key={title} role="group" aria-label={t(title)}>
-                <p className="hb-strong">{t(title)}</p>
-                {links.map((destination) => <FooterLink key={destination.href} destination={destination} />)}
-              </div>
-            ))}
-          </nav>
-        </div>
-      </footer>
-    );
-  }
-
+  const { variant } = props;
+  const isPublic = variant === "public";
   const signer = props.variant === "signer";
+  const footerClass = isPublic ? "hb-site-foot hb-site-foot-public"
+    : variant === "member" ? "hb-site-foot hb-app-foot" : "hb-site-foot";
+
   return (
-    <footer
-      className={signer ? "hb-sign-foot" : props.variant === "member" ? "hb-app-foot" : "hb-quiet-foot"}
-      aria-label={signer ? t("sign.footerAriaLabel") : undefined}
-    >
-      {signer && <span className="hb-inline"><Icon name="brand" size="sm" />{t("app.name")}</span>}
-      <nav className="hb-site-foot-links" aria-label={t("public.footer.navAriaLabel")}>
-        {compactLinks[props.variant].map((destination) => (
-          <FooterLink key={destination.href} destination={destination}
-            newTab={signer && props.newTab} fullPage={signer} />
-        ))}
-      </nav>
+    <footer className={footerClass} aria-label={signer ? t("sign.footerAriaLabel") : undefined}>
+      <div className="hb-site-foot-inner">
+        {isPublic && (
+          <div className="hb-site-foot-brand">
+            <strong>{t("app.name")}</strong>
+            <p>{t("app.tagline")}</p>
+          </div>
+        )}
+        {signer && <span className="hb-inline"><Icon name="brand" size="sm" />{t("app.name")}</span>}
+        <nav className={isPublic ? "hb-site-foot-map" : "hb-site-foot-links"} aria-label={t("public.footer.navAriaLabel")}>
+          {isPublic ? publicGroups.map(({ title, links }) => (
+            <div className="hb-site-foot-group" key={title} role="group" aria-label={t(title)}>
+              <h2 className="hb-site-foot-heading">{t(title)}</h2>
+              <ul role="list">
+                {links.map((destination) => (
+                  <li key={destination.href}><FooterLink destination={destination} /></li>
+                ))}
+              </ul>
+            </div>
+          )) : compactLinks[variant].map((destination) => (
+            <FooterLink key={destination.href} destination={destination}
+              newTab={signer && props.newTab} fullPage={signer} />
+          ))}
+        </nav>
+        <p className="hb-site-foot-copyright">{t("public.footer.copyright")}</p>
+      </div>
     </footer>
   );
 }

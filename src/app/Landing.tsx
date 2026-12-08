@@ -232,7 +232,7 @@ function DataStrip() {
       </div>
       <div className="hb-site-foot-links">
         {privacyLinks.map(([href, label]) => (
-          <Link key={href} href={href} className="hb-link">{t(`landing.data.privacy.${label}`)}</Link>
+          <Link key={href} href={href} className="hb-link hb-tap-link">{t(`landing.data.privacy.${label}`)}</Link>
         ))}
         <StatusLink />
       </div>

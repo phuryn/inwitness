@@ -23,7 +23,8 @@ Source Sans 3, a humanist sans, reads warmly at small sizes and has true tabular
 
 ## Public help
 
-- `hb-site-foot-map` groups the public footer links by Product, Help and Legal. The groups stack on phones. `hb-site-foot-links` keeps the member, signer and sign-in footers compact.
+- `hb-site-foot` shares muted links across the public, member, signer and sign-in footers. Links underline on hover and use the kit's focus ring. Muted text meets the 4.5:1 contrast floor on the footer surface in both themes.
+- `hb-site-foot-map` places Product, Help and Legal beside the Inwitness name and tagline, with a ruled copyright bar below. On phones the brand stacks above Product and Help, and Legal spans both columns. The member, signer and sign-in links wrap in `hb-site-foot-links`, with copyright beside them on desktop and below them on phones.
 - `hb-prose-index` gives the guide titles full-height link targets and uses a divider to keep each title and summary together.
 
 ## What changed and why
@@ -245,10 +246,9 @@ Everyone reuses the Agreement rail and list rows. The confirmation uses the exis
 - **Mobile field editor palette:** Below 1080 px, `.hb-editor-canvas` renders first (`order: -1`) and `.hb-palette-mobile` folds the 10 field buttons into a collapsible `<details>` disclosure with a 2-column `.hb-palette-grid`.
 - **Segmented control focus & active state:** `.hb-seg` avoids `overflow: hidden` so `.hb-seg-item:focus-visible` renders cleanly inside each segment; active segments use `--hb-color-accent-wash` + `--hb-color-accent` while inactive segments stay on `--hb-color-raised`.
 - **Signature preview swash containment:** `.hb-sigpaper` uses wider horizontal padding and `overflow: hidden` with inline breathing room on `.hb-sig` so Allura's swashes stay inside the preview box. Allura supplies the Script style in the picker, document preview and PDF.
-- **44 px targets on footer links & breadcrumbs:** `.hb-site-foot-links a`, `.hb-crumbs a`, and `.hb-sign-foot` links enforce `min-height: var(--hb-control-h)` (`44px`).
+- **Footer rows and breadcrumbs.** Footer links and headings keep 44 px rows by default. Only `@media (hover: hover) and (pointer: fine)` tightens them to 28 px for a mouse (never below 24 px), and a column heading always takes its links' row height. Breadcrumb links use 44 px at every width.
 - **Standalone prose links:** Add `hb-prose-link` to an `hb-link` for the same touch target on links such as the guide titles.
-- The public footer's GitHub link uses `hb-site-foot-icon-link` to hold a small filled mark beside the label. The mark inherits the link colour in both themes.
-- **Phone-first signing primitives:** `.hb-sign-shell`, `.hb-sign-subbar`, `.hb-sign-meter` / `.hb-sign-meter-seg` / `.hb-sign-meter-on`, `.hb-sample-ribbon`, `.hb-tag-dashed`, `.hb-sign-stage`, `.hb-sign-dim`, `.hb-sign-body`, `.hb-sign-page-card`, `.hb-sign-page-head`, `.hb-sign-fields-list`, `.hb-sign-field-item`, `.hb-sheet`, `.hb-sheet-head`, `.hb-details` / `.hb-details-body` / `.hb-bullets`, `.hb-bottombar-inner`, `.hb-done`, `.hb-sign-status-icon`, `.hb-done-order`, `.hb-tap-link`, `.hb-sign-foot`, `.hb-center`, `.hb-placed-field-interactive`.
+- **Phone-first signing primitives:** `.hb-sign-shell`, `.hb-sign-subbar`, `.hb-sign-meter` / `.hb-sign-meter-seg` / `.hb-sign-meter-on`, `.hb-sample-ribbon`, `.hb-tag-dashed`, `.hb-sign-stage`, `.hb-sign-dim`, `.hb-sign-body`, `.hb-sign-page-card`, `.hb-sign-page-head`, `.hb-sign-fields-list`, `.hb-sign-field-item`, `.hb-sheet`, `.hb-sheet-head`, `.hb-details` / `.hb-details-body` / `.hb-bullets`, `.hb-bottombar-inner`, `.hb-done`, `.hb-sign-status-icon`, `.hb-done-order`, `.hb-tap-link`, `.hb-center`, `.hb-placed-field-interactive`.
 - **Development email preview primitives:** `.hb-mail-shell`, `.hb-mail-controls`, `.hb-mail-frame` / `.hb-mail-frame-phone`, `.hb-mail-header`, `.hb-mail-from` / `.hb-mail-from-text`, `.hb-mail-signers`, `.hb-email-logo-lg`, `.hb-email-sent`, `.hb-code-block`.
 
 ### Documented departures from static artboards (Phase 1a)
@@ -289,7 +289,7 @@ The completion certificate uses A4 paper in both themes. Its embedded Source Ser
 - The demo reuses the signer frame, consent sheet, guided fields, signature dialog and Done layout. The sample ribbon stays visible during signing. The demo follows the current theme and omits the theme control so the visit writes no preference cookie.
 
 - The landing hero shows the signed Fernhill Studio contract and its certificate. The hero fallback uses the first page from the completion certificate renderer with the same fictional agreement. Paper stays white in light and dark themes. The brand renderer combines the fallback preview with the light logo, the light paper and ink palette and Source Serif 4 in the social card.
-- Public, authentication, member and signer footers share the Site navigation with legal and status links. The member footer flows below the page content inside its scroll region.
+- Public, authentication, member and signer footers share the Site navigation styling. The member footer flows below the page content inside its scroll region.
 - Legal pages and the report form use the prose column. The delete confirmation uses the existing dialog and danger button. The final export and closure use the organization settings layout inside Clerk.
 
 ## Logo and icons

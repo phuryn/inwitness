@@ -90,7 +90,7 @@ describe("Stage A1 screens", () => {
         name: "Inwitness: free e-signature for small organizations",
       })
     ).toBeInTheDocument();
-    expect(screen.getAllByRole("heading", { level: 2 }).map((node) => node.textContent)).toEqual([
+    expect(within(screen.getByRole("main")).getAllByRole("heading", { level: 2 }).map((node) => node.textContent)).toEqual([
       "What your signer sees", "How sending works", "Proof you can check", "Electronic signatures and the law",
       "Free for your whole organization", "EU document storage and preparation",
       "Frequently asked questions", "Send your first agreement",

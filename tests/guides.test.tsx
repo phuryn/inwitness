@@ -62,12 +62,12 @@ it("lists every registered guide with its unique URL, title and summary", () => 
   const entries = main.getAllByRole("listitem");
   expect(entries).toHaveLength(guides.length);
   expect(entries.map((entry) => within(entry).getByRole("link").textContent)).toEqual([
-    "Send an agreement for signature",
-    "Add signers and set the signing order",
-    "Create and use a template",
-    "Track an agreement",
-    "Download and check the signed PDF",
-    "Connect ChatGPT or Claude",
+    "How to send an agreement for signature",
+    "How to add signers and set the signing order",
+    "How to create and use a template",
+    "How to track an agreement",
+    "How to download and check the signed PDF",
+    "How to connect ChatGPT or Claude",
   ]);
   expect(new Set(guides.map(({ slug }) => slug)).size).toBe(guides.length);
   for (const [index, guide] of guides.entries()) {

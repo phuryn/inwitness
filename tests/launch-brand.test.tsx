@@ -40,10 +40,16 @@ it.each(variants)("shows exactly the %s footer destinations in order", (variant)
   render(<SiteFooter variant={variant} />);
   const nav = screen.getByRole("navigation", { name: "Site" });
   expect(hrefsIn(nav)).toEqual(footerLinks[variant]);
+  expect(screen.getByText("© 2026 HURYN Sp. z o.o.")).toBeVisible();
+  for (const link of linksIn(nav)) expect(link).not.toHaveClass("hb-tap-link");
   if (variant === "public") {
-    expect(screen.getByText("Inwitness · Free e-signature for small organizations")).toBeVisible();
+    expect(screen.getByText("Inwitness")).toBeVisible();
+    expect(screen.getByText("Free e-signature for small organizations")).toBeVisible();
+    expect(within(nav).getByRole("link", { name: "Connect an agent" })).toHaveAttribute("href", "/guides/connect-chatgpt-or-claude");
     for (const [label, hrefs] of Object.entries(publicGroups)) {
-      expect(hrefsIn(within(nav).getByRole("group", { name: label }))).toEqual(hrefs);
+      const group = within(nav).getByRole("group", { name: label });
+      expect(within(group).getByRole("heading", { name: label })).toBeVisible();
+      expect(hrefsIn(group)).toEqual(hrefs);
     }
   }
 });
