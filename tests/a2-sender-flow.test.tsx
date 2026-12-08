@@ -1,0 +1,975 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { PDFDocument } from "pdf-lib";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AgreementDetailView } from "@/components/agreements/AgreementDetailView";
+import { UseTemplateForm } from "@/components/templates/UseTemplateForm";
+import { DocumentsAndPeopleStep } from "@/components/wizard/DocumentsAndPeopleStep";
+import { FieldEditorStep } from "@/components/wizard/FieldEditorStep";
+import { ReviewAndSendStep } from "@/components/wizard/ReviewAndSendStep";
+import { DataProvider } from "@/lib/data";
+import { createSampleDataStore } from "@/lib/data/sample/store";
+import type { AgreementField } from "@/lib/data/types";
+import { DRAWN_FIELD_VALUE, drawingPath, type DrawingStrokes } from "@/lib/domain/drawn-signature";
+
+const pushMock = vi.fn();
+const replaceMock = vi.fn();
+let currentSearchParams = new URLSearchParams();
+
+const { loadPdfDocumentMock, startRenderPdfPageToCanvasMock } = vi.hoisted(
+  () => ({
+    loadPdfDocumentMock: vi.fn(),
+    startRenderPdfPageToCanvasMock: vi.fn(),
+  })
+);
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: pushMock,
+    replace: replaceMock,
+  }),
+  useSearchParams: () => currentSearchParams,
+}));
+
+vi.mock("@/lib/pdf/viewer", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/pdf/viewer")>();
+  return {
+    ...actual,
+    loadPdfDocument: loadPdfDocumentMock,
+    startRenderPdfPageToCanvas: startRenderPdfPageToCanvasMock,
+  };
+});
+
+function createFakePdfDoc(numPages = 3) {
+  return {
+    numPages,
+    loadingTask: {
+      destroy: vi.fn().mockResolvedValue(undefined),
+    },
+    getPage: vi.fn().mockResolvedValue({
+      getViewport: ({ scale }: { scale: number }) => ({
+        width: 595.28 * scale,
+        height: 841.89 * scale,
+      }),
+      getTextContent: vi.fn().mockResolvedValue({ items: [] }),
+    }),
+  };
+}
+
+describe("Stage A2 sender flow", () => {
+  beforeEach(() => {
+    pushMock.mockReset();
+    replaceMock.mockReset();
+    currentSearchParams = new URLSearchParams();
+    loadPdfDocumentMock.mockReset();
+    loadPdfDocumentMock.mockImplementation(async (bytes: Uint8Array) => {
+      const loaded = await PDFDocument.load(bytes);
+      return createFakePdfDoc(loaded.getPageCount());
+    });
+    startRenderPdfPageToCanvasMock.mockReset();
+    startRenderPdfPageToCanvasMock.mockImplementation(
+      (_doc: unknown, pageNumber: number, _canvas: unknown, scale = 1) => ({
+        promise: Promise.resolve({
+          pageNumber,
+          widthPt: 595.28,
+          heightPt: 841.89,
+          widthPx: 595.28 * scale,
+          heightPx: 841.89 * scale,
+          scale,
+        }),
+        cancel: vi.fn(),
+      })
+    );
+  });
+
+  it("shows a template role's default email below its name before it is changed", () => {
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const person = { name: "Oliver Client", email: "oliver@example.test" };
+    render(<DataProvider store={store}>
+      <UseTemplateForm workspace="brightline" folders={[]} template={{
+        id: "nda", name: "Mutual NDA", revision: 0, folderId: null, fileName: "nda.pdf",
+        definition: {
+          roles: [{ id: "client", label: "Client", kind: "signer", defaultPerson: person }],
+          fields: [], values: [], signInOrder: false,
+        },
+      }} />
+    </DataProvider>);
+    const role = within(screen.getByRole("group", { name: "Client" }));
+    expect(role.getByText(person.name).nextElementSibling).toHaveTextContent(person.email);
+  });
+
+  it("shows every signer's and copy recipient's email in an ordinary draft's Review", async () => {
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const document = await store.agreements.createSampleDocument!("fernhill");
+    const draft = await store.agreements.createDraft({ title: "Test draft", documentId: document.id });
+    const signer = {
+      id: "external", name: "Outside Signer", email: "signer@example.test", initials: "OS", colorSlot: 2 as const, isOrgMember: false,
+    };
+    const copy = { id: "copy", name: "Copy Recipient", email: "copy@example.test", initials: "CR" };
+    const unnamed = { id: "unnamed", email: "unnamed@example.test", initials: "U" };
+    await store.agreements.updateDraft(draft.id, {
+      signers: [...draft.signers, signer], copyRecipients: [copy, unnamed],
+    });
+    currentSearchParams = new URLSearchParams(`draft=${draft.id}`);
+    render(<DataProvider store={store}><ReviewAndSendStep /></DataProvider>);
+    const people = within(await screen.findByRole("region", { name: "Who gets what" }));
+    const rows = people.getAllByRole("listitem");
+    for (const [index, person] of [...draft.signers, signer, copy].entries()) {
+      expect(within(rows[index]).getByText(new RegExp(person.name)).nextElementSibling).toHaveTextContent(person.email);
+    }
+    expect(within(rows.at(-1)!).getByText(unnamed.email, { exact: true })).toBeVisible();
+  });
+
+  it("saves both arrow nudges dispatched before React renders again", async () => {
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const document = await store.agreements.createSampleDocument!("fernhill");
+    const draft = await store.agreements.createDraft({ title: "Test draft", documentId: document.id });
+    await store.agreements.updateDraft(draft.id, {
+      fields: [{
+        id: "moving-signature", type: "signature", signerId: draft.signers[0].id, required: true,
+        rect: { page: document.pageCount, x: 56, y: 80, width: 196, height: 40 },
+      }],
+    });
+    currentSearchParams = new URLSearchParams(`draft=${draft.id}`);
+    const { unmount } = render(<DataProvider store={store}><FieldEditorStep /></DataProvider>);
+    const field = await screen.findByRole("button", { name: `Signature — ${draft.signers[0].name}` });
+
+    act(() => {
+      fireEvent.keyDown(field, { key: "ArrowRight" });
+      fireEvent.keyDown(field, { key: "ArrowRight" });
+    });
+    unmount();
+
+    await waitFor(async () => {
+      expect((await store.agreements.getAgreement(draft.id))?.fields[0].rect.x).toBe(64);
+    });
+  });
+
+  it.each([false, true])("coalesces drags and saves the final position (unmount: %s)", async (unmountDuringSave) => {
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const document = await store.agreements.createSampleDocument!("fernhill");
+    const draft = await store.agreements.createDraft({ title: "Test draft", documentId: document.id });
+    await store.agreements.updateDraft(draft.id, {
+      fields: [{
+        id: "moving-signature", type: "signature", signerId: draft.signers[0].id, required: true,
+        rect: { page: document.pageCount, x: 50, y: 80, width: 196, height: 40 },
+      }],
+    });
+    currentSearchParams = new URLSearchParams(`draft=${draft.id}`);
+    const firstSave = Promise.withResolvers<void>();
+    let active = 0;
+    let maxActive = 0;
+    const save = store.agreements.updateDraft.bind(store.agreements);
+    const update = vi.spyOn(store.agreements, "updateDraft").mockImplementation(async (...args) => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      try {
+        if (update.mock.calls.length === 1) await firstSave.promise;
+        return await save(...args);
+      } finally {
+        active -= 1;
+      }
+    });
+    const { container, unmount } = render(<DataProvider store={store}><FieldEditorStep /></DataProvider>);
+    const field = await waitFor(() => {
+      const element = container.querySelector("[data-field-id=moving-signature]");
+      expect(element).not.toBeNull();
+      return element!;
+    });
+    function drag(dx: number) {
+      fireEvent.pointerDown(field, { clientX: 100, clientY: 100, pointerId: 1 });
+      fireEvent.pointerMove(field, { clientX: 100 + dx, clientY: 100, pointerId: 1 });
+      fireEvent.pointerUp(field, { pointerId: 1 });
+    }
+
+    vi.useFakeTimers();
+    try {
+      drag(10);
+      await act(() => vi.advanceTimersByTimeAsync(399));
+      expect(update).not.toHaveBeenCalled();
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(update).toHaveBeenCalledTimes(1);
+      drag(15);
+      drag(25);
+      if (unmountDuringSave) unmount();
+      else await act(() => vi.advanceTimersByTimeAsync(400));
+      expect(update).toHaveBeenCalledTimes(1);
+      await act(async () => firstSave.resolve());
+      expect(update).toHaveBeenCalledTimes(2);
+      expect(maxActive).toBe(1);
+      expect((await store.agreements.getAgreement(draft.id))?.fields[0].rect.x).toBeCloseTo(100);
+      if (!unmountDuringSave) {
+        expect(container.querySelector(".hb-foot-end")).toHaveAttribute("aria-busy", "false");
+      }
+    } finally {
+      firstSave.resolve();
+      vi.useRealTimers();
+    }
+  });
+
+  it("opens Documents and people with You first, prevents duplicating a signer as a copy recipient, and advances to Fields", async () => {
+    const user = userEvent.setup();
+    const store = createSampleDataStore({
+      initialWorkspace: "first-run",
+      persist: false,
+    });
+
+    render(
+      <DataProvider store={store}>
+        <DocumentsAndPeopleStep />
+      </DataProvider>
+    );
+
+    const main = screen.getByRole("main");
+    expect(await within(main).findByText("(you)")).toBeInTheDocument();
+    expect(within(main).getByText(/Julia Wrona/)).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: /Website redesign — Fernhill/i })
+    );
+
+    await user.type(screen.getByLabelText("Signer name"), "Oliver Grant");
+    await user.type(
+      screen.getByLabelText("Signer email"),
+      "o.grant@fernhill.example"
+    );
+    await user.click(screen.getByRole("button", { name: /Add signer/i }));
+    expect(screen.getByText("Oliver Grant")).toBeInTheDocument();
+
+    const copyInput = screen.getByLabelText("Email (required)");
+    await user.type(copyInput, "not-an-email");
+    await user.click(screen.getByRole("button", { name: /Add copy/i }));
+    expect(copyInput).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText("Enter a valid email address.")).toBeInTheDocument();
+
+    await user.clear(copyInput);
+    await user.type(copyInput, "O.GRANT@fernhill.example");
+    await user.click(screen.getByRole("button", { name: /Add copy/i }));
+    expect(copyInput).not.toHaveAttribute("aria-invalid", "true");
+    expect(
+      screen.getByText(
+        "Oliver Grant signs this agreement, so they get a copy anyway."
+      )
+    ).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText("Email (required)"));
+    await user.type(
+      screen.getByLabelText("Email (required)"),
+      "piotr@nowicki-ksiegowosc.example"
+    );
+    await user.type(screen.getByLabelText("Name (optional)"), "Piotr Nowicki");
+    await user.click(screen.getByRole("button", { name: /Add copy/i }));
+    expect(screen.getByText("Piotr Nowicki")).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: /Next: place fields/i })
+    );
+    await waitFor(() => {
+      expect(pushMock).toHaveBeenCalledWith(
+        expect.stringMatching(/^\/agreements\/new\/fields\?draft=/)
+      );
+    });
+  });
+
+  it("clears placed fields and notifies the sender when replacing the document on an existing draft (finding 10)", async () => {
+    const user = userEvent.setup();
+    const store = createSampleDataStore({
+      initialWorkspace: "brightline",
+      persist: false,
+    });
+    const initialDoc = await store.agreements.createSampleDocument!("fernhill");
+    const draft = await store.agreements.createDraft({
+      title: "Website redesign contract",
+      documentId: initialDoc.id,
+    });
+    await store.agreements.updateDraft(draft.id, {
+      fields: [
+        {
+          id: "fld-old-sig",
+          type: "signature",
+          signerId: draft.signers[0].id,
+          required: true,
+          rect: { page: 2, x: 56, y: 185, width: 210, height: 46 },
+        },
+        {
+          id: "fld-old-date",
+          type: "date_signed",
+          signerId: draft.signers[0].id,
+          required: true,
+          rect: { page: 2, x: 56, y: 96, width: 150, height: 28 },
+        },
+      ],
+    });
+
+    currentSearchParams = new URLSearchParams(`draft=${draft.id}`);
+
+    render(
+      <DataProvider store={store}>
+        <DocumentsAndPeopleStep />
+      </DataProvider>
+    );
+
+    expect(
+      await screen.findByText("Fernhill_Website_Redesign_Contract.pdf")
+    ).toBeInTheDocument();
+
+    // Replace the document with a different contract
+    await user.click(
+      screen.getByRole("button", { name: /Services agreement — Nordhavn/i })
+    );
+
+    expect(
+      await screen.findByText("Fields cleared: the document changed.")
+    ).toBeInTheDocument();
+
+    await waitFor(async () => {
+      const updated = await store.agreements.getAgreement(draft.id);
+      expect(updated?.document.id).not.toBe(initialDoc.id);
+      expect(updated?.document.fileName).toBe(
+        "Nordhavn_Services_Agreement_2027.pdf"
+      );
+      expect(updated?.fields).toEqual([]);
+    });
+  });
+
+  it("clears the wizard when switching workspace mid-wizard so drafts and documents never cross workspaces (finding 11)", async () => {
+    const user = userEvent.setup();
+    const store = createSampleDataStore({
+      initialWorkspace: "brightline",
+      persist: false,
+    });
+
+    const { unmount } = render(
+      <DataProvider store={store}>
+        <DocumentsAndPeopleStep />
+      </DataProvider>
+    );
+
+    // Pick Brightline's document and verify it's loaded
+    await user.click(
+      await screen.findByRole("button", {
+        name: /Services agreement — Nordhavn/i,
+      })
+    );
+    expect(
+      screen.getByText("Nordhavn_Services_Agreement_2027.pdf")
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Title")).toHaveValue(
+      "Services agreement — Nordhavn Logistics"
+    );
+
+    // Switch workspace from Brightline to Julia Wrona via header org menu
+    await user.click(
+      screen.getByRole("button", {
+        name: /Switch organization: Brightline Software/i,
+      })
+    );
+    await user.click(
+      screen.getByRole("menuitemradio", { name: /Julia Wrona/i })
+    );
+
+    // Wizard clears Brightline's document and title, and loads Julia Wrona as signer
+    await waitFor(() => {
+      expect(
+        screen.queryByText("Nordhavn_Services_Agreement_2027.pdf")
+      ).not.toBeInTheDocument();
+      expect(screen.getByLabelText("Title")).toHaveValue("");
+    });
+    const main = screen.getByRole("main");
+    expect(within(main).getByText(/Julia Wrona/)).toBeInTheDocument();
+
+    // Clicking Continue now blocks instead of creating a draft in Julia's workspace with Brightline's document
+    await user.click(
+      screen.getByRole("button", { name: /Next: place fields/i })
+    );
+    expect(screen.getByText("Enter an agreement title.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Upload a PDF or choose a sample contract first.")
+    ).toBeInTheDocument();
+    expect(pushMock).not.toHaveBeenCalled();
+    unmount();
+
+    // Also verify switching workspace inside Step 2 (FieldEditorStep) resets and routes to /agreements/new
+    const store2 = createSampleDataStore({
+      initialWorkspace: "brightline",
+      persist: false,
+    });
+    const draft = await store2.agreements.createDraft({
+      title: "Brightline Only Draft",
+    });
+    currentSearchParams = new URLSearchParams(`draft=${draft.id}`);
+
+    render(
+      <DataProvider store={store2}>
+        <FieldEditorStep />
+      </DataProvider>
+    );
+    await screen.findByText(/Placing for:/i);
+    await user.click(
+      screen.getByRole("button", {
+        name: /Switch organization: Brightline Software/i,
+      })
+    );
+    await user.click(
+      screen.getByRole("menuitemradio", { name: /Julia Wrona/i })
+    );
+    expect(replaceMock).toHaveBeenCalledWith("/agreements/new");
+  });
+
+  it("blocks Next while any signer lacks a signature, disallows toggling Required off on signature fields (finding 1), and unblocks after Place it", async () => {
+    const user = userEvent.setup();
+    const store = createSampleDataStore({
+      initialWorkspace: "first-run",
+      persist: false,
+    });
+    const sampleDoc = await store.agreements.createSampleDocument!("fernhill");
+    const draft = await store.agreements.createDraft({
+      title: "Website redesign contract",
+      documentId: sampleDoc.id,
+    });
+    await store.agreements.updateDraft(draft.id, {
+      signers: [
+        {
+          id: draft.signers[0].id,
+          name: draft.signers[0].name,
+          email: draft.signers[0].email,
+          initials: draft.signers[0].initials,
+          colorSlot: draft.signers[0].colorSlot,
+          isOrgMember: draft.signers[0].isOrgMember,
+        },
+        {
+          id: "sig-oliver",
+          name: "Oliver Grant",
+          email: "o.grant@fernhill.example",
+          initials: "OG",
+          colorSlot: 2,
+          isOrgMember: false,
+        },
+      ],
+      fields: [
+        {
+          id: "fld-julia-sig",
+          type: "signature",
+          signerId: draft.signers[0].id,
+          required: true,
+          rect: { page: 2, x: 56, y: 180, width: 196, height: 44 },
+        },
+      ],
+    });
+
+    currentSearchParams = new URLSearchParams(`draft=${draft.id}`);
+
+    render(
+      <DataProvider store={store}>
+        <FieldEditorStep />
+      </DataProvider>
+    );
+
+    expect(
+      await screen.findByText("Oliver Grant has no signature field")
+    ).toBeInTheDocument();
+    const nextButton = screen.getByRole("button", { name: /Next: review/i });
+    expect(nextButton).toBeDisabled();
+
+    // Signature field inspector has NO Required toggle (always required)
+    expect(
+      screen.queryByRole("switch", { name: /Required/i })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Always required for signature fields.")
+    ).toBeInTheDocument();
+
+    const desktopPalette = document.querySelector(".hb-palette-desktop");
+    expect(desktopPalette).not.toBeNull();
+    for (const label of [
+      "Signature",
+      "Initials",
+      "Full name",
+      "Email",
+      "Company",
+      "Job title",
+      "Date signed",
+      "Date",
+      "Text",
+      "Checkbox",
+    ]) {
+      expect(
+        within(desktopPalette as HTMLElement).getByRole("button", {
+          name: label,
+        })
+      ).toBeInTheDocument();
+    }
+
+    expect(screen.queryByText(/bottom-left origin/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Copy initials to every page/i })
+    ).not.toBeInTheDocument();
+
+    const fieldInitials = document.querySelector(
+      ".hb-placed-field .hb-fbox-chip"
+    );
+    expect(fieldInitials).toHaveTextContent("JW");
+
+    await user.click(screen.getByRole("button", { name: "Place it" }));
+
+    expect(
+      await screen.findByText("Every signer has a signature field.")
+    ).toBeInTheDocument();
+    expect(nextButton).toBeEnabled();
+
+    // Place an Initials field -> non-signature field DOES have Required toggle and "Copy initials to every page"
+    await user.click(
+      within(desktopPalette as HTMLElement).getByRole("button", {
+        name: "Initials",
+      })
+    );
+    expect(
+      await screen.findByRole("switch", { name: /Required/i })
+    ).toBeInTheDocument();
+    await user.click(
+      await screen.findByRole("button", {
+        name: /Copy initials to every page/i,
+      })
+    );
+    await waitFor(async () => {
+      const updated = await store.agreements.getAgreement(draft.id);
+      const initialsFields =
+        updated?.fields.filter((f) => f.type === "initials") ?? [];
+      expect(initialsFields.map((f) => f.rect.page).sort()).toEqual([1, 2]);
+    });
+
+    // Shared PDF.js document instance is opened strictly ONCE across page flips & Place it (round 2 finding 6).
+    await user.click(screen.getByRole("button", { name: /^1 ·/ }));
+    await waitFor(() => expect(loadPdfDocumentMock).toHaveBeenCalledTimes(1));
+  });
+
+  async function renderPlacementDraft(names: string[], fields: AgreementField[]) {
+    const store = createSampleDataStore({ initialWorkspace: "first-run", persist: false });
+    const document = await store.agreements.createSampleDocument!("fernhill");
+    const draft = await store.agreements.createDraft({ title: "Signature placement", documentId: document.id });
+    await store.agreements.updateDraft(draft.id, {
+      signers: names.map((name, index) => ({
+        id: `signer-${index}`, name, email: `signer-${index}@example.test`,
+        initials: "S", colorSlot: 1, isOrgMember: false,
+      })),
+      fields,
+    });
+    currentSearchParams = new URLSearchParams(`draft=${draft.id}`);
+    render(<DataProvider store={store}><FieldEditorStep /></DataProvider>);
+    await waitFor(() => expect(screen.getByRole("img", { name: "PDF page 2" })).toHaveAttribute("data-pdf-status", "ready"));
+    return () => store.agreements.getAgreement(draft.id);
+  }
+
+  it.each([2, 3])("places %i unanchored signatures in free boxes on the last page", async (count) => {
+    const user = userEvent.setup();
+    const names = ["Sam Carter", "Lee Benton", "Pat Grey"].slice(0, count);
+    const blocker: AgreementField = {
+      id: "text", signerId: "signer-0", type: "text", required: false,
+      rect: { page: 2, x: 56, y: 128, width: 196, height: 44 },
+    };
+    const readDraft = await renderPlacementDraft(names, [blocker]);
+
+    for (const name of names) {
+      await user.click(screen.getByRole("button", { name: "Place it" }));
+      await screen.findByRole("button", { name: `Signature — ${name}` });
+      expect(screen.getByText(`Drag it onto ${name}'s line.`)).toBeVisible();
+    }
+
+    await waitFor(async () => {
+      const fields = (await readDraft())!.fields;
+      const signatures = fields.filter(({ type }) => type === "signature");
+      expect(signatures.map(({ rect }) => rect.page)).toEqual(Array(count).fill(2));
+      expect(fields.find(({ id }) => id === blocker.id)?.rect).toEqual(blocker.rect);
+      const overlaps = signatures.flatMap(({ id, rect }, index) =>
+        [blocker, ...signatures.slice(0, index)].filter(({ rect: other }) =>
+          rect.x < other.x + other.width && other.x < rect.x + rect.width &&
+          rect.y < other.y + other.height && other.y < rect.y + rect.height
+        ).map((other) => [id, other.id]));
+      expect(overlaps).toEqual([]);
+    });
+  });
+
+  it("keeps the matched signature anchor in its original position", async () => {
+    const user = userEvent.setup();
+    const pdf = createFakePdfDoc(2);
+    const page = await pdf.getPage();
+    pdf.getPage.mockImplementation(async (pageNumber: number) => ({
+      ...page,
+      getTextContent: async () => ({
+        items: pageNumber === 1 ? [{ str: "Anchor Signer", transform: [1, 0, 0, 1, 190, 200], width: 100 }] : [],
+      }),
+    }));
+    loadPdfDocumentMock.mockResolvedValueOnce(pdf);
+    const anchor = { page: 1, x: 190, y: 216, width: 196, height: 44 };
+    const readDraft = await renderPlacementDraft(["Anchor Signer"], [
+      { id: "text", signerId: "signer-0", type: "text", required: false, rect: anchor },
+    ]);
+
+    await user.click(screen.getByRole("button", { name: "Place it" }));
+    await screen.findByRole("button", { name: "Signature — Anchor Signer" });
+    expect(screen.queryByText("Drag it onto Anchor Signer's line.")).toBeNull();
+    await waitFor(async () => {
+      expect((await readDraft())?.fields.find(({ type }) => type === "signature")?.rect).toEqual(anchor);
+    });
+  });
+
+  it("says 'You have no signature field' when the sender themselves lacks a signature", async () => {
+    const store = createSampleDataStore({
+      initialWorkspace: "first-run",
+      persist: false,
+    });
+    const sampleDoc = await store.agreements.createSampleDocument!("fernhill");
+    const draft = await store.agreements.createDraft({
+      title: "Website redesign contract",
+      documentId: sampleDoc.id,
+    });
+    currentSearchParams = new URLSearchParams(`draft=${draft.id}`);
+
+    render(
+      <DataProvider store={store}>
+        <FieldEditorStep />
+      </DataProvider>
+    );
+
+    expect(
+      await screen.findByText("You have no signature field")
+    ).toBeInTheDocument();
+    expect(screen.getByText("Place your signature first")).toBeInTheDocument();
+  });
+
+  it("routes self-only Sign now to member identity signing (/agreements/[id]/sign) after Your signature dialog (finding 2)", async () => {
+    const user = userEvent.setup();
+    const store = createSampleDataStore({
+      initialWorkspace: "first-run",
+      persist: false,
+    });
+    const sampleDoc = await store.agreements.createSampleDocument!("fernhill");
+    const draft = await store.agreements.createDraft({
+      title: "Coworking house rules",
+      selfOnly: true,
+      documentId: sampleDoc.id,
+    });
+    await store.agreements.updateDraft(draft.id, {
+      fields: [
+        {
+          id: "fld-self-sig",
+          type: "signature",
+          signerId: draft.signers[0].id,
+          required: true,
+          rect: { page: 2, x: 56, y: 180, width: 196, height: 44 },
+        },
+      ],
+      copyRecipients: [
+        {
+          id: "copy-cowork",
+          name: "Kopalnia Coworking",
+          email: "hello@kopalnia-cowork.example",
+          initials: "KC",
+        },
+      ],
+    });
+
+    currentSearchParams = new URLSearchParams(`draft=${draft.id}`);
+
+    render(
+      <DataProvider store={store}>
+        <ReviewAndSendStep />
+      </DataProvider>
+    );
+
+    expect(
+      await screen.findByText("No invitation email goes out: nobody else signs.")
+    ).toBeInTheDocument();
+    const signNowBtn = screen.getByRole("button", { name: /Sign now/i });
+    expect(signNowBtn).toBeEnabled();
+
+    await user.click(signNowBtn);
+    expect(
+      await screen.findByRole("heading", { name: "Your signature" })
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/Script/i)).toHaveFocus();
+    expect(
+      screen.getByText("Julia Wrona, the name on your account")
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByLabelText(/Serif italic/i));
+    await user.click(
+      screen.getByRole("button", { name: /Use this style and sign/i })
+    );
+
+    await waitFor(async () => {
+      const { member } = await store.member.getCurrentMember();
+      expect(member.savedSignatureStyle).toBe("serif");
+      expect(pushMock).toHaveBeenCalledWith(
+        `/agreements/${encodeURIComponent(draft.id)}/sign`
+      );
+    });
+  });
+
+  it("uses grammatical singular and plural verbs in Review summary sentences", async () => {
+    const store = createSampleDataStore({
+      initialWorkspace: "brightline",
+      persist: false,
+    });
+    const sampleDoc = await store.agreements.createSampleDocument!("nordhavn");
+    const draft = await store.agreements.createDraft({
+      title: "Services agreement — Nordhavn Logistics",
+      documentId: sampleDoc.id,
+    });
+    await store.agreements.updateDraft(draft.id, {
+      signers: [
+        {
+          id: draft.signers[0].id,
+          name: draft.signers[0].name,
+          email: draft.signers[0].email,
+          initials: draft.signers[0].initials,
+          colorSlot: draft.signers[0].colorSlot,
+          isOrgMember: draft.signers[0].isOrgMember,
+        },
+        {
+          id: "sig-sofia",
+          name: "Sofia Lindqvist",
+          email: "sofia@nordhavn.example",
+          initials: "SL",
+          colorSlot: 2,
+          isOrgMember: false,
+        },
+      ],
+      fields: [
+        {
+          id: "fld-a",
+          type: "signature",
+          signerId: draft.signers[0].id,
+          required: true,
+          rect: { page: 3, x: 56, y: 185, width: 210, height: 46 },
+        },
+        {
+          id: "fld-b",
+          type: "signature",
+          signerId: "sig-sofia",
+          required: true,
+          rect: { page: 3, x: 320, y: 185, width: 210, height: 46 },
+        },
+      ],
+    });
+
+    currentSearchParams = new URLSearchParams(`draft=${draft.id}`);
+
+    render(
+      <DataProvider store={store}>
+        <ReviewAndSendStep />
+      </DataProvider>
+    );
+
+    expect(
+      await screen.findByText(
+        /When everyone has signed, Sofia Lindqvist and you get the signed PDF\./i
+      )
+    ).toBeInTheDocument();
+    const sendBtn = screen.getByRole("button", {
+      name: /Send to Sofia Lindqvist/i,
+    });
+    expect(sendBtn).toBeEnabled();
+
+    const sent = await store.agreements.sendAgreement(draft.id);
+    const sentEvent = sent.events.find((e) => e.kind === "sent");
+    expect(sentEvent?.detail).toBe("Sent to Sofia Lindqvist");
+  });
+
+  it("loads the current committed drawing when the sender opens Preview", async () => {
+    const user = userEvent.setup();
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const agreement = (await store.agreements.getAgreement("agr-nordhavn"))!;
+    const strokes: DrawingStrokes = [[[20, 30], [450, 275], [850, 115]]];
+    const otherStrokes: DrawingStrokes = [[[80, 60], [700, 300]]];
+    const marks = agreement.signers.slice(0, 2).map((signer, index) => ({
+      id: signer.id, signerId: signer.id, type: "signature" as const, required: true,
+      rect: { page: 1, x: 30, y: 610 + 55 * index, width: 200, height: 40 },
+      value: DRAWN_FIELD_VALUE, filledAt: index ? undefined : "2026-12-03T08:00:00Z",
+      committedStrokes: index ? otherStrokes : strokes,
+    }));
+    const getAgreement = vi.fn().mockResolvedValueOnce({ ...agreement, fields: [] })
+      .mockResolvedValue({ ...agreement, fields: marks });
+    render(<DataProvider store={{ ...store, agreements: {
+      ...store.agreements, getAgreement,
+    } }}><AgreementDetailView agreementId={agreement.id} /></DataProvider>);
+    await user.click(await screen.findByRole("button", { name: "Preview" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(Array.from(dialog.querySelectorAll(".hb-drawn-stamp-ink"), (path) =>
+      path.getAttribute("d"))).toEqual([drawingPath(strokes)]));
+  });
+
+  it("renders agreement detail with identity Sign now link, single Download signed PDF, and sample Preview as shortcut", async () => {
+    const store = createSampleDataStore({
+      initialWorkspace: "brightline",
+      persist: false,
+    });
+
+    const { unmount } = render(
+      <DataProvider store={store}>
+        <AgreementDetailView agreementId="agr-nordhavn" />
+      </DataProvider>
+    );
+
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Services agreement — Nordhavn Logistics",
+      })
+    ).toBeInTheDocument();
+    expect(screen.getByText("Sofia Lindqvist")).toBeInTheDocument();
+    expect(screen.getByText("Piotr Nowicki")).toBeInTheDocument();
+    expect(
+      screen.getByText("Opened 3 Dec, 12:05 CET, not signed")
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("link", { name: /Preview as Sofia Lindqvist/i })
+    ).toHaveAttribute("href", "/sign/tok-nordhavn-sofia");
+    unmount();
+
+    // Post-send banner on an agreement where sender signs: Sign now uses member identity route
+    currentSearchParams = new URLSearchParams("justSent=1");
+    const { unmount: unmountJustSent } = render(
+      <DataProvider store={store}>
+        <AgreementDetailView agreementId="agr-nda-fernhill" />
+      </DataProvider>
+    );
+    expect(
+      await screen.findByRole("button", { name: "Later" })
+    ).toBeInTheDocument();
+    const primarySignButtons = Array.from(
+      document.querySelectorAll("a.hb-btn-primary")
+    );
+    expect(primarySignButtons).toHaveLength(1);
+    expect(primarySignButtons[0]).toHaveAttribute(
+      "href",
+      "/agreements/agr-nda-fernhill/sign"
+    );
+    unmountJustSent();
+    currentSearchParams = new URLSearchParams();
+
+    // Completed agreement has strictly ONE "Download signed PDF" button and no certificate options
+    render(
+      <DataProvider store={store}>
+        <AgreementDetailView agreementId="agr-office-lease" />
+      </DataProvider>
+    );
+
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Office lease addendum",
+      })
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("button", { name: /Download signed PDF/i })
+    ).toHaveLength(1);
+    expect(screen.queryByText(/Certificate only/i)).not.toBeInTheDocument();
+  });
+
+  it("refuses rendering a draft PDF when repository authorization denies document bytes (round 2 finding 3)", async () => {
+    const store = createSampleDataStore({
+      initialWorkspace: "brightline",
+      persist: false,
+    });
+    const sampleDoc = await store.agreements.createSampleDocument!("fernhill");
+    const draft = await store.agreements.createDraft({
+      title: "Unauthorized Document Test",
+      documentId: sampleDoc.id,
+    });
+    vi.spyOn(store.agreements, "getDocumentBytes").mockResolvedValue(null);
+    currentSearchParams = new URLSearchParams(`draft=${draft.id}`);
+
+    render(
+      <DataProvider store={store}>
+        <FieldEditorStep />
+      </DataProvider>
+    );
+
+    expect(
+      await screen.findByText("Could not render this PDF page.")
+    ).toBeInTheDocument();
+    expect(loadPdfDocumentMock).not.toHaveBeenCalled();
+  });
+
+  it("treats reselecting the already-attached sample PDF as a no-op without deleting placed fields (round 3 finding 2)", async () => {
+    const user = userEvent.setup();
+    const store = createSampleDataStore({
+      initialWorkspace: "brightline",
+      persist: false,
+    });
+    const initialDoc = await store.agreements.createSampleDocument!("fernhill");
+    const draft = await store.agreements.createDraft({
+      title: "Website redesign contract",
+      documentId: initialDoc.id,
+    });
+    await store.agreements.updateDraft(draft.id, {
+      fields: [
+        {
+          id: "fld-keep-sig",
+          type: "signature",
+          signerId: draft.signers[0].id,
+          required: true,
+          rect: { page: 2, x: 56, y: 185, width: 210, height: 46 },
+        },
+        {
+          id: "fld-keep-date",
+          type: "date_signed",
+          signerId: draft.signers[0].id,
+          required: true,
+          rect: { page: 2, x: 56, y: 96, width: 150, height: 28 },
+        },
+      ],
+    });
+
+    currentSearchParams = new URLSearchParams(`draft=${draft.id}`);
+
+    render(
+      <DataProvider store={store}>
+        <DocumentsAndPeopleStep />
+      </DataProvider>
+    );
+
+    const fernhillBtn = await screen.findByRole("button", {
+      name: /Website redesign — Fernhill/i,
+    });
+    expect(fernhillBtn).toHaveAttribute("aria-pressed", "true");
+
+    // Clicking the still-selected Fernhill button must be a no-op.
+    await user.click(fernhillBtn);
+    expect(
+      screen.queryByText("Fields cleared: the document changed.")
+    ).not.toBeInTheDocument();
+
+    const unchanged = await store.agreements.getAgreement(draft.id);
+    expect(unchanged?.document.id).toBe(initialDoc.id);
+    expect(unchanged?.fields.map((f) => f.id)).toEqual([
+      "fld-keep-sig",
+      "fld-keep-date",
+    ]);
+  });
+
+  it("refuses adding a signer whose name has characters the bundled PDF fonts cannot draw (round 3 finding 3)", async () => {
+    const user = userEvent.setup();
+    const store = createSampleDataStore({
+      initialWorkspace: "first-run",
+      persist: false,
+    });
+
+    render(
+      <DataProvider store={store}>
+        <DocumentsAndPeopleStep />
+      </DataProvider>
+    );
+
+    await screen.findByLabelText("Signer name");
+    await user.type(screen.getByLabelText("Signer name"), "山田 太郎");
+    await user.type(screen.getByLabelText("Signer email"), "taro@example.com");
+    await user.click(screen.getByRole("button", { name: /Add signer/i }));
+
+    expect(
+      screen.getByText("Inwitness can't print some characters in this name yet.")
+    ).toBeInTheDocument();
+    expect(screen.queryByText("taro@example.com")).not.toBeInTheDocument();
+  });
+});

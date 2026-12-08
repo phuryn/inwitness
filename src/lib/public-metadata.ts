@@ -1,0 +1,36 @@
+import type { Metadata } from "next";
+import { t } from "@/i18n";
+
+export const productionSite = "https://inwitness.app";
+
+// Content revision dates for the public pages. Update a date with its page copy.
+export const publicPages = {
+  "/": "2026-12-08",
+  "/privacy": "2026-12-08",
+  "/terms": "2026-12-08",
+  "/dpa": "2026-12-08",
+  "/how-signing-works": "2026-12-08",
+  "/try": "2026-12-08",
+} as const;
+
+export type PublicPath = keyof typeof publicPages;
+
+export function isProductionSite() {
+  return URL.parse(process.env.APP_BASE_URL?.trim() ?? "")?.href === productionSite + "/";
+}
+
+export function publicPageMetadata(path: PublicPath, title: string, description: string): Metadata {
+  const url = productionSite + path;
+  const image = productionSite + "/social-image.png";
+  const index = isProductionSite();
+  return {
+    title, description,
+    alternates: { canonical: url },
+    robots: { index, follow: index },
+    openGraph: {
+      title, description, type: "website", url,
+      images: [{ url: image, width: 1200, height: 630, alt: t("landing.social.alt") }],
+    },
+    twitter: { card: "summary_large_image", title, description, images: [image] },
+  };
+}

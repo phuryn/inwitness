@@ -1,0 +1,52 @@
+﻿import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, it, vi } from "vitest";
+import { AdoptSignatureDialog } from "@/components/signing/AdoptSignatureDialog";
+
+it("requests only the covered face shown when Type opens", async () => {
+  const loaded = new Map<string, number>();
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    const file = decodeURIComponent(url.split("/").at(-1)!);
+    const bytes = await readFile(join(process.cwd(), "public", "fonts", "v1", file));
+    loaded.set(file, bytes.byteLength);
+    return new Response(new Uint8Array(bytes));
+  }));
+  try {
+    render(<AdoptSignatureDialog open onClose={vi.fn()} onConfirm={vi.fn()}
+      signerName="Zofia Łęcka-Źróbek" signerInitials="ZŁ" senderName="Ada Example"
+      senderFirstName="Ada" senderEmail="ada@example.test"
+      loadStyles={async () => ["allura", "caveat", "parisienne"]} />);
+    expect(loaded.size).toBe(0);
+    await userEvent.click(screen.getByRole("tab", { name: "Type" }));
+    expect(await screen.findByText("Allura · 1 of 3")).toBeVisible();
+    await screen.findByRole("img", { name: /Zofia/ });
+    expect([...loaded.keys()]).toEqual(["Allura-Regular.woff2"]);
+    expect(loaded.get("Allura-Regular.woff2")).toBe(87_104);
+    await userEvent.click(screen.getByRole("button", { name: "Change style" }));
+    await screen.findByText("Caveat · 2 of 3");
+    await screen.findByRole("img", { name: /Zofia/ });
+    expect(loaded.has("Caveat[wght].woff2")).toBe(true);
+    await vi.waitFor(() => expect(loaded.has("Parisienne-Regular.woff2")).toBe(true));
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it("loads only the typed stamp face and the proof-mark face", async () => {
+  vi.resetModules();
+  const { SignatureStampPreview } = await import("@/components/pdf/SignatureStampPreview");
+  const requested: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    const file = decodeURIComponent(url.split("/").at(-1)!);
+    requested.push(file);
+    const bytes = await readFile(join(process.cwd(), "public", "fonts", "v1", file));
+    return new Response(new Uint8Array(bytes));
+  }));
+  try {
+    const { container } = render(<SignatureStampPreview rect={{ page: 1, x: 10, y: 30, width: 140, height: 40 }}
+      type="signature" style="great-vibes" text="Ada Example" mark="Signed with Inwitness" />);
+    await vi.waitFor(() => expect(container.querySelector(".hb-signature-stamp-mark path")).toBeInTheDocument());
+    expect(requested.sort()).toEqual(["GreatVibes-Regular.woff2", "InwitnessSans-Regular.woff2"]);
+  } finally { vi.unstubAllGlobals(); }
+});
+

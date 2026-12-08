@@ -1,0 +1,78 @@
+# Test coverage
+
+## Commands
+
+| Check | Command | Requirements |
+|---|---|---|
+| Lint | `npm run lint` | Local Node 26.13.1 |
+| Typecheck | `npx next typegen`, then `npm run typecheck` | Local Node 26.13.1. Type generation is needed in a fresh checkout. |
+| Unit & component suite | `npm test` | Local Node 26.13.1 (no network or live services required) |
+| Production build | `npm run build` | Local Node 26.13.1 |
+| Integration suite | `npm run test:integration` (or `npm run test:integration:dev` using an operator env file) | Development Supabase project with explicit pins (`DEV_SUPABASE_REF`, `DEV_SUPABASE_HOST`, `DEV_DB_URL`, `SUPABASE_CA_FILE`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_PUBLISHABLE_KEY`) |
+| Authenticated browser suite | `npm run test:e2e` | Local `next build`, Clerk test instance (`pk_test_*`, `sk_test_*`, `TEST_VERIFICATION_CODE`), development Supabase project with `DEV_SUPABASE_HOST` matching `SUPABASE_URL`, `APP_BASE_URL=http://localhost:3000`, unset Postmark token. Set `E2E_DEV_ORIGIN` when sharing a development database with a hosted dev worker. |
+
+Set `SEAL_LIVE_TSA=1` to opt into the live public timestamp authority test in `tests/pdf-seal.test.ts`; otherwise PDF sealing tests generate a local self-signed CA and local loopback TSA responder. Local runs that use `/dev/mailbox`, `npm run test:e2e`, `scripts/flow-b3-look.mjs`, or `tests/integration/health.integration.test.ts` must set `DEV_SUPABASE_HOST` to the development Supabase project hostname matching `SUPABASE_URL`.
+
+### Upgrading from an earlier checkout
+
+Operators upgrading existing local or CI environments must now set:
+
+- `DEV_SUPABASE_HOST` on Railway `development/web` and in local `.env` (required for `/dev/mailbox`, quick-tunnel previews, Playwright, `scripts/flow-b3-look.mjs`, and health integration tests);
+- `DEV_SUPABASE_REF` for integration runs (`scripts/test-integration.mjs` and `tests/integration/db-client.ts`);
+- `PROD_SUPABASE_HOST` for production smoke (`scripts/flow-prod-smoke.mjs`);
+- `E2E_DEV_ORIGIN` for browser runs (`npm run test:e2e`) sharing a database with a hosted development worker;
+- `RAILWAY_SOURCE_REPO` when running Railway IaC against `.railway/railway.ts`.
+- `ABUSE_REPORT_EMAIL` in hosted production to preserve its existing report inbox. Self-hosters using Postmark need an explicit address if the app origin has no email domain.
+- `CRON_SECRET` when Postmark is enabled, including build and boot checks.
+- `SUPABASE_CA_FILE` for direct database integration tests. Set `INWITNESS_DEV_DB_ENV` if the integration wrapper should load connection variables from a file.
+
+## Unit and component coverage (`tests/*.test.ts`, `tests/*.test.tsx`)
+
+| Area | Test files | What is pinned |
+|---|---|---|
+| Environment & preview safety | `env.test.ts`, `development-preview.test.ts`, `target-pins.test.ts`, `railway.test.ts`, `request-logging.test.ts` | Build/boot env validation, no secrets in `NEXT_PUBLIC_*`, fail-closed `DEV_SUPABASE_HOST` / `DEV_SUPABASE_REF` / `PROD_SUPABASE_HOST` target pins, `RAILWAY_ENVIRONMENT_NAME=production` runtime mailbox guard, `ABUSE_REPORT_EMAIL`, `DEV_PREVIEW_ORIGIN` / `EMAIL_TRANSPORT` gating, IP sources including `none`, Railway IaC definitions, redacted bearer path logging, production HSTS |
+| Auth, permissions & boundaries | `auth-permissions.test.ts`, `front-door-guards.test.ts`, `signing-security-boundaries.test.ts`, `signing-member-visibility.test.ts`, `signing-takeover.test.ts`, `security-*.test.ts` | Capability mapping (`org:admin` / `org:member`), identical 404 for foreign and missing resources, zero Supabase imports in browser bundles, public page session isolation, CSP nonce handling, colleague turn/expiry read boundaries, same-origin export and action checks |
+| Domain rules & workflows | `domain-rules.test.ts`, `b2-server.test.ts`, `b3-signing.test.ts`, `signing-order.test.ts`, `agreement-closure.test.ts`, `agreement-schedule.test.ts`, `signer-correction.test.ts`, `completed-copy.test.ts`, `library.test.ts`, `templates.test.ts`, `workspace-identity.test.ts`, `abuse-links.test.ts` | Required signature enforcement, copy-recipient deduplication, revision locking, sequential turn release, decline/void/expiry closure, reminder cooldowns, signer correction caps and abuse pause checks, library folders/copies, template role/value validation, HMAC report tokens |
+| PDF rendering, stamping & sealing | `pdf-geometry.test.ts`, `pdf-delivery.test.ts`, `pdf-page-canvas.test.tsx`, `pdf-proof-marks.test.ts`, `pdf-seal.test.ts`, `completion-certificate.test.ts`, `stamp-ink.test.ts`, `practice-pdf.test.ts`, `signature-adoption.test.ts`, `typed-signature-preview.test.ts` | PDF-point coordinate round-trips, PDF freezing (stripping scripts/AcroForm/annotations, normalizing rotation/CropBox), 19 MB streaming vs Storage redirect, canvas pixel ceiling, vector drawn signature XObjects, 8 handwriting fonts + Polish glyph ink coverage, PAdES B-T CMS sealing + RFC 3161 verification, A4 completion certificate layout |
+| Email, delivery & machine routes | `publish-delivery.test.ts`, `publish-routes.test.ts`, `signing-smoke.test.ts` | Postmark adapter, `[Dev] ` subject prefixing on test keys, unanswered-receipt reconciliation by metadata, 10 MB encoded attachment cutoff, `/ready`, `/health` (5 components + 2 s deadline + coalescing), `/api/internal/drain-email`, `/api/internal/agreement-schedule`, `/api/webhooks/postmark` |
+| UI kit, i18n, brand & legal | `kit.test.ts`, `i18n.test.ts`, `a1-screens.test.tsx`, `a2-sender-flow.test.tsx`, `a3-signer-and-emails.test.tsx`, `signature-dialog.test.tsx`, `brand-kit.test.tsx`, `launch-brand.test.tsx`, `legal-providers.test.ts`, `public-metadata.test.ts`, `performance-session.test.ts` | Token scoping, light/dark WCAG contrast floors, zero raw colour literals in `kit.css`, complete i18n key coverage, date formatting (`"2 Dec 2026"`), brand assets, sub-processor disclosures against outbound hosts in `src/`, SEO canonical/robots/sitemap rules |
+
+## Database integration coverage (`tests/integration/*.integration.test.ts`)
+
+| Suite | What is verified against Postgres 17 + Storage |
+|---|---|
+| `catalog.integration.test.ts` | Deny-all RLS and browser grants, browser publishable key fails with SQLSTATE `42501`, 25 MB cap on the private document bucket, private proof bucket, security invoker views, and pinned security definer signatures |
+| `workspaces.integration.test.ts` | Workspace and member provisioning, concurrent creator cap that survives workspace closure, cross-tenant 404 isolation |
+| `b2.integration.test.ts` | Revisioned draft saves, stale/foreign refusals, atomic `send_agreement` + trigger outbox receipts, lease claiming (`SKIP LOCKED`), retry backoff, and payload scrubbing |
+| `b3.integration.test.ts` | Concurrent signer finishes, canonical PDF reuse on retry, intermediate progress mail, ordered turn release, reminders, deadlines, bounce webhooks, signer correction, and completion certificate issuance |
+| `boundaries.integration.test.ts` | Cross-tenant and unauthorized denials across member pages, API routes, server actions, upload finalize limits (18 MB / 500 pages), oversized PDF redirects, and SQL RPC scope checks |
+| `library.integration.test.ts` | Nested folders, cycle rejection, non-empty delete refusal, independent library copies, version replacement, and agreement filing |
+| `templates.integration.test.ts` | Template creation/revision locking, role defaults, sender-filled values, Use snapshots, folder destination protection, and usage increments |
+| `team.integration.test.ts` | Admin **Everyone** visibility, member removal provenance preservation, and atomic `take_over_agreement` |
+| `workspace-usage.integration.test.ts` | Shared daily/monthly sending allowances, UTC distinct recipient budget, local timezone resets, milestone notices (400/500), practice sample daily cap, and company details |
+| `launch-erasure.integration.test.ts` | Agreement and workspace erasure, final export, report-link and alert survival, operator review, sending pause across outbound paths, and the workspace-wide completed-copy budget |
+| `health.integration.test.ts` | Real Storage private-bucket probe and loopback Gotenberg `HEAD /health` probe (ready and hung timeout) |
+
+## Authenticated end-to-end journeys (`tests/e2e/`)
+
+Playwright runs across two profiles (`390-light` phone and `1280-dark` desktop) against a local production build started by `tests/e2e/seal-server.mjs` with a disposable local seal CA and loopback TSA:
+
+- **`first-send.spec.ts`:**
+  - `j-first-send` and `j-phone` (sign-up, PDF upload, field placement, send, mailbox link, consent, field editing, draft restoration, drawn/typed adoption, finish, byte-identical downloads, closed-link notice, cross-workspace 404s)
+  - `j-self` (self-only **Sign now** without invitations)
+  - `j-send-order` (sequential signing order, colleague **Needs my signature** turn gating, early turn notice)
+  - Decline with reason, Void with reason, and **Copy and edit**
+  - Reminders, signing deadlines, bounce notices, signer correction, and expiry
+  - Shared Library folders, nested folder moves, sending copies, and Drafts
+  - Shared Templates, sender-filled text, file swaps, and editing
+  - Team invitations, **Everyone** view, and **Take over as sender**
+  - First-run checklist, practice sample signing, organization branding, and sending allowance refusal
+  - Agreement erasure, email abuse reporting, sending pause, final ZIP export, and organization closure
+  - Legacy oversized PDF rendering via Storage redirect
+- **`public-launch.spec.ts`:** passive public pages (`/`, `/privacy`, `/terms`, `/dpa`, `/sub-processors`, `/how-signing-works`, `/report/invalid`), zero non-essential cookies/storage, logo right-click brand menu and ZIP verification, web manifest, icons, and `/health`.
+- **`signing-demo.spec.ts`:** anonymous `/try`, including consent, typing or drawing a signature, navigation, and the sample PDF and certificate.
+- **`publish.spec.ts`:** `/ready`, `/health`, and anonymous `/api/internal/drain-email` refusal (404).
+
+Visual captures default to `test-results/captures/` (gitignored) and can be redirected with `E2E_CAPTURE_DIR`. Shared-database browser runs (where a deployed development worker may drain completion receipts before localhost) require `E2E_DEV_ORIGIN` to be set to that development origin so Playwright accepts its completion-grant origin before exercising the grant locally.
+
+The separate hosted smoke script reads `APP_BASE_URL`, the production Clerk, Supabase and Postmark credentials, and `PROD_SUPABASE_HOST` from its command environment. It creates and cleans up disposable fixtures and is outside the local gate.

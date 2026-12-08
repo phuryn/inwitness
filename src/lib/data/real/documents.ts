@@ -1,0 +1,372 @@
+import "server-only";
+
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { PDFDocument } from "pdf-lib";
+import { z } from "zod";
+import { t } from "@/i18n";
+import { AuthzError, createNotFoundAuthzError } from "@/lib/auth/errors";
+import { requireDocumentAccess } from "@/lib/auth/guards";
+import { canReadAllAgreements } from "@/lib/auth/permissions";
+import type { VerifiedMemberAuth } from "@/lib/auth/session";
+import type { AgreementDocument } from "@/lib/data/types";
+import { agreementFilePrefix, DOCUMENT_BUCKET, PROOF_BUCKET } from "@/lib/domain/library-files";
+import { getServerEnv } from "@/lib/env";
+import { freezePdfDocument, MAX_PDF_PAGES, PdfPageLimitError } from "@/lib/pdf/freeze";
+import { getSupabaseAdmin } from "@/lib/supabase/server";
+import type { DocumentRow } from "@/lib/supabase/types";
+import { gotenbergConverter } from "./converter";
+import { invitedAgreementRows } from "./visibility";
+import { AgreementInputError, checkDb } from "./request";
+import { MAX_UPLOAD_BYTES, readUpload, UploadLimitError } from "./upload-body";
+
+export { MAX_UPLOAD_BYTES, readUpload, UploadLimitError } from "./upload-body";
+const MAX_STREAMED_PDF_BYTES = 19_000_000;
+export { DOCUMENT_BUCKET } from "@/lib/domain/library-files";
+export function proofWriteBucket(size: number) {
+  return size > MAX_UPLOAD_BYTES ? PROOF_BUCKET : DOCUMENT_BUCKET;
+}
+
+export async function proofReadBucket(path: string, size?: number | null) {
+  if (size != null && size <= MAX_UPLOAD_BYTES) return DOCUMENT_BUCKET;
+  const { data: inProofBucket } = await getSupabaseAdmin().storage.from(PROOF_BUCKET).exists(path);
+  return inProofBucket ? PROOF_BUCKET : DOCUMENT_BUCKET;
+}
+export function signedPdfName(fileName: string) {
+  return fileName.replace(/\.pdf$/i, "") + "_signed.pdf";
+}
+const types = {
+  pdf: "application/pdf",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+};
+
+export function fileSizeLabel(bytes: number) {
+  return bytes >= 1024 * 1024
+    ? t("b2.fileMegabytes", { size: (bytes / (1024 * 1024)).toFixed(1) })
+    : t("b2.fileKilobytes", { size: Math.max(1, Math.round(bytes / 1024)) });
+}
+
+export function documentView(row: DocumentRow): AgreementDocument {
+  return {
+    id: row.id, fileName: row.file_name, originalFileName: row.original_file_name ?? undefined,
+    hasUploadedOriginal: Boolean(row.original_file_name || row.original_pdf_available),
+    pageCount: row.page_count, fileSizeLabel: fileSizeLabel(row.byte_size), sha256: row.sha256,
+  };
+}
+
+export function sha256(bytes: Uint8Array) {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+export function verifyDocumentFingerprint(bytes: Uint8Array, expected: string | undefined) {
+  if (sha256(bytes) !== expected) throw new Error(t("b2.documentReadFailed"));
+}
+
+const documentPrefix = agreementFilePrefix;
+
+export function uploadFile(rawName: string): { fileName: string; ext: keyof typeof types } {
+  const fileName = rawName.split(/[\\/]/).at(-1)?.trim() ?? "";
+  const ext = fileName.split(".").at(-1)?.toLowerCase();
+  if (fileName.length > 255 || !fileName.includes(".") || /\p{Cc}/u.test(fileName) ||
+      (ext !== "pdf" && ext !== "doc" && ext !== "docx")) {
+    throw new AgreementInputError(t("b2.uploadFileType"));
+  }
+  return { fileName, ext };
+}
+
+export function stagedPath(workspaceId: string, id: string, ext: keyof typeof types, library = false) {
+  if (library) return `${workspaceId}/library/${id}/incoming.${ext}`;
+  const name = ext === "pdf" ? "incoming.pdf" : `original.${ext}`;
+  return `${documentPrefix(workspaceId, id)}/${name}`;
+}
+
+const libraryUploadTarget = z.discriminatedUnion("operation", [
+  z.object({ operation: z.literal("upload"), folderId: z.uuid().nullable() }),
+  z.object({ operation: z.literal("replace"), documentId: z.uuid(), versionId: z.uuid() }),
+]);
+const uploadGrant = z.object({
+  id: z.uuid(), fileName: z.string(), expiresAt: z.number().int(), library: libraryUploadTarget.optional(),
+});
+
+function signUploadGrant(auth: VerifiedMemberAuth, grant: string) {
+  return createHmac("sha256", getServerEnv().SUPABASE_SECRET_KEY)
+    .update(JSON.stringify(["document-upload-v1", auth.workspaceId, auth.memberId, grant]))
+    .digest("base64url");
+}
+
+export function readUploadGrant(auth: VerifiedMemberAuth, token: string) {
+  const match = /^([A-Za-z0-9_-]{1,2048})\.([A-Za-z0-9_-]{43})$/.exec(token);
+  if (!match || !timingSafeEqual(Buffer.from(match[2]), Buffer.from(signUploadGrant(auth, match[1])))) {
+    throw createNotFoundAuthzError();
+  }
+  const grant = uploadGrant.safeParse(JSON.parse(Buffer.from(match[1], "base64url").toString("utf8")));
+  if (!grant.success || grant.data.expiresAt <= Date.now()) throw createNotFoundAuthzError();
+  return grant.data;
+}
+
+export async function issueDocumentUpload(
+  auth: VerifiedMemberAuth, rawName: string, size: unknown, library?: z.infer<typeof libraryUploadTarget>,
+) {
+  if (typeof size !== "number" || !Number.isSafeInteger(size) || size <= 0) {
+    throw new AgreementInputError(t("wizard.people.pdfReadError"));
+  }
+  if (size > MAX_UPLOAD_BYTES) throw new UploadLimitError();
+  const { fileName, ext } = uploadFile(rawName);
+  if (ext !== "pdf" && !getServerEnv().GOTENBERG_URL) throw new AgreementInputError(t("b2.wordUnavailable"));
+  const id = randomUUID();
+  // The app ticket expires before the provider's independent upload URL.
+  const grant = Buffer.from(JSON.stringify({ id, fileName, library, expiresAt: Date.now() + 15 * 60_000 })).toString("base64url");
+  const { data, error } = await getSupabaseAdmin().storage.from(DOCUMENT_BUCKET)
+    .createSignedUploadUrl(stagedPath(auth.workspaceId, id, ext, Boolean(library)), { upsert: false });
+  if (error || !data?.signedUrl) throw new Error(t("b2.uploadFailed"));
+  return { uploadUrl: data.signedUrl, contentType: types[ext], ticket: `${grant}.${signUploadGrant(auth, grant)}` };
+}
+
+async function findUploadedDocument(auth: VerifiedMemberAuth, id: string) {
+  return getSupabaseAdmin().from("documents").select().eq("workspace_id", auth.workspaceId)
+    .eq("uploaded_by", auth.memberId).eq("id", id).maybeSingle();
+}
+
+export async function finalizeDocumentUpload(auth: VerifiedMemberAuth, ticket: string) {
+  const { id, fileName, library } = readUploadGrant(auth, ticket);
+  if (library) throw createNotFoundAuthzError();
+  const { ext } = uploadFile(fileName);
+  const existing = await findUploadedDocument(auth, id);
+  checkDb(existing.error);
+  if (existing.data) return documentView(existing.data);
+
+  const path = stagedPath(auth.workspaceId, id, ext);
+  const bucket = getSupabaseAdmin().storage.from(DOCUMENT_BUCKET);
+  async function removeStaged() {
+    await bucket.remove([path]).catch(() => undefined);
+  }
+  try {
+    const staged = await fetchDocumentObject(path, t("b2.uploadFailed"));
+    const result = await saveUploadedDocument(auth, fileName, await readUpload(staged), id);
+    if (ext === "pdf") await removeStaged();
+    return result;
+  } catch (error) {
+    if (error instanceof AgreementInputError) {
+      await removeStaged();
+    } else {
+      // Another finalize can commit the document and remove the incoming bytes.
+      const replay = await findUploadedDocument(auth, id);
+      if (replay.data) return documentView(replay.data);
+    }
+    throw error;
+  }
+}
+
+export async function prepareDocument(rawName: string, bytes: Uint8Array<ArrayBuffer>) {
+  const { fileName, ext } = uploadFile(rawName);
+  if (bytes.byteLength > MAX_UPLOAD_BYTES) throw new UploadLimitError();
+  const isWord = ext !== "pdf";
+  let rawPdf = bytes;
+  if (isWord) {
+    const { GOTENBERG_URL: url, GOTENBERG_USERNAME: username, GOTENBERG_PASSWORD: password } = getServerEnv();
+    if (!url || !username || !password) throw new AgreementInputError(t("b2.wordUnavailable"));
+    try {
+      rawPdf = await gotenbergConverter(url, username, password).toPdf(bytes, fileName, types[ext]);
+    } catch (error) {
+      if (error instanceof UploadLimitError) throw error;
+      throw new AgreementInputError(t("b2.wordConversionFailed"));
+    }
+  }
+  const pdf = await freezePdfDocument(rawPdf, sha256).catch((error: unknown) => {
+    throw new AgreementInputError(error instanceof PdfPageLimitError
+      ? t("b2.pdfPageLimit", { count: MAX_PDF_PAGES })
+      : t("wizard.people.pdfReadError"));
+  });
+  if (pdf.pageCount === 0) throw new AgreementInputError(t("wizard.people.pdfReadError"));
+  if (pdf.bytes.byteLength > MAX_UPLOAD_BYTES) throw new UploadLimitError();
+  return { fileName, ext, pdf };
+}
+
+export async function saveUploadedDocument(
+  auth: VerifiedMemberAuth, rawName: string, bytes: Uint8Array<ArrayBuffer>, issuedId?: string,
+) {
+  const { fileName, ext, pdf: prepared } = await prepareDocument(rawName, bytes);
+  let pdf = prepared;
+  const isWord = ext !== "pdf";
+  const id = issuedId ?? randomUUID();
+  const db = getSupabaseAdmin();
+  const bucket = db.storage.from(DOCUMENT_BUCKET);
+  const prefix = documentPrefix(auth.workspaceId, id);
+  const paths = [`${prefix}/frozen.pdf`];
+  paths.push(`${prefix}/original.${ext}`);
+  const frozen = await bucket.upload(paths[0], pdf.bytes, { contentType: types.pdf, upsert: false });
+  if (frozen.error) {
+    if (!issuedId) throw new Error(t("b2.uploadFailed"));
+    // On overlapping finalizations, the immutable object is authoritative.
+    const canonical = new Uint8Array(await (await fetchFrozenDocument(auth.workspaceId, id)).arrayBuffer());
+    pdf = {
+      bytes: canonical, sha256: sha256(canonical),
+      pageCount: (await PDFDocument.load(canonical)).getPageCount(),
+    };
+  }
+  if (!isWord || !issuedId) {
+    const original = issuedId
+      ? await bucket.copy(stagedPath(auth.workspaceId, id, ext), paths[1])
+      : await bucket.upload(paths[1], bytes, { contentType: types[ext], upsert: false });
+    if (original.error && !(issuedId && (await bucket.exists(paths[1])).data)) {
+      if (!issuedId) await bucket.remove(paths);
+      throw new Error(t("b2.uploadFailed"));
+    }
+  }
+
+  const row = {
+    id, workspace_id: auth.workspaceId, uploaded_by: auth.memberId,
+    file_name: isWord ? fileName.replace(/\.[^.]+$/, ".pdf") : fileName,
+    original_file_name: isWord ? fileName : null,
+    original_pdf_available: !isWord,
+    page_count: pdf.pageCount, byte_size: pdf.bytes.byteLength, sha256: pdf.sha256,
+  };
+  const saved = await db.from("documents").insert(row).select().single();
+  if (saved.error) {
+    const confirmed = await findUploadedDocument(auth, id);
+    if (confirmed.data) return documentView(confirmed.data);
+    if (!issuedId && !confirmed.error) await bucket.remove(paths);
+    throw new Error(t("b2.uploadFailed"));
+  }
+  return documentView(saved.data);
+}
+
+export async function requireMemberDocument(id: string, auth: VerifiedMemberAuth) {
+  const { document } = await requireDocumentAccess(id, auth, "documents:read");
+  const db = getSupabaseAdmin();
+  const { data, error } = await db.from("documents").select()
+    .eq("workspace_id", auth.workspaceId).eq("id", document.id).maybeSingle();
+  checkDb(error);
+  if (!data) throw createNotFoundAuthzError();
+  const { data: agreements, error: agreementError } = await db.from("agreements")
+    .select("id, sender_id, sent_at, status, document_id").eq("workspace_id", auth.workspaceId)
+    .or(`document_id.eq.${document.id},template_base_document_id.eq.${document.id}`);
+  checkDb(agreementError);
+  const references = agreements ?? [];
+  if (references.some((row) => row.sender_id === auth.memberId) ||
+      (data.uploaded_by === auth.memberId && !references.length) ||
+      (canReadAllAgreements(auth, data.workspace_id) && references.some((row) => row.sent_at && row.document_id === document.id))) return data;
+  if (references.some((row) => row.status === "waiting" && row.document_id === document.id) &&
+      (await invitedAgreementRows(auth, { documentId: document.id })).length) return data;
+  throw createNotFoundAuthzError();
+}
+
+export async function fetchFrozenDocument(workspaceId: string, documentId: string) {
+  const path = `${documentPrefix(workspaceId, documentId)}/frozen.pdf`;
+  return fetchDocumentObject(path, t("b2.documentReadFailed"));
+}
+
+export async function copyFrozenDocument(workspaceId: string, sourceId: string, targetId: string) {
+  const bucket = getSupabaseAdmin().storage.from(DOCUMENT_BUCKET);
+  const target = `${documentPrefix(workspaceId, targetId)}/frozen.pdf`;
+  const { error } = await bucket.copy(`${documentPrefix(workspaceId, sourceId)}/frozen.pdf`, target);
+  if (error) throw new Error(t("closure.copyFailed"));
+  return target;
+}
+
+async function signedDocumentUrl(path: string, errorMessage: string, fileName?: string, lifetime = 60, bucketName = DOCUMENT_BUCKET) {
+  const bucket = getSupabaseAdmin().storage.from(bucketName);
+  const { data, error } = await (fileName === undefined
+    ? bucket.createSignedUrl(path, lifetime)
+    : bucket.createSignedUrl(path, lifetime, { download: fileName }))
+    .catch(() => { throw new Error(errorMessage); });
+  if (error) throw new Error(errorMessage);
+  if (fileName === undefined) return data.signedUrl;
+  const url = URL.parse(data.signedUrl);
+  if (!url) throw new Error(errorMessage);
+  // The SDK applies encodeURI after encoding the download parameter.
+  url.searchParams.set("download", fileName);
+  return url.href;
+}
+
+export async function fetchDocumentObject(path: string, errorMessage: string, bucketName = DOCUMENT_BUCKET) {
+  const signedUrl = await signedDocumentUrl(path, errorMessage, undefined, 60, bucketName);
+  const response = await fetch(signedUrl, {
+    cache: "no-store", redirect: "error", signal: AbortSignal.timeout(30_000),
+  }).catch(() => { throw new Error(errorMessage); });
+  if (!response.ok) throw new Error(errorMessage);
+  return response;
+}
+
+export function frozenPdfResponse(document: Pick<DocumentRow, "id" | "workspace_id" | "file_name" | "byte_size">, streamOnly = false) {
+  return storedPdfResponse({
+    path: `${documentPrefix(document.workspace_id, document.id)}/frozen.pdf`,
+    fileName: document.file_name, byteSize: document.byte_size,
+    disposition: "inline", errorMessage: t("b2.documentReadFailed"), streamOnly,
+  });
+}
+
+export function originalDocumentResponse(document: DocumentRow) {
+  const name = document.original_file_name ?? document.file_name;
+  const { ext } = uploadFile(name);
+  if (!document.original_file_name && !document.original_pdf_available) throw createNotFoundAuthzError();
+  return storedPdfResponse({
+    path: `${documentPrefix(document.workspace_id, document.id)}/original.${ext}`,
+    fileName: name, byteSize: null, disposition: "attachment", contentType: types[ext],
+    errorMessage: t("b2.documentReadFailed"),
+  });
+}
+
+export async function storedPdfResponse({
+  path, fileName, byteSize, disposition, errorMessage, contentType = "application/pdf", streamOnly = false, grantExpiresAt,
+  bucketName = DOCUMENT_BUCKET,
+}: {
+  path: string; fileName: string; byteSize: number | null;
+  disposition: "inline" | "attachment"; errorMessage: string; contentType?: string;
+  streamOnly?: boolean; grantExpiresAt?: number;
+  bucketName?: string;
+}) {
+  const headers = { "cache-control": "private, no-store", "referrer-policy": "no-referrer" };
+  if (streamOnly || byteSize === null || byteSize <= MAX_STREAMED_PDF_BYTES) {
+    const pdf = await fetchDocumentObject(path, errorMessage, bucketName);
+    if (!pdf.body) throw new Error(errorMessage);
+    const actualSize = Number(pdf.headers.get("content-length"));
+    if (streamOnly || (Number.isSafeInteger(actualSize) && actualSize > 0 && actualSize <= MAX_STREAMED_PDF_BYTES)) {
+      if (grantExpiresAt !== undefined && grantExpiresAt <= Date.now()) {
+        await pdf.body.cancel().catch(() => undefined);
+        throw createNotFoundAuthzError();
+      }
+      const name = encodeURIComponent(fileName)
+        .replace(/['()*]/g, (character) => "%" + character.charCodeAt(0).toString(16).toUpperCase());
+      // Undici can cancel an unlocked fetch body when its Response is collected.
+      // Lock the stream before signing rechecks access and Next starts writing it.
+      const body = pdf.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>());
+      return new Response(body, {
+        headers: {
+          ...headers, "content-type": contentType, "x-content-type-options": "nosniff",
+          "content-disposition": `${disposition}; filename*=UTF-8''${name}`,
+        },
+      });
+    }
+    await pdf.body.cancel().catch(() => undefined);
+  }
+  const remaining = grantExpiresAt === undefined ? Infinity : grantExpiresAt - Date.now();
+  if (remaining <= 0) throw createNotFoundAuthzError();
+  const lifetime = Math.min(60, Math.floor(remaining / 1000));
+  if (lifetime < 1) {
+    return storedPdfResponse({ path, fileName, byteSize, disposition, errorMessage, contentType, grantExpiresAt, bucketName, streamOnly: true });
+  }
+  const location = await signedDocumentUrl(path, errorMessage, fileName, lifetime, bucketName);
+  if (grantExpiresAt !== undefined) {
+    // Storage starts its clock when it signs. Check the returned expiry after the network round trip.
+    const payload = new URL(location).searchParams.get("token")?.split(".")[1];
+    let expiresAt = NaN;
+    if (payload) {
+      try { expiresAt = Number(JSON.parse(Buffer.from(payload, "base64url").toString("utf8")).exp) * 1000; }
+      catch { /* Fall back to an app-only stream when Storage does not return a readable expiry. */ }
+    }
+    if (grantExpiresAt <= Date.now()) throw createNotFoundAuthzError();
+    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now() || expiresAt > grantExpiresAt) {
+      return storedPdfResponse({ path, fileName, byteSize, disposition, errorMessage, contentType, grantExpiresAt, bucketName, streamOnly: true });
+    }
+  }
+  return new Response(null, { status: 302, headers: { ...headers, location } });
+}
+
+export function uploadErrorResponse(error: unknown) {
+  const status = error instanceof AuthzError ? error.status : error instanceof UploadLimitError ? 413 :
+    error instanceof AgreementInputError ? 400 : 500;
+  const message = error instanceof AuthzError || error instanceof AgreementInputError
+    ? error.message : t("b2.uploadFailed");
+  return Response.json({ error: message }, { status });
+}

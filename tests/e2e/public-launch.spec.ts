@@ -1,0 +1,300 @@
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { unzipSync } from "fflate";
+import { captureBrandMenu, productLogo } from "./brand-menu";
+
+const directory = process.env.S1A_CAPTURE_DIR
+  ? join(process.env.S1A_CAPTURE_DIR, "public-journey")
+  : join(process.env.E2E_CAPTURE_DIR ?? "test-results/captures", "public-launch");
+const statusUrl = "https://status.staygreen.io/inwitness";
+const legal = [
+  ["/privacy", "Privacy policy"],
+  ["/terms", "Terms of service"],
+  ["/dpa", "Data processing agreement"],
+  ["/privacy#sub-processors", "Sub-processors"],
+] as const;
+const essentialCookies = /^(?:inwitness-theme|__clerk_(?:db_jwt(?:_[A-Za-z0-9]+)?|redirect_count|handshake)|__client(?:_uat)?(?:_[A-Za-z0-9]+)?|__session(?:_[A-Za-z0-9]+)?)$/u;
+
+async function storage(page: Page) {
+  return page.evaluate(async () => ({
+    local: Object.keys(localStorage), session: Object.keys(sessionStorage),
+    databases: (await indexedDB.databases()).map((value) => value.name),
+  }));
+}
+
+test("P5 public pages share the site footer, use no browser storage and lead to Clerk sign-up", async ({ browser, page }) => {
+  await mkdir(directory, { recursive: true });
+  const targets = [
+    ["/", "Inwitness: free e-signature for small organizations"],
+    ...legal.filter(([path]) => !path.includes("#")),
+    ["/how-signing-works", "How this was signed"],
+    ["/try", "Agree to sign electronically"],
+    ["/report/invalid", "Report this email"],
+  ];
+  const robots = await page.request.get("/robots.txt");
+  expect(robots.status()).toBe(200);
+  expect((await robots.text()).trim()).toBe("User-Agent: *\nDisallow: /");
+  const sitemap = await page.request.get("/sitemap.xml");
+  expect(sitemap.status()).toBe(200);
+  const xml = await sitemap.text();
+  expect(xml).toContain("<urlset");
+  expect(xml).not.toContain("<loc>");
+  const titles = new Set<string>();
+  const descriptions = new Set<string>();
+  for (const [path, heading] of targets) {
+    const context = await browser.newContext({ viewport: page.viewportSize()! });
+    const isolated = await context.newPage();
+    try {
+      const response = await isolated.goto(path);
+      expect(response?.ok()).toBe(true);
+      expect(response?.headers()["x-robots-tag"]).toBe("noindex, nofollow");
+      const html = await response!.text();
+      const head = html.split("</head>")[0];
+      expect(head).toContain('<meta name="robots" content="noindex, nofollow"');
+      if (path !== "/report/invalid") {
+        const canonical = "https://inwitness.app" + path;
+        const title = head.match(/<title>([^<]+)<\/title>/)?.[1];
+        const description = head.match(/<meta name="description" content="([^"]+)"/)?.[1];
+        expect(title).toBeTruthy();
+        expect(description).toBeTruthy();
+        titles.add(title!);
+        descriptions.add(description!);
+        expect(head).toContain(`<link rel="canonical" href="${canonical}"`);
+        expect(head).toContain(`<meta property="og:url" content="${canonical}"`);
+        expect(head).toContain('<meta property="og:image" content="https://inwitness.app/social-image.png"');
+        expect(head).toContain('<meta name="twitter:card" content="summary_large_image"');
+        expect(html).toMatch(/<html[^>]+lang="en"/);
+        const schema = html.match(/<script[^>]+type="application\/ld\+json"[^>]*>([^<]+)<\/script>/)?.[1];
+        expect(JSON.parse(schema ?? "null")?.["@graph"]).toContainEqual(expect.objectContaining({ "@type": "WebPage", url: canonical }));
+      }
+      await expect(isolated.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+      expect(await storage(isolated)).toEqual({ local: [], session: [], databases: [] });
+      expect((await context.cookies(isolated.url())).every(({ name }) => essentialCookies.test(name))).toBe(true);
+      const footer = isolated.getByRole("navigation", { name: "Site", exact: true });
+      const publicFooterLinks = [...legal.map(([href]) => href), statusUrl];
+      expect(await footer.getByRole("link").evaluateAll((anchors) => anchors.map((anchor) => anchor.getAttribute("href"))))
+        .toEqual(publicFooterLinks);
+      await expect(footer.getByRole("link", { name: "Status", exact: true })).toHaveAttribute("rel", "noopener noreferrer");
+      if (path === "/" || legal.some(([href]) => path === href)) {
+        const name = path === "/" ? "landing" : path.slice(1);
+        for (const colorScheme of ["light", "dark"] as const) {
+          await isolated.emulateMedia({ colorScheme });
+          await isolated.evaluate(() => document.fonts.ready);
+          expect(await isolated.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()!.width);
+          await isolated.screenshot({ path: join(directory, `${name}-${page.viewportSize()!.width}-${colorScheme}.png`), animations: "disabled" });
+        }
+      }
+    } finally { await context.close(); }
+  }
+  expect(titles.size).toBe(6);
+  expect(descriptions.size).toBe(6);
+
+  const landing = await page.goto("/");
+  const head = (await landing!.text()).split("</head>")[0];
+  expect(head).toMatch(/<link rel="icon" href="\/icon\.svg[?"]/);
+  expect(head).toMatch(/<link rel="apple-touch-icon" href="\/apple-icon\.png[?"]/);
+  const favicon = await page.request.get("/favicon.ico");
+  expect(favicon.status()).toBe(200);
+  expect(favicon.headers()["content-type"]).toMatch(/^image\/(?:x-icon|vnd\.microsoft\.icon)\b/i);
+  const iconHref = await page.locator('head link[rel="icon"][type="image/svg+xml"]').getAttribute("href");
+  const icon = await page.request.get(iconHref!);
+  expect(icon.status()).toBe(200);
+  expect(icon.headers()["content-type"]).toContain("image/svg+xml");
+  expect(await page.evaluate((source) => {
+    const svg = new DOMParser().parseFromString(source, "image/svg+xml");
+    return svg.documentElement.localName === "svg" && !svg.querySelector("parsererror");
+  }, await icon.text())).toBe(true);
+  const banner = page.getByRole("banner");
+  await captureBrandMenu(page, "public", true);
+  await expect(banner.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/agreements");
+  await expect(banner.getByRole("link", { name: "Start free" })).toHaveAttribute("href", "/sign-up");
+  await expect(page.locator("#pricing").getByText("500 agreements a month, 50 a day", { exact: true })).toBeVisible();
+  const hero = page.getByRole("region", { name: "Inwitness: free e-signature for small organizations" });
+  await expect(hero.getByText("Free for your whole organization: 500 agreements a month, 50 a day. No credit card.")).toBeVisible();
+  await expect(hero.getByText("Inwitness uses Google only to let you sign in. It has no AI features.")).toBeVisible();
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute("content", "https://inwitness.app/social-image.png");
+  expect((await page.request.get("/social-image.png")).headers()["content-type"]).toContain("image/png");
+  expect((await page.request.get("/sign-up")).headers()["x-robots-tag"]).toBe("noindex, nofollow");
+  await hero.getByRole("link", { name: "Start free" }).click();
+  await expect(page).toHaveURL(/\/sign-up\/?$/u);
+  await expect(page.locator(".cl-formFieldInput__firstName")).toBeVisible();
+  await captureBrandMenu(page, "sign-up");
+  expect((await page.context().cookies(page.url())).every(({ name }) => essentialCookies.test(name))).toBe(true);
+  const stores = await storage(page);
+  expect(stores.local.every((name) => /^__clerk_(?:environment|protect_(?:pid|st:.*))$/u.test(name))).toBe(true);
+  expect(stores).toMatchObject({ session: [], databases: [] });
+
+  await page.goto("/sign-in");
+  await expect(page.locator(".cl-formFieldInput__identifier")).toBeVisible();
+  await captureBrandMenu(page, "sign-in");
+
+  for (const [href, heading] of legal) {
+    await page.goto("/sign-up");
+    await page.getByRole("navigation", { name: "Site", exact: true }).locator(`a[href="${href}"]`).click();
+    await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    await expect(page).toHaveURL(new URL(href, landing!.url()).href);
+  }
+});
+
+test("the old sub-processors URL permanently redirects to the table in the public privacy policy", async ({ page }) => {
+  const redirect = await page.request.get("/sub-processors", { maxRedirects: 0 });
+  expect(redirect.status()).toBe(308);
+  expect(redirect.headers().location).toBe("/privacy#sub-processors");
+
+  await page.goto("/sub-processors");
+  await expect(page).toHaveURL(/\/privacy#sub-processors$/u);
+  await expect(page.getByRole("table", { name: "Sub-processors" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in with Google" })).toBeVisible();
+  await expect(page.getByText(/openid, email, profile/)).toBeVisible();
+});
+
+test("landing sections have working anchors and fit narrow viewports", async ({ page }) => {
+  await page.goto("/");
+  const sections = [
+    ["hero", "Inwitness: free e-signature for small organizations"],
+    ["signer-journey", "What your signer sees"],
+    ["sending", "How sending works"],
+    ["proof", "Proof you can check"],
+    ["law", "Electronic signatures and the law"],
+    ["pricing", "Free for your whole organization"],
+    ["data", "EU document storage and preparation"],
+    ["faq", "Frequently asked questions"],
+    ["start", "Send your first agreement"],
+  ] as const;
+  for (const [anchor, heading] of sections) {
+    await expect(page.getByRole("region", { name: heading, exact: true })).toHaveAttribute("id", anchor);
+  }
+  const navigation = page.getByRole("navigation", { name: "Public navigation", includeHidden: true });
+  for (const [label, anchor] of [["For signers", "signer-journey"], ["The law", "law"], ["Pricing", "pricing"], ["FAQ", "faq"]]) {
+    await expect(navigation.getByText(label, { exact: true })).toHaveAttribute("href", `/#${anchor}`);
+  }
+  await expect(navigation.getByText("Try it", { exact: true })).toHaveAttribute("href", "/try");
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(() => document.fonts.ready);
+    await expect(navigation).toBeHidden();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+  await page.getByRole("link", { name: "Try signing yourself", exact: true }).click();
+  await expect(page).toHaveURL(/\/try$/);
+});
+
+test("landing artwork follows the system theme and both explicit theme overrides", async ({ page }) => {
+  for (const scheme of ["light", "dark"] as const) {
+    await page.context().clearCookies();
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto("/");
+    const visibleHero = page.locator("#hero .hb-landing-picture img:visible");
+    const visibleProof = page.locator("#proof .hb-landing-picture a:visible");
+    await expect(visibleHero).toHaveAttribute("data-picture-theme", scheme);
+    await expect(visibleProof).toHaveAttribute("href", new RegExp(`pic-04-certificate-proof-${scheme}@2x\\.webp$`));
+    await expect(page.locator("#signer-journey .hb-landing-picture img:visible")).toHaveCount(6);
+
+    const override = scheme === "light" ? "dark" : "light";
+    await page.getByRole("button", { name: "Switch colour theme", exact: true }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", override);
+    await expect(visibleHero).toHaveAttribute("data-picture-theme", override);
+    await expect(visibleProof).toHaveAttribute("href", new RegExp(`pic-04-certificate-proof-${override}@2x\\.webp$`));
+  }
+});
+
+test("logo context menu serves the public brand files and keeps home navigation", async ({ page }) => {
+  await page.goto("/privacy");
+  const logo = productLogo(page);
+  await logo.click({ button: "right" });
+  const menu = page.getByRole("menu", { name: "Brand files" });
+  const items = menu.getByRole("menuitem");
+  await expect(items).toHaveText([
+    "Copy logo as SVG", "Download logo (SVG)", "Download logo for dark backgrounds (SVG)", "Download brand kit (.zip)",
+  ]);
+  for (const [index, type] of [[1, /^image\/svg\+xml\b/], [2, /^image\/svg\+xml\b/], [3, /^application\/zip\b/]] as const) {
+    await expect(items.nth(index)).toHaveAttribute("download", "");
+    const response = await page.request.get((await items.nth(index).getAttribute("href"))!);
+    expect(response.status()).toBe(200);
+    expect(response.headers()["content-type"]).toMatch(type);
+    if (index === 3) {
+      const files = unzipSync(await response.body());
+      expect(Object.keys(files)).toEqual([
+        "inwitness-mark.svg", ...[64, 128, 256, 512, 1024].map((size) => `inwitness-mark-${size}.png`),
+        "inwitness-logo.svg", ...[512, 1024, 2048].map((size) => `inwitness-logo-${size}.png`),
+        "inwitness-logo-dark.svg", ...[512, 1024, 2048].map((size) => `inwitness-logo-dark-${size}.png`), "README.txt",
+      ]);
+    }
+  }
+  await page.keyboard.press("ArrowDown");
+  await expect(items.nth(1)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(logo).toBeFocused();
+  await page.keyboard.press("Shift+F10");
+  await expect(items.first()).toBeFocused();
+  const logoBounds = await logo.boundingBox();
+  const keyboardMenu = await menu.boundingBox();
+  expect(keyboardMenu!.y).toBeCloseTo(logoBounds!.y + logoBounds!.height, 0);
+  await page.mouse.click(page.viewportSize()!.width - 10, page.viewportSize()!.height - 10);
+  await expect(menu).toHaveCount(0);
+  await expect(logo).toBeFocused();
+  await logo.click();
+  await expect(page).toHaveURL("/");
+  await captureBrandMenu(page, "public", true);
+
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await logo.click({ button: "right" });
+  await items.first().click();
+  await expect(menu.getByRole("status")).toHaveText("Logo copied.");
+  const expected = await (await page.request.get("/brand/inwitness-logo.svg")).text();
+  const clipboard = await page.evaluate(() => navigator.clipboard.readText());
+  expect(clipboard.replaceAll("\r\n", "\n")).toBe(expected.replaceAll("\r\n", "\n"));
+  await page.goto("/sign-in");
+  await logo.press("ContextMenu");
+  await expect(items).toHaveCount(4);
+  await page.keyboard.press("Escape");
+  await expect(logo).toBeFocused();
+  await logo.click();
+  await expect(page).toHaveURL("/");
+});
+
+test("discovery gets theme colours, a manifest and a bounded component health response", async ({ page }) => {
+  const response = await page.goto("/");
+  const head = (await response!.text()).split("</head>")[0];
+  expect(head).toContain('<link rel="manifest" href="/manifest.webmanifest"');
+  const themes = await page.evaluate((source) => {
+    const raw = new DOMParser().parseFromString(`${source}</head>`, "text/html");
+    return [...raw.querySelectorAll<HTMLMetaElement>('head meta[name="theme-color"]')]
+      .map((tag) => [tag.media, tag.content]);
+  }, head);
+  expect(themes).toEqual([
+    ["(prefers-color-scheme: light)", "#2447C2"], ["(prefers-color-scheme: dark)", "#8EA6F4"],
+  ]);
+  const manifest = await page.request.get("/manifest.webmanifest");
+  expect(manifest.status()).toBe(200);
+  expect(manifest.headers()["content-type"]).toContain("application/manifest+json");
+  const details = await manifest.json();
+  expect(details).toMatchObject({ name: "Inwitness", short_name: "Inwitness", start_url: "/", display: "browser", theme_color: "#2447C2", background_color: "#FFFFFF" });
+  expect(details.icons.map(({ sizes, purpose }: { sizes: string; purpose: string }) => [sizes, purpose])).toEqual([
+    ["any", "any"], ["192x192", "any"], ["512x512", "maskable"],
+  ]);
+  for (const { src, type } of details.icons) {
+    const icon = await page.request.get(src);
+    expect(icon.status()).toBe(200);
+    expect(icon.headers()["content-type"]).toContain(type);
+  }
+
+  const samples = [];
+  for (let index = 0; index < 3; index += 1) {
+    const start = performance.now();
+    const health = await page.request.get("/health");
+    const elapsed = Math.round(performance.now() - start);
+    expect(health.status()).toBe(503);
+    expect(health.headers()["cache-control"]).toContain("no-store");
+    const body = await health.json();
+    expect(body).toStrictEqual({
+      ok: false, database: { ok: true }, email: { ok: true, oldestDueAgeSeconds: body.email.oldestDueAgeSeconds },
+      seal: { ok: true }, storage: { ok: true }, conversion: { ok: false },
+    });
+    expect(elapsed).toBeLessThan(3_000);
+    samples.push({ elapsed, body });
+  }
+  console.log(`Local health (${test.info().project.name}): ${JSON.stringify(samples)}`);
+});

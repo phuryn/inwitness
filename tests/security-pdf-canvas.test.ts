@@ -1,0 +1,23 @@
+﻿import type { PDFDocumentProxy } from "pdfjs-dist";
+import { expect, it, vi } from "vitest";
+import { startRenderPdfPageToCanvas } from "@/lib/pdf/viewer";
+
+vi.mock("pdfjs-dist", () => ({ version: "fixture", GlobalWorkerOptions: {}, AnnotationMode: { DISABLE: 0 } }));
+
+it.each([[390, 25_000], [1280, 40_000], [0.1, 200_000_000]])(
+  "caps a %s × %s page's backing store without changing its layout", async (width, height) => {
+    const viewport = { width, height };
+    const render = vi.fn(() => ({ promise: Promise.resolve() }));
+    const doc = { getPage: async () => ({ getViewport: () => viewport, render }) } as unknown as PDFDocumentProxy;
+    const canvas = document.createElement("canvas");
+    vi.stubGlobal("devicePixelRatio", 2);
+    try {
+      await expect(startRenderPdfPageToCanvas(doc, 1, canvas, 1).promise)
+        .resolves.toMatchObject({ widthPt: width, heightPt: height, widthPx: width, heightPx: height, scale: 1 });
+      expect(canvas.width * canvas.height).toBeLessThanOrEqual(16_777_216);
+      expect(canvas.style.width).toBe(`${width}px`);
+      expect(canvas.style.height).toBe(`${height}px`);
+    } finally { vi.unstubAllGlobals(); }
+  },
+);
+

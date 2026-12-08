@@ -1,0 +1,287 @@
+// @vitest-environment node
+import { readFile } from "node:fs/promises";
+import { PDFDocument } from "pdf-lib";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { POST as issue } from "@/app/api/documents/route";
+import { POST as finalize } from "@/app/api/documents/finalize/route";
+import type { VerifiedMemberAuth } from "@/lib/auth/session";
+import { sweepAbandonedUploads } from "@/lib/data/real/erasure";
+
+const { storage, find, insert, requireWorkspace, rpc } = vi.hoisted(() => ({
+  storage: {
+    createSignedUploadUrl: vi.fn(), createSignedUrl: vi.fn(),
+    upload: vi.fn(), copy: vi.fn(), remove: vi.fn(),
+  },
+  find: vi.fn(), insert: vi.fn(), requireWorkspace: vi.fn(), rpc: vi.fn(),
+}));
+vi.mock("@/lib/supabase/server", () => ({
+  getSupabaseAdmin: () => ({
+    rpc,
+    from: () => {
+      const read = { eq: () => read, maybeSingle: find };
+      return { select: () => read, insert };
+    },
+    storage: { from: () => storage },
+  }),
+}));
+vi.mock("@/lib/data/real/request", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/data/real/request")>(),
+  requireCurrentWorkspace: requireWorkspace,
+}));
+
+const site = "https://dev.example.test";
+const workspaceId = "workspace-a";
+const memberId = "member-a";
+const request = vi.fn<typeof fetch>();
+let saved: object | null;
+const success = <T,>(data: T) => ({ data, error: null });
+const actor = (workspace: string) => ({ workspaceId: workspace, memberId } as VerifiedMemberAuth);
+
+function control(payload: object, workspace = workspaceId, fileName = "agreement.pdf") {
+  return new Request(site + "/api/documents", {
+    method: "POST",
+    headers: {
+      origin: site, "x-inwitness-workspace": workspace, "x-inwitness-filename": fileName,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+async function issued(size = 1024, fileName?: string) {
+  const response = await issue(control({ size }, workspaceId, fileName));
+  expect(response.status).toBe(201);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  return response.json() as Promise<{ uploadUrl: string; contentType: string; ticket: string }>;
+}
+
+beforeEach(() => {
+  storage.createSignedUploadUrl.mockResolvedValue(success({ signedUrl: "https://storage.example.test/upload" }));
+  storage.createSignedUrl.mockResolvedValue(success({ signedUrl: "https://storage.example.test/read" }));
+  storage.upload.mockResolvedValue(success({}));
+  storage.copy.mockResolvedValue(success({}));
+  storage.remove.mockResolvedValue(success([]));
+  saved = null;
+  find.mockImplementation(async () => success(saved));
+  insert.mockImplementation((row) => ({ select: () => ({
+    single: () => { saved = row; return success(row); },
+  }) }));
+  requireWorkspace.mockImplementation(async (workspace) => actor(workspace));
+  const env = {
+    APP_BASE_URL: site, NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_test_example", CLERK_SECRET_KEY: "sk_test_example",
+    SUPABASE_URL: "https://storage.example.test", SUPABASE_SECRET_KEY: "example-placeholder",
+    DEV_PREVIEW_ORIGIN: undefined, EMAIL_TRANSPORT: undefined, GOTENBERG_URL: undefined,
+    GOTENBERG_USERNAME: undefined, GOTENBERG_PASSWORD: undefined,
+    POSTMARK_SERVER_TOKEN: undefined, POSTMARK_FROM_EMAIL: undefined, CRON_SECRET: undefined,
+  };
+  for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+  vi.stubGlobal("fetch", request);
+});
+
+it("removes only the stale upload paths returned by the database through the Storage API", async () => {
+  const paths = ["workspace/document/incoming.pdf", "workspace/library/version/incoming.docx"];
+  rpc.mockResolvedValueOnce(success(paths)).mockResolvedValueOnce(success([]));
+  await sweepAbandonedUploads();
+  await sweepAbandonedUploads();
+  expect(rpc.mock.calls).toEqual([["stale_upload_objects"], ["stale_upload_objects"]]);
+  expect(storage.remove).toHaveBeenCalledExactlyOnceWith(paths);
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.resetAllMocks();
+});
+
+const wordName = "railway-umowa.docx";
+const converterUrl = "http://gotenberg.railway.internal:3000";
+const wordUnavailable = "This Word file couldn't be converted. Save it as a PDF and upload that instead.";
+const basic = "Basic " + Buffer.from("fixture-user:fixture-password").toString("base64");
+
+async function stageWord() {
+  vi.stubEnv("GOTENBERG_URL", converterUrl);
+  vi.stubEnv("GOTENBERG_USERNAME", "fixture-user");
+  vi.stubEnv("GOTENBERG_PASSWORD", "fixture-password");
+  const original = new Uint8Array(await readFile(new URL("./fixtures/" + wordName, import.meta.url)));
+  request.mockResolvedValueOnce(new Response(original));
+  const { ticket, contentType } = await issued(original.byteLength, wordName);
+  const sourcePath = storage.createSignedUploadUrl.mock.lastCall?.[0] as string;
+  expect(sourcePath).toMatch(/\/original\.docx$/);
+  return { ticket, original, sourcePath, contentType };
+}
+
+function assertConverterRequest() {
+  expect(request).toHaveBeenCalledTimes(2);
+  const [url, options] = request.mock.calls[1];
+  expect(String(url)).toBe(converterUrl + "/forms/libreoffice/convert");
+  expect(options).toMatchObject({ method: "POST", cache: "no-store", redirect: "error", signal: expect.any(AbortSignal) });
+  expect(new Headers(options?.headers).get("authorization")).toBe(basic);
+  return options?.body as FormData;
+}
+
+it("authenticates Word conversion and keeps the original beside the frozen PDF", async () => {
+  const { ticket, original, sourcePath, contentType } = await stageWord();
+  const pdf = await PDFDocument.create();
+  pdf.addPage().drawText("Converted fixture");
+  request.mockResolvedValueOnce(new Response(new Uint8Array(await pdf.save())));
+
+  const result = await finalize(control({ ticket }));
+  expect(result.status).toBe(201);
+  expect(await result.json()).toMatchObject({
+    fileName: "railway-umowa.pdf", originalFileName: wordName, pageCount: 1,
+  });
+  const file = assertConverterRequest().get("files");
+  expect(file).toBeInstanceOf(File);
+  expect(file).toMatchObject({ name: wordName, type: contentType });
+  expect(new Uint8Array(await (file as File).arrayBuffer())).toEqual(original);
+  expect(storage.createSignedUrl).toHaveBeenCalledExactlyOnceWith(sourcePath, 60);
+  expect(storage.upload).toHaveBeenCalledExactlyOnceWith(
+    sourcePath.replace("original.docx", "frozen.pdf"), expect.any(Uint8Array), { contentType: "application/pdf", upsert: false },
+  );
+  expect(storage.remove).not.toHaveBeenCalled();
+});
+
+it("refuses a converter non-2xx with the plain Word message", async () => {
+  const { ticket, sourcePath } = await stageWord();
+  request.mockResolvedValueOnce(new Response("Private LibreOffice diagnostic", { status: 422 }));
+
+  const result = await finalize(control({ ticket }));
+  assertConverterRequest();
+  expect(result.status).toBe(400);
+  expect(await result.json()).toEqual({ error: wordUnavailable });
+  expect(storage.remove).toHaveBeenCalledExactlyOnceWith([sourcePath]);
+  expect(storage.upload).not.toHaveBeenCalled();
+  expect(insert).not.toHaveBeenCalled();
+});
+
+it.each(["declared size", "streamed size"])("rejects a converter response past the %s limit before parsing", async (mode) => {
+  const { ticket } = await stageWord();
+  const cancel = vi.fn();
+  let sent = false;
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (sent) return controller.close();
+      sent = true;
+      controller.enqueue(new Uint8Array(mode === "declared size" ? 1 : 18_000_001));
+    },
+    cancel,
+  }, { highWaterMark: 0 });
+  const response = new Response(stream, mode === "declared size" ? { headers: { "content-length": "18000001" } } : {});
+  const buffer = vi.spyOn(response, "arrayBuffer");
+  request.mockResolvedValueOnce(response);
+  const result = await finalize(control({ ticket }));
+  expect(result.status).toBe(413);
+  expect(await result.json()).toEqual({ error: "Choose a file up to 18 MB." });
+  expect(buffer).not.toHaveBeenCalled();
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(storage.upload).not.toHaveBeenCalled();
+});
+
+it("aborts an unresponsive authenticated converter at its request deadline", async () => {
+  const { ticket } = await stageWord();
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  const deadline = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => timeout(ms === 45_000 ? 10 : ms));
+  const aborted = vi.fn();
+  request.mockImplementationOnce(async (_url, options) => {
+    const signal = options!.signal!;
+    return new Promise<Response>((_resolve, reject) => {
+      signal.addEventListener("abort", () => { aborted(); reject(signal.reason); }, { once: true });
+    });
+  });
+  const result = await finalize(control({ ticket }));
+  assertConverterRequest();
+  expect(deadline).toHaveBeenCalledWith(45_000);
+  expect(aborted).toHaveBeenCalledTimes(1);
+  expect(result.status).toBe(400);
+  expect(await result.json()).toEqual({ error: wordUnavailable });
+  expect(storage.upload).not.toHaveBeenCalled();
+});
+
+it("refuses a Word file over the cap before calling the converter", async () => {
+  const { ticket, sourcePath } = await stageWord();
+  request.mockReset().mockResolvedValueOnce(new Response(null, { headers: { "content-length": "18000001" } }));
+  const result = await finalize(control({ ticket }));
+  expect(result.status).toBe(413);
+  expect(await result.json()).toEqual({ error: "Choose a file up to 18 MB." });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(storage.remove).toHaveBeenCalledExactlyOnceWith([sourcePath]);
+});
+
+it("issues a fresh Storage path, freezes the staged PDF and replays the same document without writing twice", async () => {
+  const pdf = await PDFDocument.create();
+  pdf.addPage();
+  const bytes = await pdf.save();
+  request.mockImplementation(async () => new Response(new Uint8Array(bytes)));
+  const grant = await issued(bytes.length);
+  expect(grant).toMatchObject({ uploadUrl: "https://storage.example.test/upload", contentType: "application/pdf" });
+  const path = storage.createSignedUploadUrl.mock.lastCall?.[0];
+  expect(path).toMatch(/^workspace-a\/[\da-f-]{36}\/incoming\.pdf$/);
+  expect(storage.createSignedUploadUrl).toHaveBeenCalledWith(path, { upsert: false });
+  const response = await finalize(control({ ticket: grant.ticket, path: "workspace-b/foreign.pdf" }));
+  expect(response.status).toBe(201);
+  const document = await response.json();
+  expect(document).toMatchObject({ fileName: "agreement.pdf", pageCount: 1 });
+  expect(storage.createSignedUrl).toHaveBeenCalledExactlyOnceWith(path, 60);
+  expect(storage.copy).toHaveBeenCalledExactlyOnceWith(path, path.replace("incoming.pdf", "original.pdf"));
+  expect(storage.upload).toHaveBeenCalledWith(path.replace("incoming.pdf", "frozen.pdf"), expect.any(Uint8Array), {
+    upsert: false, contentType: "application/pdf",
+  });
+  expect(storage.remove).toHaveBeenCalledExactlyOnceWith([path]);
+  const replay = await finalize(control({ ticket: grant.ticket }));
+  expect(replay.status).toBe(201);
+  expect(await replay.json()).toStrictEqual(document);
+  expect(insert).toHaveBeenCalledTimes(1);
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("refuses a grant from another workspace and a forged document path before accessing Storage", async () => {
+  const { ticket } = await issued();
+  const [payload, signature] = ticket.split(".");
+  const changed = { ...JSON.parse(Buffer.from(payload, "base64url").toString()), id: "00000000-0000-4000-8000-000000000001" };
+  const forged = Buffer.from(JSON.stringify(changed)).toString("base64url") + "." + signature;
+  const foreign = await finalize(control({ ticket }, "workspace-b"));
+  const tampered = await finalize(control({ ticket: forged }));
+  expect([foreign.status, tampered.status]).toEqual([404, 404]);
+  expect(await foreign.text()).toBe(await tampered.text());
+  expect(find).not.toHaveBeenCalled();
+  expect(storage.createSignedUrl).not.toHaveBeenCalled();
+  expect(storage.remove).not.toHaveBeenCalled();
+});
+
+it("freezes 500 pages and refuses 501 with plain copy", async () => {
+  const pdf = await PDFDocument.create();
+  for (let page = 0; page < 500; page++) pdf.addPage();
+  const bytes = await pdf.save();
+  request.mockResolvedValueOnce(new Response(new Uint8Array(bytes)));
+  const allowed = await issued(bytes.length);
+  const accepted = await finalize(control({ ticket: allowed.ticket }));
+  expect(accepted.status).toBe(201);
+  expect(await accepted.json()).toMatchObject({ pageCount: 500 });
+
+  saved = null;
+  pdf.addPage();
+  const overLimit = await pdf.save();
+  request.mockResolvedValueOnce(new Response(new Uint8Array(overLimit)));
+  const refused = await issued(overLimit.length);
+  const stagedPath = storage.createSignedUploadUrl.mock.lastCall?.[0];
+  const rejected = await finalize(control({ ticket: refused.ticket }));
+  expect(rejected.status).toBe(400);
+  expect(await rejected.json()).toEqual({ error: "Choose a PDF with 500 pages or fewer." });
+  expect(storage.upload).toHaveBeenCalledTimes(1);
+  expect(storage.remove).toHaveBeenLastCalledWith([stagedPath]);
+  expect(insert).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  { headers: { "content-length": "18000001" }, status: 413, message: "Choose a file up to 18 MB." },
+  { headers: { "content-length": "9" }, status: 400, message: "Could not read that PDF file. Make sure it is a valid, unencrypted PDF." },
+])("deletes an invalid staged object and returns $status", async ({ headers, status, message }) => {
+  const { ticket } = await issued();
+  request.mockResolvedValueOnce(new Response("not a PDF", { headers }));
+  const response = await finalize(control({ ticket }));
+  expect(response.status).toBe(status);
+  expect(await response.json()).toEqual({ error: message });
+  expect(storage.remove).toHaveBeenCalledExactlyOnceWith([storage.createSignedUploadUrl.mock.lastCall?.[0]]);
+  expect(insert).not.toHaveBeenCalled();
+});

@@ -1,0 +1,447 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import DataProcessingAgreement from "@/app/dpa/page";
+import PrivacyPage from "@/app/privacy/page";
+import { Landing } from "@/app/Landing";
+import { landingPictures } from "@/app/landing-pictures";
+import TermsPage from "@/app/terms/page";
+import { AgreementsList } from "@/components/agreements/AgreementsList";
+import { AgreementsWorkspace } from "@/components/agreements/AgreementsWorkspace";
+import { FirstRunHome } from "@/components/agreements/FirstRunHome";
+import { AuthChrome } from "@/components/auth/AuthChrome";
+import { AppShell } from "@/components/shell/AppShell";
+import { MemberHomeButton } from "@/components/shell/MemberHomeButton";
+import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { t } from "@/i18n";
+import { DataProvider } from "@/lib/data";
+import { getMemberCapabilities } from "@/lib/auth/permissions";
+import { createAgreementsRepository } from "@/lib/data/real/agreements-client";
+import { createSampleDataStore } from "@/lib/data/sample/store";
+import { providers } from "@/lib/legal/providers";
+
+const pushMock = vi.fn();
+let currentSearchParams = new URLSearchParams();
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: pushMock,
+    replace: vi.fn(),
+  }),
+  useSearchParams: () => currentSearchParams,
+}));
+
+describe("Stage A1 screens", () => {
+  it("offers Everyone in the admin rail and fetches its own server-authorized list", async () => {
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const { member } = await store.member.getCurrentMember();
+    const [agreement] = await store.agreements.listAgreements({ view: "waiting" });
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (path) =>
+      Response.json(path === "/api/agreements?view=everyone" ? [agreement]
+        : { all: 0, waiting: 0, "needs-signature": 0, completed: 0, drafts: 0 }));
+    try {
+      const repository = createAgreementsRepository(member, vi.fn());
+      await expect(repository.listAgreements({ view: "everyone" })).resolves.toEqual([agreement]);
+      await expect(repository.getViewCounts()).resolves.toMatchObject({ all: 0 });
+      const shell = (role: string) => <DataProvider store={store} capabilities={getMemberCapabilities(role)}>
+        <AppShell><p>Agreements</p></AppShell>
+      </DataProvider>;
+      const { rerender } = render(shell("org:admin"));
+      expect(within(document.querySelector(".hb-rail")!).getByRole("link", { name: "Everyone" }))
+        .toHaveAttribute("href", "/agreements?view=everyone");
+      rerender(shell("org:member"));
+      expect(screen.queryByRole("link", { name: "Everyone" })).not.toBeInTheDocument();
+    } finally { fetch.mockRestore(); }
+  });
+
+  it("finds the unsent draft in Drafts and opens the same draft on desktop and phone", async () => {
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const { member, organization } = await store.member.getCurrentMember();
+    const base = (await store.agreements.listAgreements({ view: "all" }))[0];
+    const draft = await store.agreements.createDraft({ title: "Unsent copy", documentId: base.document.id });
+    const draftCounts = { all: 1, waiting: 0, "needs-signature": 0, completed: 0, drafts: 1 };
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (path) =>
+      Response.json(path === "/api/agreements?view=counts" ? draftCounts : [draft]));
+    const repo = createAgreementsRepository(member, vi.fn());
+    const [counts, rows, waiting] = await Promise.all([
+      repo.getViewCounts(), repo.listAgreements({ view: "drafts" }), repo.listAgreements({ view: "waiting" }),
+    ]).finally(() => fetch.mockRestore());
+    render(
+      <DataProvider store={store}>
+        <AgreementsList member={member} organization={organization} view="drafts" counts={counts}
+          onSelectView={vi.fn()} query="" onQueryChange={vi.fn()} agreements={rows} />
+      </DataProvider>
+    );
+    expect(counts).toEqual({ all: 1, waiting: 0, "needs-signature": 0, completed: 0, drafts: 1 });
+    expect(waiting).toEqual([]);
+    expect(screen.getAllByText("Draft")).toHaveLength(2);
+    expect(screen.getByText("Not sent yet")).toBeInTheDocument();
+    expect(screen.queryByText(/of \d+ signed/)).not.toBeInTheDocument();
+    const links = screen.getAllByRole("link", { name: /^(Open|Unsent copy)$/ });
+    expect(links).toHaveLength(4);
+    for (const link of links) expect(link).toHaveAttribute("href", `/agreements/new?draft=${draft.id}`);
+  });
+
+  it("renders the free limit settings, themed illustrations and public links", () => {
+    document.cookie = "__client_uat=; path=/; max-age=0";
+    render(<Landing daily={42} monthly={487} upload={{ megabytes: 18, pages: 500 }} />);
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Inwitness: free e-signature for small organizations",
+      })
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 2 }).map((node) => node.textContent)).toEqual([
+      "What your signer sees", "How sending works", "Proof you can check", "Electronic signatures and the law",
+      "Free for your whole organization", "EU document storage and preparation",
+      "Frequently asked questions", "Send your first agreement",
+    ]);
+    expect(screen.queryByText("Sample data")).not.toBeInTheDocument();
+
+    const startLinks = screen.getAllByRole("link", { name: "Start free" });
+    expect(startLinks).toHaveLength(5);
+    for (const link of startLinks) expect(link).toHaveAttribute("href", "/sign-up");
+
+    const signInLinks = screen.getAllByRole("link", { name: /^Sign in$/i });
+    expect(signInLinks).toHaveLength(1);
+    for (const link of signInLinks) {
+      expect(link).toHaveAttribute("href", "/agreements");
+    }
+
+    const hero = within(screen.getByRole("region", { name: /free e-signature/ }));
+    const pricing = within(screen.getByRole("region", { name: "Free for your whole organization" }));
+    const allowance = hero.getByText("Free for your whole organization: 487 agreements a month, 42 a day. No credit card.");
+    const google = hero.getByText("Inwitness uses Google only to let you sign in. It has no AI features.");
+    const lead = hero.getByText(/Send PDFs and Word documents for signature/);
+    const start = hero.getByRole("link", { name: "Start free" });
+    expect(pricing.getByText("487 agreements a month, 42 a day")).toBeInTheDocument();
+    expect(allowance).toHaveClass("hb-strong");
+    expect(google).toHaveClass("hb-meta");
+    expect(lead.compareDocumentPosition(allowance) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(allowance.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(start.compareDocumentPosition(google) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const picture = landingPictures.hero!;
+    const heroImages = hero.getAllByRole("img", { name: t(picture.alt) });
+    expect(heroImages).toHaveLength(2);
+    for (const [index, image] of heroImages.entries()) {
+      const variant = index === 0 ? picture.light : picture.dark;
+      expect(image).toHaveAttribute("src", variant.oneX);
+      expect(image).toHaveAttribute("srcset", `${variant.oneX} 1x, ${variant.twoX} 2x`);
+      expect(image).toHaveAttribute("width", String(picture.width));
+      expect(image).toHaveAttribute("height", String(picture.height));
+      expect(image).toHaveAttribute("loading", "eager");
+    }
+
+    const signerJourney = screen.getByRole("region", { name: "What your signer sees" });
+    const panels = ["email", "consent", "fields", "signature", "finish", "delivery"] as const;
+    expect([...signerJourney.querySelectorAll('img[data-picture-theme="light"]')].map((image) => image.getAttribute("src")))
+      .toEqual(panels.map((id) => landingPictures[id]?.light.oneX));
+    for (const image of within(signerJourney).getAllByRole("img")) expect(image).toHaveAttribute("loading", "lazy");
+    expect(screen.getAllByRole("link", { name: "Open the full-size sample certificate" }).map((link) => link.getAttribute("href")))
+      .toEqual([landingPictures.certificate?.light.twoX, landingPictures.certificate?.dark.twoX]);
+    for (const link of screen.getAllByRole("link", { name: "Sub-processors" })) {
+      expect(link).toHaveAttribute("href", "/privacy#sub-processors");
+    }
+    expect(screen.getAllByRole("link", { name: "How signing works" }).every((link) =>
+      link.getAttribute("href") === "/how-signing-works")).toBe(true);
+  });
+
+  it("uses the hero allowance fallback when the limit settings are incomplete", () => {
+    render(<Landing daily={42} upload={{ megabytes: 18, pages: 500 }} />);
+    const hero = within(screen.getByRole("region", { name: /free e-signature/ }));
+    expect(hero.getByText("Free for your whole organization. No credit card.")).toBeInTheDocument();
+  });
+
+  it("uses the same eight questions and answers in the landing disclosures and FAQPage schema", async () => {
+    const { container } = render(<Landing daily={42} monthly={487} upload={{ megabytes: 18, pages: 500 }} />);
+    const schema = JSON.parse(container.querySelector('#faq script[type="application/ld+json"]')!.textContent!);
+    expect(schema["@type"]).toBe("FAQPage");
+    const faq = screen.getByRole("region", { name: "Frequently asked questions" });
+    const disclosures = [...faq.querySelectorAll("details")];
+    expect(disclosures).toHaveLength(8);
+    const entries = [];
+    for (const details of disclosures) {
+      expect(details.open).toBe(false);
+      await userEvent.click(details.querySelector("summary")!);
+      expect(details.open).toBe(true);
+      const question = details.querySelector("h3")!.textContent;
+      const answer = details.querySelector("p")!;
+      expect(answer).toBeVisible();
+      entries.push({
+        "@type": "Question", name: question, acceptedAnswer: { "@type": "Answer", text: answer.textContent },
+      });
+    }
+    expect(schema.mainEntity).toEqual(entries);
+    expect(disclosures[0]).toHaveTextContent(/487 agreements per calendar month and 42 per day/);
+  });
+
+  it("publishes the company facts and backup period with the canonical legal links", () => {
+    const { unmount } = render(<PrivacyPage />);
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Privacy policy" })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Supabase Pro daily backups for up to 7 days/)).toBeInTheDocument();
+    expect(within(screen.getByRole("contentinfo")).getAllByRole("link").map((link) => link.getAttribute("href")))
+      .toEqual(["/privacy", "/terms", "/dpa", "/privacy#sub-processors", "https://status.staygreen.io/inwitness"]);
+    unmount();
+
+    render(<TermsPage />);
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Terms of service" })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/KRS 0000893173/)).toBeInTheDocument();
+  });
+
+  it("identifies which providers are sub-processors and explains optional Google sign-in", () => {
+    render(<PrivacyPage />);
+    expect(screen.getByRole("heading", { name: "Sub-processors" })).toHaveAttribute("id", "sub-processors");
+    const table = within(screen.getByRole("table", { name: "Sub-processors" }));
+    const others = within(screen.getByRole("list", { name: "Other service providers" }));
+    expect(table.getAllByRole("row")).toHaveLength(providers.filter(({ role }) => role === "processor").length + 1);
+    for (const provider of providers) {
+      if (provider.role !== "processor") {
+        expect(others.getByText(t(provider.detail))).toBeVisible();
+        expect(table.queryByRole("cell", { name: provider.name })).not.toBeInTheDocument();
+        continue;
+      }
+      const row = table.getByRole("cell", { name: provider.name }).closest("tr")!;
+      expect(within(row).getByRole("cell", { name: t(provider.detail) })).toBeVisible();
+    }
+
+    expect(screen.getByText(t("legal.mailRetention"))).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Sign in with Google" })).toBeVisible();
+    expect(screen.getByText(/openid, email, profile.*calls no other Google API/)).toBeVisible();
+    expect(screen.getByText(/Google API Services User Data Policy.*Limited Use/)).toBeVisible();
+    expect(screen.getByText(/never uses AI to generate, edit or analyze images/)).toBeVisible();
+    expect(within(screen.getByRole("main")).getByRole("link", { name: "Data processing agreement" }))
+      .toHaveAttribute("href", "/dpa");
+  });
+
+  it("links to the provider section from the data processing agreement", () => {
+    render(<DataProcessingAgreement />);
+    expect(within(screen.getByRole("main")).getByRole("link", { name: "Sub-processors" }))
+      .toHaveAttribute("href", "/privacy#sub-processors");
+    expect(screen.getByText(t("legal.mailRetention"))).toBeVisible();
+  });
+
+  it.each([
+    ["privacy policy", PrivacyPage, [
+      "Who is responsible", "If you are a member or administrator", "Sign in with Google",
+      "If you are invited to sign from outside an organization", "If you receive a copy",
+      "If you report a signing email", "If you visit the site or contact us",
+      "Purposes and legal bases", "Information you need to provide", "Automated decision-making",
+      "Emails and delivery records", "Files and signing evidence", "Cookies and browser storage",
+      "Sub-processors", "Other service providers", "International transfers", "How long we keep it", "Security",
+      "Your rights", "Complaints to a supervisory authority", "Children", "Changes to this policy", "Contact",
+    ]],
+    ["terms of service", TermsPage, [
+      "Who provides Inwitness", "The service", "Free allowance and sending limits",
+      "Accounts, organizations and roles", "The sender's responsibilities",
+      "Simple electronic signatures and legal effect", "Acceptable use and prohibited content",
+      "Abuse reports and sending suspensions", "Your content", "Personal data and the DPA",
+      "Availability", "Liability", "Deleting agreements and closing an organization",
+      "Changes to these terms", "Governing law", "Contact",
+    ]],
+    ["data processing agreement", DataProcessingAgreement, [
+      "Subject matter, purpose and duration", "Personal data and people covered",
+      "The organization's rights and obligations", "Documented instructions", "Confidentiality",
+      "Security measures under Article 32", "Sub-processors and transfers",
+      "Assistance with individual rights", "Assistance under Articles 32 to 36",
+      "Return and deletion", "Compliance information and audits", "Contact and instructions",
+    ]],
+  ] as const)("renders the required sections in the %s", (_page, Page, headings) => {
+    render(<Page />);
+    const main = within(screen.getByRole("main"));
+    for (const name of headings) expect(main.getByRole("heading", { name, level: 2 })).toBeVisible();
+    expect(main.queryByText(/\{\{[^}]+\}\}/u)).not.toBeInTheDocument();
+  });
+
+  it("renders a transfer disclosure for each provider with a confirmed published safeguard", () => {
+    render(<PrivacyPage />);
+    const disclosures = within(screen.getByRole("list", { name: "International transfers" }));
+    for (const provider of providers) {
+      if ("transfer" in provider) {
+        const detail = disclosures.getByText(t(provider.transfer));
+        expect(detail).toBeVisible();
+        expect(within(detail.closest("li")!).getByText(`${provider.name}.`)).toBeVisible();
+      }
+    }
+  });
+
+  it("labels the front-door member home button from __client_uat cookie and wraps auth screens in quiet chrome", () => {
+    document.cookie = "__client_uat=; path=/; max-age=0";
+    const { unmount } = render(<MemberHomeButton />);
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute(
+      "href",
+      "/agreements"
+    );
+    unmount();
+
+    document.cookie = "__client_uat=1733190000; path=/";
+    const { unmount: unmountSignedIn } = render(<MemberHomeButton />);
+    expect(
+      screen.getByRole("link", { name: "Go to agreements" })
+    ).toHaveAttribute("href", "/agreements");
+    unmountSignedIn();
+    document.cookie = "__client_uat=; path=/; max-age=0";
+
+    render(
+      <AuthChrome heading="Sign in to Inwitness" subtitle="Continue to your agreements.">
+        <div data-testid="auth-slot" />
+      </AuthChrome>
+    );
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Sign in to Inwitness" })
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("auth-slot")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Terms" })).toHaveAttribute(
+      "href",
+      "/terms"
+    );
+    expect(screen.getByRole("link", { name: "Privacy policy" })).toHaveAttribute(
+      "href",
+      "/privacy"
+    );
+  });
+
+  it("renders Julia's first-run home and creates a practice sample on click", async () => {
+    const user = userEvent.setup();
+    const store = createSampleDataStore({
+      initialWorkspace: "first-run",
+      persist: false,
+    });
+    const { member, organization } = await store.member.getCurrentMember();
+
+    render(
+      <DataProvider store={store}>
+        <FirstRunHome member={member} organization={organization} />
+      </DataProvider>
+    );
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Welcome, Julia" })
+    ).toBeInTheDocument();
+    expect(screen.getByText("Nothing sent yet")).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: /Send a sample to yourself/i })
+    );
+    expect(
+      await screen.findByText("Sample sent to julia@wronadesign.example")
+    ).toBeInTheDocument();
+  });
+
+  it("shows the chosen rail view's empty state on a first-run workspace and shows a banner after sending a sample to self", async () => {
+    const user = userEvent.setup();
+    const store = createSampleDataStore({
+      initialWorkspace: "first-run",
+      persist: false,
+    });
+
+    // Picking ?view=needs-signature on a 0-agreement workspace shows that view's empty state
+    currentSearchParams = new URLSearchParams(
+      "workspace=first-run&view=needs-signature"
+    );
+    const { unmount } = render(
+      <DataProvider store={store}>
+        <AgreementsWorkspace />
+      </DataProvider>
+    );
+    expect(await screen.findByText("Nothing waits for you")).toBeInTheDocument();
+    unmount();
+
+    // On default first-run home, clicking "Send a sample to yourself" transitions to the list WITH a confirmation banner
+    currentSearchParams = new URLSearchParams("workspace=first-run");
+    render(
+      <DataProvider store={store}>
+        <AgreementsWorkspace />
+      </DataProvider>
+    );
+    await user.click(
+      await screen.findByRole("button", { name: /Send a sample to yourself/i })
+    );
+    expect(
+      await screen.findByText("Sample sent to julia@wronadesign.example")
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: /Sign now/i }).length).toBeGreaterThanOrEqual(1);
+    currentSearchParams = new URLSearchParams();
+  });
+
+  it("renders Brightline agreements list and gives distinct icons inside the New agreement menu", async () => {
+    const user = userEvent.setup();
+    const store = createSampleDataStore({
+      initialWorkspace: "brightline",
+      persist: false,
+    });
+    const { member, organization } = await store.member.getCurrentMember();
+    const agreements = await store.agreements.listAgreements({ view: "all" });
+    const counts = await store.agreements.getViewCounts();
+
+    render(
+      <DataProvider store={store}>
+        <AgreementsList
+          member={member}
+          organization={organization}
+          view="all"
+          onSelectView={vi.fn()}
+          query=""
+          onQueryChange={vi.fn()}
+          agreements={agreements}
+          counts={counts}
+        />
+      </DataProvider>
+    );
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "All agreements" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByText("Services agreement — Nordhavn Logistics").length
+    ).toBeGreaterThan(0);
+
+    // Open New agreement menu and verify distinct icons on every menuitem
+    await user.click(screen.getByRole("button", { name: /New agreement/i }));
+    const menu = screen.getByRole("menu", { name: "New agreement options" });
+    const items = within(menu).getAllByRole("menuitem");
+    expect(items).toHaveLength(2);
+    const iconNames = items.map((item) =>
+      item.querySelector("svg")?.getAttribute("data-icon")
+    );
+    expect(new Set(iconNames).size).toBe(iconNames.length);
+  });
+
+  it("renders both sun and moon icons in ThemeToggle and flips from device dark preference", async () => {
+    const user = userEvent.setup();
+    document.documentElement.removeAttribute("data-theme");
+    document.cookie = "inwitness-theme=; path=/; max-age=0";
+
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes("dark"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    try {
+      const { container } = render(<ThemeToggle />);
+      expect(container.querySelector('[data-icon="sun"]')).toBeInTheDocument();
+      expect(container.querySelector('[data-icon="moon"]')).toBeInTheDocument();
+
+      await user.click(
+        screen.getByRole("button", { name: "Switch colour theme" })
+      );
+      expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+
+      await user.click(
+        screen.getByRole("button", { name: "Switch colour theme" })
+      );
+      expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
+});
