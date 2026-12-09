@@ -401,9 +401,10 @@ test("every visible header or menu link reaches a dedicated page heading", async
 test("pricing displays the configured organization limits from the same source as the landing page", async ({ page }) => {
   const url = new URL("/rest/v1/agreement_limit_defaults?select=daily_limit,monthly_limit&singleton=eq.true",
     assertPinnedSupabaseHost(process.env, "DEV_SUPABASE_HOST", "browser tests"));
-  const response = await page.request.get(url.href, { headers: { apikey: process.env.SUPABASE_SECRET_KEY! } });
-  expect(response.ok()).toBe(true);
-  const [{ daily_limit: daily, monthly_limit: monthly }] = await response.json();
+  const response = await fetch(url, { headers: { apikey: process.env.SUPABASE_SECRET_KEY! } });
+  const body = await response.text();
+  expect(response.ok, `limit defaults: HTTP ${response.status} ${body.slice(0, 200)}`).toBe(true);
+  const [{ daily_limit: daily, monthly_limit: monthly }] = JSON.parse(body);
   expect(typeof daily).toBe("number");
   expect(typeof monthly).toBe("number");
   const limits = t("landing.pricing.limits", { daily, monthly });
