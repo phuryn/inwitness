@@ -80,12 +80,12 @@ it("lists every registered guide with its unique URL, title and summary", () => 
   for (const [index, guide] of guides.entries()) {
     expect(guide.slug).toMatch(/^[a-z]+(?:-[a-z]+)*$/u);
     const entry = within(entries[index]);
+    expect(entry.getAllByRole("link")).toHaveLength(1);
     expect(entry.getByRole("link", { name: t(guide.title) })).toHaveAttribute("href", guidePath(guide.slug));
     expect(entry.getByText(t(guide.summary))).toBeVisible();
     const picture = entries[index].querySelector("picture")!;
-    expect(picture).toHaveStyle({ aspectRatio: "420 / 168" });
     expect(picture.querySelector("img")).toHaveAttribute("src", guidePictureFile(guide.pictures[0].id, "light", 1));
-    expect(picture.closest("a")).toHaveAttribute("href", guidePictureFile(guide.pictures[0].id, "light", 2));
+    expect(picture.querySelector("img")).toHaveAttribute("alt", "");
   }
 });
 
@@ -93,11 +93,6 @@ it("registers distinct desktop and phone crops on real steps with four correctly
   const pictures = guides.flatMap((guide) => {
     expect(guide.pictures.length).toBeGreaterThanOrEqual(2);
     expect(guide.pictures.length).toBeLessThanOrEqual(4);
-    const [left, top, width, height] = guide.thumbnailCrop;
-    expect(left).toBeGreaterThanOrEqual(0);
-    expect(top).toBeGreaterThanOrEqual(0);
-    expect(left + width).toBeLessThanOrEqual(guide.pictures[0].width);
-    expect(top + height).toBeLessThanOrEqual(guide.pictures[0].height);
     for (const picture of guide.pictures) {
       expect(guide.steps.some(({ title }) => title === picture.step), picture.id).toBe(true);
       expect(t(picture.alt).trim(), picture.id).not.toBe("");

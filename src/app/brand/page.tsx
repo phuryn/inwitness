@@ -32,11 +32,18 @@ const fileSize = new Intl.NumberFormat("en", {
   style: "unit", unit: "kilobyte", unitDisplay: "short", maximumFractionDigits: 2,
 });
 
+function downloadDetails({ format, href }: (typeof brandDownloads)[number]) {
+  return t("brand.fileDetails", {
+    format, size: fileSize.format(statSync(join(process.cwd(), "public", href)).size / 1000),
+  });
+}
+
 export default function BrandPage() {
   const palette = brandPalette();
+  const [lightLogo, darkLogo, brandKit] = brandDownloads;
   const tiles = [
-    { label: "brand.lightPreview", background: palette.lightGround },
-    { label: "brand.darkPreview", background: palette.darkGround },
+    { asset: lightLogo, caption: "brand.lightPreview", background: palette.lightGround },
+    { asset: darkLogo, caption: "brand.darkPreview", background: palette.darkGround },
   ] as const;
   const colourNames = {
     lightAccent: "brand.lightAccent", darkAccent: "brand.darkAccent",
@@ -52,24 +59,27 @@ export default function BrandPage() {
       </header>
       <section className="hb-stack-sm" aria-labelledby="brand-logos">
         <h2 id="brand-logos">{t("brand.previews")}</h2>
-        {brandDownloads.map(({ href, label, title: assetTitle, format }) => <div className="hb-brand-asset" key={href}>
-          <div className="hb-stack-sm">
-            <h3 className="hb-h2">{t(assetTitle)}</h3>
-            <p className="hb-meta">{t("brand.fileDetails", {
-              format, size: fileSize.format(statSync(join(process.cwd(), "public", href)).size / 1000),
-            })}</p>
-          </div>
-          {format === "SVG" ? <div className="hb-brand-tiles">
-            {tiles.map(({ label: tileLabel, background }) => <figure key={tileLabel}>
+        <div className="hb-brand-tiles">
+          {tiles.map(({ asset, caption, background }) => <div className="hb-brand-asset" key={asset.href}>
+            <figure>
               <div className="hb-brand-preview" style={{ backgroundColor: background }}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={href} alt={t(assetTitle)} width={188} height={48} />
+                <img src={asset.href} alt={t(asset.title)} width={188} height={48} />
               </div>
-              <figcaption className="hb-meta">{t(tileLabel)}</figcaption>
-            </figure>)}
-          </div> : <p>{t("brand.kitContents")}</p>}
-          <a className="hb-btn hb-align-start" href={href} download><Icon name="download" />{t(label)}</a>
-        </div>)}
+              <figcaption className="hb-meta">{t(caption)}</figcaption>
+            </figure>
+            <p className="hb-meta">{downloadDetails(asset)}</p>
+            <a className="hb-btn hb-align-start" href={asset.href} download><Icon name="download" />{t(asset.label)}</a>
+          </div>)}
+        </div>
+        <div className="hb-brand-asset">
+          <div className="hb-stack-sm">
+            <h3 className="hb-h2">{t(brandKit.title)}</h3>
+            <p className="hb-meta">{downloadDetails(brandKit)}</p>
+          </div>
+          <p>{t("brand.kitContents")}</p>
+          <a className="hb-btn hb-align-start" href={brandKit.href} download><Icon name="download" />{t(brandKit.label)}</a>
+        </div>
       </section>
       <section className="hb-stack-sm" aria-labelledby="brand-colours">
         <h2 id="brand-colours">{t("brand.colours")}</h2>

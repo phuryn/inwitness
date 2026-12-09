@@ -3,6 +3,7 @@
    In the app the scope is :root. */
 :root{
   --hb-guide-thumb:320px;
+  --hb-guide-thumb-ratio:8 / 5;
   --hb-brand-tile-h:104px;
   --hb-brand-logo-w:188px;
   --hb-mail-preview-h:44rem;

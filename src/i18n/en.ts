@@ -334,9 +334,9 @@ export const en = {
   "guides.picture.download-files": "The completed contract’s Download section offers a combined PDF, the certificate on its own and the Signed PDF under More.",
   "guides.picture.download-email": "The Inwitness for Fernhill Studio sender receipt lists both signers and links to the agreement and all download options.",
   "guides.picture.download-certificate": "The certificate lists the separate SHA-256 fingerprints of the prepared PDF and the signed PDF.",
-  "guides.picture.connect-workspace": "A connected agent checks signing progress in the active Fernhill Studio workspace.",
+  "guides.picture.connect-workspace": "The Inwitness sign-in form and the organization switcher with Fernhill Studio selected.",
   "guides.picture.openFull": "Open full-size image. {description}",
-  "guides.picture.connect-progress": "The agreement shows Julia Wrona has signed and Oliver Grant still needs to sign.",
+  "guides.picture.connect-progress": "An example agent answer says Julia Wrona has signed and Oliver Grant still needs to sign the redesign contract.",
   "guides.send.title": "How to send an agreement for signature",
   "guides.send.summary": "Upload a PDF or Word file, add signers, and place fields before you send.",
   "guides.send.upload": "Upload your document",
@@ -353,7 +353,7 @@ export const en = {
     "Enter the email address of anyone who only needs the signed document and choose {addCopy}. Choose {nextFields} to open the document and place fields.",
   "guides.send.fields": "Place fields on the document",
   "guides.send.placeFields":
-    "Use {placingFor} to choose a signer. On a phone, open the field palette. Choose {signature}, then move the field where that person should sign. Add any other fields they need to fill in.",
+    "Use {placingFor} to choose a signer. On a phone, open the disclosure below the PDF, for example “{addFieldForSigner}”. Choose {signature}, then move the field where that person should sign. Add any other fields they need to fill in.",
   "guides.send.reviewNext":
     "Give each signer a signature field. Choose {nextReview} to check the agreement.",
   "guides.send.review": "Review and send",

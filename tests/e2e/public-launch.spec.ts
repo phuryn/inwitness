@@ -212,19 +212,55 @@ test("the public guides link to each article and reflow in a single column", asy
   await page.goto("/guides");
   await expect(page.getByRole("heading", { name: "Guides", exact: true })).toBeVisible();
   await checkLayout("main li");
-  const guides = await page.getByRole("main").getByRole("list").getByRole("link").evaluateAll((links) =>
+  const cards = page.getByRole("main").getByRole("listitem");
+  await expect(cards).toHaveCount(6);
+  for (const card of await cards.all()) await expect(card.getByRole("link")).toHaveCount(1);
+  const guideLinks = cards.getByRole("heading", { level: 2 }).getByRole("link");
+  const guides = await guideLinks.evaluateAll((links) =>
     links.map((link) => ({ path: link.getAttribute("href")!, title: link.textContent! })),
   );
   for (const guide of guides) {
     expect(guide.title).toMatch(/^How to /u);
     await checkMetadata(guide.path, guide.title);
-    await page.getByRole("main").getByRole("link", { name: guide.title, exact: true }).click();
+    await cards.getByRole("heading", { level: 2, name: guide.title, exact: true }).getByRole("link").click();
     await expect(page.getByRole("heading", { name: guide.title, level: 1 })).toBeVisible();
     await checkLayout("main article > section");
+    const pictures = page.getByRole("article", { name: guide.title }).getByRole("link", { name: /^Open full-size image\./u });
+    expect(await pictures.count()).toBeGreaterThan(0);
+    for (const picture of await pictures.all()) {
+      await expect(picture).toHaveAttribute("href", /^\/guide-pictures\/[^/]+\.webp$/u);
+      const url = new URL((await picture.getAttribute("href"))!, page.url()).href;
+      const [popup, response] = await Promise.all([
+        page.waitForEvent("popup"),
+        page.context().waitForEvent("response", (response) => response.url() === url && response.request().isNavigationRequest()),
+        picture.click(),
+      ]);
+      expect(response.status()).toBe(200);
+      expect(response.headers()["content-type"]).toMatch(/^image\/webp\b/u);
+      await expect(popup).toHaveURL(url);
+      await popup.close();
+    }
     await page.getByRole("main").getByRole("link", { name: "Guides", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Guides", exact: true })).toBeVisible();
   }
   expect((await page.request.get("/guides/unknown-guide")).status()).toBe(404);
+});
+
+test("the signed-in public header fits phone widths", async ({ page }) => {
+  // The public header uses this Clerk marker to select its signed-in label.
+  await page.addInitScript(() => { document.cookie = "__client_uat=1; path=/"; });
+  await page.goto("/guides");
+  await page.evaluate(() => document.fonts.ready);
+  const banner = page.getByRole("banner");
+  const home = banner.getByRole("link", { name: "Go to agreements", exact: true });
+  const start = banner.getByRole("link", { name: "Start free", exact: true });
+  await expect(home).toBeVisible();
+  for (const width of [320, 360, 380, 399, 400, 414, 430]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await expect(home.getByText(width < 400 ? "Agreements" : "Go to agreements", { exact: true })).toBeVisible();
+    await expect(start).toBeInViewport({ ratio: 1 });
+  }
 });
 
 test("landing sections have working anchors and fit narrow viewports", async ({ page }) => {

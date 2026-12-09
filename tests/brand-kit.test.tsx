@@ -42,7 +42,7 @@ it("opens an ordered four-item menu from the product logo with same-origin downl
   }
 });
 
-it("offers the same download files on the brand page and previews each logo on both grounds", () => {
+it("offers the same files on the brand page and previews each logo on its intended ground", () => {
   render(<BrandPage />);
   const logo = screen.getByRole("link", { name: "Inwitness" });
   fireEvent.contextMenu(logo, { button: 2 });
@@ -51,12 +51,13 @@ it("offers the same download files on the brand page and previews each logo on b
   const menuFiles = menu.getAllByRole("menuitem").filter((item) => item.hasAttribute("download"));
   const pageFiles = main.getAllByRole("link").filter((item) => item.hasAttribute("download"));
   expect(pageFiles.map((item) => item.getAttribute("href"))).toEqual(menuFiles.map((item) => item.getAttribute("href")));
-  for (const link of menuFiles) {
-    const href = link.getAttribute("href");
-    if (!href?.endsWith(".svg")) continue;
-    const previews = main.getAllByRole("img").filter((img) => img.getAttribute("src") === href);
-    expect(previews.map((img) => img.closest("figure")?.textContent)).toEqual(["Light background", "Dark background"]);
-  }
+  expect(main.getAllByRole("figure").map((figure) => {
+    const img = within(figure).getByRole("img");
+    return [img.getAttribute("src"), figure.textContent, img.parentElement?.style.backgroundColor];
+  })).toEqual([
+    ["/brand/inwitness-logo.svg", "Light background", "rgb(255, 255, 255)"],
+    ["/brand/inwitness-logo-dark.svg", "Dark background", "rgb(20, 24, 30)"],
+  ]);
 });
 
 it("opens from the keyboard, moves focus and restores the home link on Escape", () => {
