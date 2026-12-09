@@ -1,12 +1,11 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import { t } from "@/i18n";
 import { guidePictureFile } from "@/lib/guide-paths";
 import type { GuidePicture } from "@/lib/guides";
 
 const darkScheme = "(prefers-color-scheme: dark)";
-export const guidePhoneMedia = "(width < 640px)";
 
 function subscribeToTheme(onChange: () => void) {
   const observer = new MutationObserver(onChange);
@@ -25,6 +24,7 @@ function themeSnapshot() {
 }
 
 const serverTheme = () => null;
+const serverMobileCrop = () => false;
 
 export function GuideIllustration({ picture: { id, alt, width, height, mobile }, thumbnail, eager = false }: {
   picture: GuidePicture;
@@ -34,6 +34,15 @@ export function GuideIllustration({ picture: { id, alt, width, height, mobile },
   const theme = useSyncExternalStore(subscribeToTheme, themeSnapshot, serverTheme);
   const darkMedia = theme === "dark" ? "all" : theme === "light" ? "not all" : darkScheme;
   const selectedTheme = theme === "dark" || theme === "system-dark" ? "dark" : "light";
+  const cropMedia = thumbnail ? undefined : mobile.media;
+  const subscribeToCrop = useCallback((onChange: () => void) => {
+    const preference = cropMedia ? window.matchMedia?.(cropMedia) : undefined;
+    preference?.addEventListener("change", onChange);
+    return () => preference?.removeEventListener("change", onChange);
+  }, [cropMedia]);
+  const cropSnapshot = useCallback(() =>
+    Boolean(cropMedia && window.matchMedia?.(cropMedia).matches), [cropMedia]);
+  const mobileCrop = useSyncExternalStore(subscribeToCrop, cropSnapshot, serverMobileCrop);
   function variants(stem: string, scheme: "light" | "dark") {
     return `${guidePictureFile(stem, scheme, 1)} 1x, ${guidePictureFile(stem, scheme, 2)} 2x`;
   }
@@ -42,9 +51,9 @@ export function GuideIllustration({ picture: { id, alt, width, height, mobile },
   const illustration = (
     <picture className={thumbnail ? "hb-guide-picture hb-guide-thumb" : "hb-guide-picture"}>
       {!thumbnail && <>
-        <source media={theme === "dark" ? guidePhoneMedia : theme === "light" ? "not all" : `${guidePhoneMedia} and ${darkScheme}`}
+        <source media={theme === "dark" ? mobile.media : theme === "light" ? "not all" : `${mobile.media} and ${darkScheme}`}
           srcSet={variants(mobile.id, "dark")} type="image/webp" width={mobile.width} height={mobile.height} />
-        <source media={guidePhoneMedia} srcSet={variants(mobile.id, "light")}
+        <source media={mobile.media} srcSet={variants(mobile.id, "light")}
           type="image/webp" width={mobile.width} height={mobile.height} />
       </>}
       <source media={darkMedia} srcSet={variants(id, "dark")} type="image/webp" />
@@ -55,7 +64,7 @@ export function GuideIllustration({ picture: { id, alt, width, height, mobile },
   );
   if (thumbnail) return illustration;
 
-  return <a className="hb-guide-image-link" href={guidePictureFile(id, selectedTheme, 2)} target="_blank" rel="noopener"
+  return <a className="hb-guide-image-link" href={guidePictureFile(mobileCrop ? mobile.id : id, selectedTheme, 2)} target="_blank" rel="noopener"
     style={{ maxInlineSize: width }} aria-label={t("guides.picture.openFull", { description })}>
     {illustration}
   </a>;

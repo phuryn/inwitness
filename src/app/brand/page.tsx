@@ -72,14 +72,14 @@ export default function BrandPage() {
             <a className="hb-btn hb-align-start" href={asset.href} download><Icon name="download" />{t(asset.label)}</a>
           </div>)}
         </div>
-        <div className="hb-brand-asset">
-          <div className="hb-stack-sm">
-            <h3 className="hb-h2">{t(brandKit.title)}</h3>
-            <p className="hb-meta">{downloadDetails(brandKit)}</p>
-          </div>
-          <p>{t("brand.kitContents")}</p>
-          <a className="hb-btn hb-align-start" href={brandKit.href} download><Icon name="download" />{t(brandKit.label)}</a>
+      </section>
+      <section className="hb-brand-asset" aria-labelledby="brand-kit">
+        <div className="hb-stack-sm">
+          <h2 id="brand-kit">{t(brandKit.title)}</h2>
+          <p className="hb-meta">{downloadDetails(brandKit)}</p>
         </div>
+        <p>{t("brand.kitContents")}</p>
+        <a className="hb-btn hb-align-start" href={brandKit.href} download><Icon name="download" />{t(brandKit.label)}</a>
       </section>
       <section className="hb-stack-sm" aria-labelledby="brand-colours">
         <h2 id="brand-colours">{t("brand.colours")}</h2>

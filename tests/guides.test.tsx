@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import sharp from "sharp";
 import ts from "typescript";
 import { expect, it, vi } from "vitest";
@@ -135,8 +135,8 @@ it.each(guides)("renders each illustration once at its step in $slug", async (gu
       [mobile.id, id].flatMap((stem) => (["dark", "light"] as const).map((theme) =>
         `${guidePictureFile(stem, theme, 1)} 1x, ${guidePictureFile(stem, theme, 2)} 2x`)),
     );
-    expect(sources[0]).toHaveAttribute("media", "(width < 640px) and (prefers-color-scheme: dark)");
-    expect(sources[1]).toHaveAttribute("media", "(width < 640px)");
+    expect(sources[0]).toHaveAttribute("media", `${mobile.media} and (prefers-color-scheme: dark)`);
+    expect(sources[1]).toHaveAttribute("media", mobile.media);
     expect(sources[2]).toHaveAttribute("media", "(prefers-color-scheme: dark)");
     for (const source of sources.slice(0, 2)) {
       expect(source).toHaveAttribute("width", String(mobile.width));
@@ -145,19 +145,35 @@ it.each(guides)("renders each illustration once at its step in $slug", async (gu
   }
 });
 
-it("switches the phone sources and full-size picture link with the public theme control", async () => {
+it("keeps the full-size picture link in sync with the current crop and theme", async () => {
+  const picture = guides[0].pictures[0];
+  const preference = new EventTarget();
+  let narrow = true;
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    get matches() { return query === picture.mobile.media && narrow; },
+    addEventListener: preference.addEventListener.bind(preference),
+    removeEventListener: preference.removeEventListener.bind(preference),
+  }));
   const root = document.documentElement;
   root.setAttribute("data-theme", "light");
   try {
     render(await GuidePage({ params: Promise.resolve({ slug: guides[0].slug }), searchParams: Promise.resolve({}) }));
     const source = screen.getByRole("main").querySelector("picture source");
+    const link = source?.closest("a");
     expect(source).toHaveAttribute("media", "not all");
+    expect(link).toHaveAttribute("href", guidePictureFile(picture.mobile.id, "light", 2));
     fireEvent.click(screen.getByRole("button", { name: t("common.switchTheme") }));
-    await waitFor(() => expect(source).toHaveAttribute("media", "(width < 640px)"));
-    expect(source?.closest("a")).toHaveAttribute("href", guidePictureFile(guides[0].pictures[0].id, "dark", 2));
+    await waitFor(() => expect(source).toHaveAttribute("media", picture.mobile.media));
+    expect(link).toHaveAttribute("href", guidePictureFile(picture.mobile.id, "dark", 2));
+    act(() => {
+      narrow = false;
+      preference.dispatchEvent(new Event("change"));
+    });
+    expect(link).toHaveAttribute("href", guidePictureFile(picture.id, "dark", 2));
   } finally {
     root.removeAttribute("data-theme");
     document.cookie = "inwitness-theme=; path=/; max-age=0";
+    vi.unstubAllGlobals();
   }
 });
 

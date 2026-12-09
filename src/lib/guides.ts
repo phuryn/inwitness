@@ -17,12 +17,23 @@ type GuidePictureSize = {
 export type GuidePicture = GuidePictureSize & {
   step: TranslationKey;
   alt: TranslationKey;
-  mobile: GuidePictureSize;
+  mobile: GuidePictureSize & { media: string };
 };
 
-function picture(id: string, step: TranslationKey, height: number, alt: TranslationKey, mobileHeight: number, width = 720): GuidePicture {
+// Match the editor, shell drawer, stacked columns and signer rows in design/kit.css.
+const fieldDisclosure = "(max-width: 1080px)";
+const workspaceDrawer = "(max-width: 900px)";
+const stackedColumns = "(max-width: 768px)";
+const compactSignerRows = "(max-width: 520px)";
+// The email uses a fluid 600 px paper width. PDF and agent excerpts have no app breakpoint.
+const narrowEmail = "(max-width: 600px)";
+const narrowExcerpt = "(width < 640px)";
+
+function picture(
+  id: string, step: TranslationKey, height: number, alt: TranslationKey, media: string, mobileHeight: number, width = 720,
+): GuidePicture {
   return { id, step, alt, width, height,
-    mobile: { id: `${id}-mobile`, width: 320, height: mobileHeight } };
+    mobile: { id: `${id}-mobile`, width: 320, height: mobileHeight, media } };
 }
 
 type GuideControl = {
@@ -73,10 +84,10 @@ export const guides: readonly Guide[] = [
     lastModified: "2026-12-09",
     atGlance: ["guides.send.need", "guides.send.actions", "guides.send.result"],
     pictures: [
-      picture("send-upload", "guides.send.upload", 383, "guides.picture.send-upload", 354),
-      picture("send-people", "guides.send.people", 419, "guides.picture.send-people", 752),
-      picture("send-fields", "guides.send.fields", 609, "guides.picture.send-fields", 784),
-      picture("send-review", "guides.send.review", 378, "guides.picture.send-review", 539),
+      picture("send-upload", "guides.send.upload", 383, "guides.picture.send-upload", stackedColumns, 354),
+      picture("send-people", "guides.send.people", 419, "guides.picture.send-people", stackedColumns, 752),
+      picture("send-fields", "guides.send.fields", 609, "guides.picture.send-fields", fieldDisclosure, 784),
+      picture("send-review", "guides.send.review", 378, "guides.picture.send-review", stackedColumns, 539),
     ],
     steps: [
       { title: "guides.send.upload", paragraphs: ["guides.send.start", "guides.send.uploadFile", "guides.send.fileLimits"] },
@@ -111,8 +122,8 @@ export const guides: readonly Guide[] = [
     lastModified: "2026-12-09",
     atGlance: ["guides.people.need", "guides.people.actions", "guides.people.result"],
     pictures: [
-      picture("people-order", "guides.people.order", 347, "guides.picture.people-order", 355),
-      picture("people-invitation", "guides.people.invitation", 536, "guides.picture.people-invitation", 555),
+      picture("people-order", "guides.people.order", 347, "guides.picture.people-order", compactSignerRows, 355),
+      picture("people-invitation", "guides.people.invitation", 536, "guides.picture.people-invitation", narrowEmail, 555),
     ],
     steps: [
       { title: "guides.people.recipients", paragraphs: ["guides.people.add", "guides.people.self"] },
@@ -139,9 +150,9 @@ export const guides: readonly Guide[] = [
     lastModified: "2026-12-09",
     atGlance: ["guides.template.need", "guides.template.actions", "guides.template.result"],
     pictures: [
-      picture("template-roles", "guides.template.create", 523, "guides.picture.template-roles", 654),
-      picture("template-fields", "guides.template.fields", 768, "guides.picture.template-fields", 881),
-      picture("template-use", "guides.template.send", 547, "guides.picture.template-use", 685),
+      picture("template-roles", "guides.template.create", 523, "guides.picture.template-roles", stackedColumns, 654),
+      picture("template-fields", "guides.template.fields", 768, "guides.picture.template-fields", stackedColumns, 881),
+      picture("template-use", "guides.template.send", 547, "guides.picture.template-use", stackedColumns, 685),
     ],
     steps: [
       { title: "guides.template.create", paragraphs: ["guides.template.document", "guides.template.people"] },
@@ -174,8 +185,8 @@ export const guides: readonly Guide[] = [
     lastModified: "2026-12-09",
     atGlance: ["guides.track.need", "guides.track.actions", "guides.track.result"],
     pictures: [
-      picture("track-follow-up", "guides.track.followUp", 343, "guides.picture.track-follow-up", 537),
-      picture("track-replace", "guides.track.replace", 273, "guides.picture.track-replace", 308),
+      picture("track-follow-up", "guides.track.followUp", 343, "guides.picture.track-follow-up", stackedColumns, 537),
+      picture("track-replace", "guides.track.replace", 273, "guides.picture.track-replace", stackedColumns, 308),
     ],
     steps: [
       {
@@ -209,9 +220,9 @@ export const guides: readonly Guide[] = [
     lastModified: "2026-12-09",
     atGlance: ["guides.download.need", "guides.download.actions", "guides.download.result"],
     pictures: [
-      picture("download-files", "guides.download.agreement", 358, "guides.picture.download-files", 486),
-      picture("download-email", "guides.download.email", 597, "guides.picture.download-email", 642),
-      picture("download-certificate", "guides.download.check", 228, "guides.picture.download-certificate", 204),
+      picture("download-files", "guides.download.agreement", 358, "guides.picture.download-files", stackedColumns, 486),
+      picture("download-email", "guides.download.email", 597, "guides.picture.download-email", narrowEmail, 642),
+      picture("download-certificate", "guides.download.check", 228, "guides.picture.download-certificate", narrowExcerpt, 204),
     ],
     steps: [
       { title: "guides.download.agreement", paragraphs: ["guides.download.files"] },
@@ -240,8 +251,8 @@ export const guides: readonly Guide[] = [
     lastModified: "2026-12-09",
     atGlance: ["guides.connect.need", "guides.connect.actions", "guides.connect.result"],
     pictures: [
-      picture("connect-workspace", "guides.connect.start", 273, "guides.picture.connect-workspace", 439, 576),
-      picture("connect-progress", "guides.connect.access", 219, "guides.picture.connect-progress", 209),
+      picture("connect-workspace", "guides.connect.start", 273, "guides.picture.connect-workspace", workspaceDrawer, 530, 576),
+      picture("connect-progress", "guides.connect.access", 219, "guides.picture.connect-progress", narrowExcerpt, 209),
     ],
     steps: [
       {
@@ -254,7 +265,9 @@ export const guides: readonly Guide[] = [
       { title: "guides.connect.access", paragraphs: ["guides.connect.can", "guides.connect.cannot", "guides.connect.identity"] },
       { title: "guides.connect.limits", paragraphs: ["guides.connect.recent", "guides.connect.progress", "guides.connect.templates", "guides.connect.send"] },
     ],
-    controls: {},
+    controls: {
+      openMenu: { label: "common.openMenu", file: "src/components/shell/AppShell.tsx" },
+    },
     numbers: {
       recentMin: mcpToolLimits.recentMin,
       recentMax: mcpToolLimits.recentMax,

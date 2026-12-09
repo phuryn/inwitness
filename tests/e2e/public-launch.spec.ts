@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { unzipSync } from "fflate";
 import { captureBrandMenu, productLogo } from "./brand-menu";
 
@@ -168,6 +168,28 @@ test("the old sub-processors URL permanently redirects to the table in the publi
   await expect(page.getByText(/openid, email, profile/)).toBeVisible();
 });
 
+async function expectGuidePicturePopup(page: Page, picture: Locator, expectedCrop?: string) {
+  const image = picture.getByRole("img");
+  await image.scrollIntoViewIfNeeded();
+  const currentSrc = () => image.evaluate((img: HTMLImageElement) => img.currentSrc);
+  await expect.poll(currentSrc).toMatch(/\/guide-pictures\/[^/]+\.webp$/u);
+  if (expectedCrop) {
+    await expect.poll(async () => new URL(await currentSrc()).pathname.replace(/-(?:light|dark)(?:@2x)?\.webp$/u, ""))
+      .toBe(`/guide-pictures/${expectedCrop}`);
+  }
+  const fullSize = (await currentSrc()).replace(/(?:@2x)?\.webp$/u, "@2x.webp");
+  await expect(picture).toHaveAttribute("href", new URL(fullSize).pathname);
+  const [popup, response] = await Promise.all([
+    page.waitForEvent("popup"),
+    page.context().waitForEvent("response", (response) => response.url() === fullSize && response.request().isNavigationRequest()),
+    picture.click(),
+  ]);
+  expect(response.status()).toBe(200);
+  expect(response.headers()["content-type"]).toMatch(/^image\/webp\b/u);
+  await expect(popup).toHaveURL(fullSize);
+  await popup.close();
+}
+
 test("the public guides link to each article and reflow in a single column", async ({ page }) => {
   const viewport = page.viewportSize()!;
   if (viewport.width < 768) await page.setViewportSize({ ...viewport, width: 320 });
@@ -227,23 +249,28 @@ test("the public guides link to each article and reflow in a single column", asy
     await checkLayout("main article > section");
     const pictures = page.getByRole("article", { name: guide.title }).getByRole("link", { name: /^Open full-size image\./u });
     expect(await pictures.count()).toBeGreaterThan(0);
-    for (const picture of await pictures.all()) {
-      await expect(picture).toHaveAttribute("href", /^\/guide-pictures\/[^/]+\.webp$/u);
-      const url = new URL((await picture.getAttribute("href"))!, page.url()).href;
-      const [popup, response] = await Promise.all([
-        page.waitForEvent("popup"),
-        page.context().waitForEvent("response", (response) => response.url() === url && response.request().isNavigationRequest()),
-        picture.click(),
-      ]);
-      expect(response.status()).toBe(200);
-      expect(response.headers()["content-type"]).toMatch(/^image\/webp\b/u);
-      await expect(popup).toHaveURL(url);
-      await popup.close();
-    }
+    for (const picture of await pictures.all()) await expectGuidePicturePopup(page, picture);
     await page.getByRole("main").getByRole("link", { name: "Guides", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Guides", exact: true })).toBeVisible();
   }
   expect((await page.request.get("/guides/unknown-guide")).status()).toBe(404);
+});
+
+test("guide picture popups follow the field editor and workspace drawer breakpoints", async ({ page }) => {
+  for (const { path, step, crop, breakpoint, widths } of [
+    { path: "send-an-agreement-for-signature", step: "Place fields on the document", crop: "send-fields",
+      breakpoint: 1080, widths: [390, 768, 1080, 1081] },
+    { path: "connect-chatgpt-or-claude", step: "Before you connect", crop: "connect-workspace",
+      breakpoint: 900, widths: [390, 900, 901] },
+  ]) {
+    await page.goto(`/guides/${path}`);
+    const picture = page.getByRole("heading", { name: step, exact: true })
+      .locator("..").getByRole("link", { name: /^Open full-size image\./u });
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 900 });
+      await expectGuidePicturePopup(page, picture, width <= breakpoint ? `${crop}-mobile` : crop);
+    }
+  }
 });
 
 test("the signed-in public header fits phone widths", async ({ page }) => {
