@@ -41,7 +41,13 @@ it.each(variants)("shows exactly the %s footer destinations in order", (variant)
   const nav = screen.getByRole("navigation", { name: "Site" });
   expect(hrefsIn(nav)).toEqual(footerLinks[variant]);
   expect(screen.getByText("© 2026 HURYN Sp. z o.o.")).toBeVisible();
-  for (const link of linksIn(nav)) expect(link).not.toHaveClass("hb-tap-link");
+  for (const link of linksIn(nav)) {
+    expect(link).not.toHaveClass("hb-tap-link");
+    if (variant === "member") {
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    }
+  }
   if (variant === "public") {
     expect(screen.getByText("Inwitness")).toBeVisible();
     expect(screen.getByText("Free e-signature for small organizations")).toBeVisible();
@@ -106,7 +112,7 @@ it("lists the right support contacts and keeps the security mailbox aligned with
   expect(readFileSync("SECURITY.md", "utf8")).toContain(`(${security.getAttribute("href")})`);
   expect(main.getByRole("link", { name: "GitHub Issues" })).toHaveAttribute("href", githubUrl + "/issues");
   expect(main.getByRole("link", { name: "security policy" })).toHaveAttribute("href", githubUrl + "/blob/main/SECURITY.md");
-  expect(main.getByText("Contact the person who sent it. Inwitness can’t see or change your document.")).toBeVisible();
+  expect(main.getByText("Contact the person who sent it. Only they can correct or change it.")).toBeVisible();
 });
 
 it("replaces the scaffold favicon", () => {

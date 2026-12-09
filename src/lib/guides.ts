@@ -1,6 +1,7 @@
 import { joinNames, t, type TranslationKey } from "@/i18n";
 import { mcpCapabilityRestrictions, mcpFaqCapabilities } from "@/i18n/en";
 import { MAX_UPLOAD_BYTES } from "@/lib/data/real/upload-body";
+import { DAY_MS } from "@/lib/domain/agreement-schedule";
 import { MAX_PDF_PAGES } from "@/lib/pdf/freeze";
 import { mcpToolLimits } from "@/lib/mcp/tools";
 import { connectGuidePath, connectGuideSlug } from "./guide-paths";
@@ -131,7 +132,7 @@ export const guides: readonly Guide[] = [
       voidAgreement: { label: "closure.voidConfirm", file: "src/components/agreements/AgreementClosureDialog.tsx" },
       copy: { label: "closure.copyEdit", file: detail },
     },
-    numbers: {},
+    numbers: { manualReminderHours: DAY_MS / (60 * 60 * 1000) },
   },
   {
     slug: "download-and-check-the-signed-pdf",
@@ -148,6 +149,8 @@ export const guides: readonly Guide[] = [
       combined: { label: "proof.combined", file: downloads },
       pdf: { label: "proof.signed", file: downloads },
       certificate: { label: "proof.certificate", file: downloads },
+      more: { label: "proof.more", file: detail },
+      signedPdf: { label: "proof.signed", file: detail },
     },
     numbers: {},
     links: { howSigningWorks: { href: "/how-signing-works", label: "landing.nav.howItWorks" } },

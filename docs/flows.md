@@ -100,7 +100,7 @@ From the agreement page, **Send a copy** takes an email address and optional nam
 
 1. Open the public homepage for the shared sending allowance in **Pricing**, a sample certificate and **How signing works**. The header's member-home button uses Clerk's activity cookie for its label. The public page stays in place whether the visitor is signed in or signed out.
 2. **Try signing yourself** opens `/try`, the fictional Fernhill agreement. Agree to sign electronically, enter the company, draw or type the signature and choose **Finish**. The demo keeps the entries in page memory and offers the static sample signed PDF and certificate on completion.
-3. **Start free** opens the Clerk sign-up form. The footer on the form and other application surfaces links to Privacy policy, Terms, Data processing agreement and the Sub-processors section of the privacy policy.
+3. **Start free** opens the Clerk sign-up form. Its footer links to Privacy policy, Terms, Data processing agreement, Sub-processors and Status. The public footer shows the full Product, Help and Legal map. The signed-in footer links to Guides, Support, Status, Privacy policy and Terms, all in new tabs. The signer footer links to Privacy policy and Terms.
 4. Open `/guides` to browse member help by task. **How to send an agreement for signature** opens `/guides/send-an-agreement-for-signature` and follows the sender wizard from upload through review. The **Guides** link returns to the index.
 
 ## Delete an agreement or close the organization

@@ -502,7 +502,7 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
     expect(
       screen.getByText("From Agnieszka Marciniak, Brightline Software")
     ).toBeInTheDocument();
-    const help = "Questions about this document? Contact Agnieszka Marciniak, who sent it. Inwitness never asks for your password.";
+    const help = "Questions about this document? Contact Agnieszka Marciniak. Inwitness never asks for your password.";
     expect(within(screen.getByRole("main")).getByText(help)).toBeVisible();
     const footer = screen.getByRole("contentinfo", { name: "Inwitness links" });
     expect(within(footer).getByText("Inwitness")).toBeInTheDocument();

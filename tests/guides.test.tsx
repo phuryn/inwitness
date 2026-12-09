@@ -8,6 +8,7 @@ import { t } from "@/i18n";
 import { guidePath, guides, guidesIndex } from "@/lib/guides";
 
 const mockedUploadLimits = vi.hoisted(() => ({ maxUploadMb: 23, maxPdfPages: 347 }));
+const mockedReminderLimit = vi.hoisted(() => ({ manualReminderHours: 19 }));
 const mockedMcpLimits = vi.hoisted(() => ({
   recentMin: 3,
   recentMax: 57,
@@ -24,9 +25,13 @@ const mockedMcpLimits = vi.hoisted(() => ({
   deadlineDefault: 31,
 }));
 vi.mock("@/lib/data/real/upload-body", () => ({ MAX_UPLOAD_BYTES: mockedUploadLimits.maxUploadMb * 1_000_000 }));
+vi.mock("@/lib/domain/agreement-schedule", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/domain/agreement-schedule")>(),
+  DAY_MS: mockedReminderLimit.manualReminderHours * 60 * 60 * 1000,
+}));
 vi.mock("@/lib/pdf/freeze", () => ({ MAX_PDF_PAGES: mockedUploadLimits.maxPdfPages }));
 vi.mock("@/lib/mcp/tools", () => ({ mcpToolLimits: mockedMcpLimits }));
-const mockedNumbers = { ...mockedUploadLimits, ...mockedMcpLimits };
+const mockedNumbers = { ...mockedUploadLimits, ...mockedReminderLimit, ...mockedMcpLimits };
 
 function labelKeysIn(file: string) {
   const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest);

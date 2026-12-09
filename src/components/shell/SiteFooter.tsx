@@ -91,7 +91,7 @@ export function SiteFooter(props: SiteFooterProps) {
             </div>
           )) : compactLinks[variant].map((destination) => (
             <FooterLink key={destination.href} destination={destination}
-              newTab={signer && props.newTab} fullPage={signer} />
+              newTab={variant === "member" || (signer && props.newTab)} fullPage={signer} />
           ))}
         </nav>
         <p className="hb-site-foot-copyright">{t("public.footer.copyright")}</p>
