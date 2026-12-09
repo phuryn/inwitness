@@ -2106,6 +2106,18 @@ test("P5 first run sends a branded practice agreement without spending quota and
       if (!blob || !window.Clerk.organization) throw new Error("Missing test logo or active organization.");
       await window.Clerk.organization.setLogo({ file: new File([blob], "fixture-logo.png", { type: blob.type }) });
     });
+    // A new logo takes a moment to be served resized; the certificate fetches it once, so wait for the size it asks for.
+    const logoUrl = await page.evaluate(async () => {
+      await window.Clerk.organization!.reload();
+      return window.Clerk.organization!.imageUrl;
+    });
+    const certificateLogo = new URL(logoUrl);
+    for (const [name, value] of [["width", "128"], ["height", "128"], ["fit", "scale-down"]]) certificateLogo.searchParams.set(name, value);
+    await expect.poll(async () => {
+      const response = await fetch(certificateLogo, { cache: "no-store", redirect: "error" }).catch(() => undefined);
+      await response?.body?.cancel();
+      return response?.ok && response.headers.get("content-type")?.startsWith("image/");
+    }, { timeout: 30_000 }).toBe(true);
     await page.reload();
     await expect(page.getByText("1 of 3 done", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Add your logo and company details" }).click();
@@ -2809,9 +2821,9 @@ test("P5 stage 3 reports signing mail, deletes a completed agreement, pauses Sen
     workspaceId = workspace.id;
 
     await page.goto("/");
-    await expect(page.getByRole("link", { name: "Go to agreements" })).toBeVisible();
+    await expect(page.getByRole("banner").getByRole("link", { name: "Agreements", exact: true })).toBeVisible();
     await expect(page).toHaveURL((url) => url.pathname === "/");
-    await page.getByRole("link", { name: "Go to agreements" }).click();
+    await page.getByRole("banner").getByRole("link", { name: "Agreements", exact: true }).click();
     await page.getByRole("button", { name: "Send a sample to yourself" }).click();
     const invitation = await mailboxReceipt(page, t("b2.defaultSubject", { name: "Bea Tester", title: "Sample agreement" }), email);
     const personal = new URL((await invitation.getByRole("link", { name: "Open signing link" }).getAttribute("href"))!, page.url());

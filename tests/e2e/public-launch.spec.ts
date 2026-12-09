@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { unzipSync } from "fflate";
 import { t } from "../../src/i18n";
+import { assertPinnedSupabaseHost } from "../../scripts/target-pins.mjs";
 import { captureBrandMenu, productLogo } from "./brand-menu";
 
 const directory = process.env.S1A_CAPTURE_DIR
@@ -106,8 +107,8 @@ test("P5 public pages share the site footer, use no browser storage and lead to 
       }
     } finally { await context.close(); }
   }
-  expect(titles.size).toBe(7);
-  expect(descriptions.size).toBe(7);
+  expect(titles.size).toBe(8);
+  expect(descriptions.size).toBe(8);
 
   const landing = await page.goto("/");
   const head = (await landing!.text()).split("</head>")[0];
@@ -399,7 +400,7 @@ test("every visible header or menu link reaches a dedicated page heading", async
 
 test("pricing displays the configured organization limits from the same source as the landing page", async ({ page }) => {
   const url = new URL("/rest/v1/agreement_limit_defaults?select=daily_limit,monthly_limit&singleton=eq.true",
-    process.env.SUPABASE_URL);
+    assertPinnedSupabaseHost(process.env, "DEV_SUPABASE_HOST", "browser tests"));
   const response = await page.request.get(url.href, { headers: { apikey: process.env.SUPABASE_SECRET_KEY! } });
   expect(response.ok()).toBe(true);
   const [{ daily_limit: daily, monthly_limit: monthly }] = await response.json();

@@ -45,7 +45,7 @@ Report vulnerabilities privately as described in [SECURITY.md](../SECURITY.md).
 | Copy initials on mixed-size PDFs | Uses A4 fallback for unopened pages before Send's exact bounds check | Senders report mixed-size copy-initials rejections |
 | Combining marks across fallback fonts on certificates | Precomposed Latin Extended characters (including Polish and Ukrainian) work cleanly; decomposed NFD clusters can offset across fallback faces | Signers report misplaced combining accents |
 | Non-breaking hyphen copy-paste fidelity on certificates | Drawn text matches; copied text can return U+2011 when sharing a subset | Readers need byte-exact copy/paste from certificate text |
-| Certificate logo fetch fallback logging | When Clerk's image host exceeds 5 s, the certificate seals cleanly without the logo and logs nothing | Investigate missing logos by logging fallback causes |
+| Certificate logo fetch fallback logging | When Clerk's image host exceeds 2 s, the certificate seals cleanly without the logo and logs nothing | Investigate missing logos by logging fallback causes |
 | Reminders card visibility on closed agreements | Declined, voided, and expired agreements still show the Reminders and deadline card | Next agreement detail page pass |
 | Signer closed-state header byline & bounce activity wording | Closed-state header omits sender byline; bounce notice activity reads "Email sent" | Next signer/activity wording pass |
 | Right-click brand menu on Safari < 17 | Suppresses context menu before calling `showPopover()` without feature-detecting the Popover API | Feature-detect `popover` support in `ProductLogoLink` |
