@@ -13,8 +13,9 @@ export default function SubProcessorsPage() {
     <ProcessorDetails />
     <p>{t("processors.morePrivacy")}</p>
     <ul>
-      <li><Link href="/privacy#retention" className="hb-link">{t("privacy.keepHeading")}</Link></li>
-      <li><Link href="/privacy#transfers" className="hb-link">{t("privacy.transfersHeading")}</Link></li>
+      {/* Plain links: native fragment navigation moves keyboard focus to the section. */}
+      <li><a href="/privacy#retention" className="hb-link">{t("privacy.keepHeading")}</a></li>
+      <li><a href="/privacy#transfers" className="hb-link">{t("privacy.transfersHeading")}</a></li>
       <li><Link href="/privacy" className="hb-link">{t("public.footer.privacy")}</Link></li>
     </ul>
   </LegalPage>;

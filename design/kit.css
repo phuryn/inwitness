@@ -710,7 +710,7 @@ button.hb-placed-field-value{pointer-events:auto}
 .hb-add-grid{grid-template-columns:minmax(0,1fr)}
 }
 
-@media (max-width:800px){
+@media (max-width:840px){
 .hb-site-nav,.hb-btn.hb-site-theme{display:none}
 .hb-btn.hb-site-menu-trigger{display:inline-flex}
 }
