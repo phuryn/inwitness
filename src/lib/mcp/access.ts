@@ -11,7 +11,7 @@ import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { mcpResource } from "./metadata";
 
 export class McpError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string, readonly retryAfter?: number) {
+  constructor(readonly status: number, readonly code: string, message: string, readonly retryAfter?: number, readonly reason?: string) {
     super(message);
   }
 }
@@ -19,8 +19,19 @@ export class McpError extends Error {
 export const authorizationUnavailable = () =>
   new McpError(503, "authorization_unavailable", "Authorization is temporarily unavailable. Try again shortly.");
 
-function invalidToken() {
-  return new McpError(401, "invalid_token", "Sign in again to connect to Inwitness.");
+function invalidToken(reason: string) {
+  return new McpError(401, "invalid_token", "Sign in again to connect to Inwitness.", undefined, reason.slice(0, 300));
+}
+
+// Hosting-log detail for a refused token: URL origins and paths, field names and header labels only.
+function urlShape(value: unknown) {
+  if (typeof value !== "string") return typeof value;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" ? parsed.origin + parsed.pathname : "non_https";
+  } catch {
+    return "not_url";
+  }
 }
 
 export function opaqueKey(purpose: string, value: string) {
@@ -53,13 +64,18 @@ export async function verifyMcpBearer(authorization: string | null) {
   if (authorization === null) throw new McpError(401, "authentication_required", "Connect with your Inwitness account.");
   const match = authorization.length <= 16_384 &&
     /^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/i.exec(authorization);
-  if (!match) throw invalidToken();
+  if (!match) throw invalidToken("format");
   const [encodedHeader, encodedClaims, signature] = match[1].split(".");
   let parsedHeader: z.infer<typeof header>;
   try {
     parsedHeader = header.parse(JSON.parse(Buffer.from(encodedHeader, "base64url").toString("utf8")));
   } catch {
-    throw invalidToken();
+    let typ = "unreadable";
+    try {
+      const raw = JSON.parse(Buffer.from(encodedHeader, "base64url").toString("utf8")) as Record<string, unknown>;
+      typ = [raw.typ, raw.alg].map((v) => String(v).replace(/[^\w+/.-]/g, "").slice(0, 40)).join(",");
+    } catch {}
+    throw invalidToken("header:" + typ);
   }
 
   if (!keyList || keyList.refreshAt <= Date.now()) {
@@ -67,9 +83,9 @@ export async function verifyMcpBearer(authorization: string | null) {
   }
   const keys = await keyList.keys.catch(() => { throw authorizationUnavailable(); });
   const key = keys.get(parsedHeader.kid);
-  if (!key) throw invalidToken();
+  if (!key) throw invalidToken("kid");
   if (!verify("RSA-SHA256", Buffer.from(encodedHeader + "." + encodedClaims), key, Buffer.from(signature, "base64url"))) {
-    throw invalidToken();
+    throw invalidToken("signature");
   }
 
   const { url, issuer } = mcpResource();
@@ -77,11 +93,14 @@ export async function verifyMcpBearer(authorization: string | null) {
   let payload: z.infer<typeof claims>;
   try {
     payload = claims.parse(JSON.parse(Buffer.from(encodedClaims, "base64url").toString("utf8")));
-  } catch {
-    throw invalidToken();
+  } catch (error) {
+    const fields = error instanceof z.ZodError ? error.issues.map((issue) => issue.path.join(".") || "root").join(",") : "unreadable";
+    throw invalidToken("claims:" + fields);
   }
-  if (payload.iss !== issuer || ![payload.aud].flat().includes(url) || payload.exp <= now ||
-      (payload.nbf !== undefined && payload.nbf > now)) throw invalidToken();
+  if (payload.iss !== issuer) throw invalidToken("issuer:" + urlShape(payload.iss));
+  if (![payload.aud].flat().includes(url)) throw invalidToken("audience:" + [payload.aud].flat().map(urlShape).join(","));
+  if (payload.exp <= now) throw invalidToken("expired");
+  if (payload.nbf !== undefined && payload.nbf > now) throw invalidToken("not_yet_valid");
   return payload;
 }
 

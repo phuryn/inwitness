@@ -148,17 +148,17 @@ it("logs missing, malformed and invalid credentials and disallowed methods only 
   expect(mocks.after).toHaveLength(0);
   expect(mocks.log).not.toHaveBeenCalled();
   const expected = [
-    ["POST", 401, "authentication_required", null],
-    ["GET", 401, "authentication_required", null],
-    ["OPTIONS", 401, "authentication_required", null],
-    ["DELETE", 405, "method_not_allowed", null],
-    ["POST", 401, "invalid_token", "other"],
-    ["POST", 401, "invalid_token", "other"],
-  ];
+    ["POST", 401, "authentication_required", null, null],
+    ["GET", 401, "authentication_required", null, null],
+    ["OPTIONS", 401, "authentication_required", null, null],
+    ["DELETE", 405, "method_not_allowed", null, null],
+    ["POST", 401, "invalid_token", "other", "format"],
+    ["POST", 401, "invalid_token", "other", "expired"],
+  ] as const;
   expect(vi.mocked(console.info).mock.calls.map(([line, ...extra]) => [JSON.parse(line), ...extra])).toEqual(
-    expected.map(([http_method, status, outcome, method_header]) => [{
+    expected.map(([http_method, status, outcome, method_header, reason]) => [{
       http_method, status, outcome, method_header, rpc_method: null, protocol_version: null,
-      tool: null, client: null, duration_ms: expect.any(Number),
+      tool: null, client: null, duration_ms: expect.any(Number), ...(reason ? { reason } : {}),
     }]),
   );
 });

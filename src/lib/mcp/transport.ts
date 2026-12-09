@@ -163,6 +163,7 @@ export async function handleMcp(request: Request) {
   };
   let response: Response;
   let tokenVerified = false;
+  let refusal: string | undefined;
   try {
     if (!["POST", "GET", "OPTIONS"].includes(request.method)) {
       throw new McpError(405, "method_not_allowed", "Use POST for MCP requests.");
@@ -191,11 +192,12 @@ export async function handleMcp(request: Request) {
   } catch (error) {
     const failure = error instanceof McpError ? error : authorizationUnavailable();
     log.outcome = failure.code;
+    refusal = failure.reason;
     response = httpError(failure, authorization !== null);
   }
   log.status = response.status;
   log.duration_ms = Math.round(performance.now() - started);
   if (tokenVerified) recordCall(log);
-  else console.info(JSON.stringify(log));
+  else console.info(JSON.stringify(refusal ? { ...log, reason: refusal } : log));
   return response;
 }
