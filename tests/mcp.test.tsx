@@ -10,10 +10,14 @@ import { GET as issuerDocument } from "@/app/.well-known/oauth-authorization-ser
 import { GET, POST, OPTIONS, DELETE } from "@/app/mcp/route";
 import { Landing } from "@/app/Landing";
 import GuidePage from "@/app/guides/[slug]/page";
+import PrivacyPage from "@/app/privacy/page";
 import { mcpCapabilityRestrictions, mcpFaqCapabilities, en } from "@/i18n/en";
 import { createNotFoundAuthzError } from "@/lib/auth/errors";
 import { AgreementInputError, SendRequestExistsError } from "@/lib/data/real/request";
+import { signerView } from "@/lib/data/real/signing-projection";
+import { templateDefinitionSchema } from "@/lib/domain/templates";
 import { instructions, listTools, tools } from "@/lib/mcp/tools";
+import type { AgreementRow, SignerRow } from "@/lib/supabase/types";
 
 const origin = "https://example.test";
 const issuer = "https://clerk.example.test";
@@ -23,7 +27,15 @@ const agreementId = "9acbd30d-45e8-47d1-97b8-4a2d92316ca0";
 const templateId = "ad220226-eddd-471a-9baa-cf29572e7f70";
 const requestId = "d5499303-37d1-47d3-b9ec-facd9f296a00";
 const at = "2026-12-08T10:00:00Z";
-const row = { id: agreementId, title: "Test agreement", created_at: at, sent_at: at, completed_at: null };
+const hidden = "sb_secret_fixture_value_not_for_clients";
+const row: AgreementRow = {
+  id: agreementId, reference: "ABCD1234", workspace_id: "workspace", sender_id: "member", document_id: "internal-document",
+  title: "Test agreement", subject: "Invitation subject", message: hidden, status: "waiting", revision: 1,
+  is_sample: false, sign_in_order: true, source_template_id: templateId, sender_values: { price: "100" },
+  created_at: at, sent_at: at, completed_at: null, closed_at: null, expires_at: "2027-01-07T10:00:00Z",
+  completion_event_id: null, completion_started_at: null, signed_pdf_sha256: null, signed_pdf_byte_size: null,
+  finish_download_token_hash: hidden, finish_download_expires_at: null,
+};
 const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const jwk = { ...publicKey.export({ format: "jwk" }), kid: "example-key", kty: "RSA", alg: "RS256", use: "sig" };
 let testTime = Date.parse(at);
@@ -207,6 +219,44 @@ it("rechecks live membership and sending permission on every call, ignoring JWT 
   expect(mocks.member).toHaveBeenLastCalledWith({ organizationId: "org_example", userId: ["user_example"], limit: 1 });
 });
 
+it("discards ChatGPT request metadata and remains strict about tool arguments", async () => {
+  const metadata = {
+    "openai/locale": "en-XA", "webplus/i18n": "locale-hint", "openai/userAgent": "agent-hint",
+    "openai/userLocation": {
+      city: "LocationHint", region: "RegionHint", country: "CountryHint",
+      timezone: "TimeZoneHint", longitude: 123.456, latitude: 12.345,
+    },
+    "openai/subject": "subject-hint", "openai/session": "conversation-hint", "openai/organization": "org-hint",
+    "openai/request_id": "request-hint", callId: "call-hint", itemId: "item-hint", progressToken: "progress-hint",
+    sessionId: "session-hint", traceparent: "trace-parent-hint", tracestate: "trace-state-hint", windowId: "window-hint",
+  };
+  const headers = {
+    "x-openai-subject": metadata["openai/subject"], "x-openai-session": metadata["openai/session"],
+    traceparent: metadata.traceparent, tracestate: metadata.tracestate,
+  };
+  mocks.recent.mockResolvedValue([{ row, status: "waiting" }]);
+  const init = await POST(request("POST", rpc("initialize", {
+    protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" },
+    _meta: { "openai/locale": metadata["openai/locale"] },
+  })));
+  expect(init.status).toBe(200);
+  const initialized = await init.json();
+  expect(initialized).toMatchObject({ result: { protocolVersion: "2025-11-25" } });
+  const toolCall = (args: object) => POST(request("POST", rpc("tools/call", {
+    name: "list_recent_agreements", arguments: args, _meta: metadata,
+  }), token(), headers));
+  const response = await toolCall({ limit: 1 });
+  expect(response.status).toBe(200);
+  const reply = await response.json();
+  expect(reply).toMatchObject({ result: { structuredContent: { agreements: [{ agreement_id: agreementId }] } } });
+  expect(await (await toolCall({ limit: 1, _meta: metadata })).json()).toMatchObject({ error: { code: -32602 } });
+  expect(mocks.recent).toHaveBeenCalledOnce();
+  await Promise.all(mocks.after.map((work) => work()));
+  expect(mocks.log.mock.calls.map(([log]) => log.outcome)).toEqual(["ok", "ok", "invalid_arguments"]);
+  const observed = JSON.stringify([initialized, reply, mocks.log.mock.calls, vi.mocked(console.info).mock.calls]);
+  expect(observed).not.toMatch(/openai\/|_meta|[Hh]int|en-XA|123\.456|12\.345/);
+});
+
 it("never provisions a missing workspace, and limits admission before membership lookups", async () => {
   mocks.workspace.mockResolvedValue({ data: null, error: null });
   const missing = await POST(request("POST", rpc("ping")));
@@ -252,15 +302,38 @@ const inputs = {
   request_id: requestId, template_id: templateId, people: { buyer: { name: "Example Person", email: "signer@example.test" } },
   values: { price: "100" },
 };
-it("publishes four complete tool contracts and checks them against the real route handlers and FAQ", async () => {
+
+function seedToolResults() {
+  const signer: SignerRow = {
+    agreement_id: agreementId, workspace_id: "workspace", id: "buyer", position: 0, member_id: "internal-member",
+    name: "Example Person", email: "signer@example.test", display_email: "signer@example.test", color_slot: 1,
+    token_hash: hidden, link_seed: hidden, signed_at: null, adopted_style: null, drawn_adoption: null,
+    identity_version: 2, invited_at: at, last_reminder_at: at,
+  };
+  const first = signerView(signer, undefined, [{ signer_id: signer.id, at, kind: "opened", identity_version: 2 }]);
+  const second = signerView({ ...signer, id: "copy-hidden-signer", position: 1, signed_at: at }, undefined);
+  const rect = { page: 1, x: 10, y: 10, width: 120, height: 24 };
+  const { roles, values } = templateDefinitionSchema.parse({
+    roles: [
+      { id: "buyer", label: "Buyer", kind: "signer", defaultPerson: { name: "Template Default", email: "default@example.test" } },
+      { id: "copy-role", label: "Records", kind: "copy" },
+    ],
+    fields: [{ id: "internal-signature-field", type: "signature", signerId: "buyer", required: true, rect }],
+    values: [{ id: "price", label: "Price", rect }],
+    signInOrder: true,
+  });
   mocks.recent.mockResolvedValue([{ row, status: "waiting" }]);
-  mocks.agreement.mockResolvedValue({ row, status: "waiting", people: [
-    { id: "buyer", name: "Example Person", status: "waiting", email: "signer@example.test" },
-  ], next: [{ id: "buyer" }] });
-  mocks.templates.mockResolvedValue({ templates: [{ id: templateId, name: "Example template",
-    roles: [{ id: "buyer", label: "Buyer", kind: "signer" }], values: [{ id: "price", label: "Price" }] }], nextOffset: null });
-  mocks.start.mockResolvedValue({ id: agreementId, revision: 0 });
+  mocks.agreement.mockResolvedValue({ row, status: "waiting", people: [first, second], next: [first] });
+  mocks.templates.mockResolvedValue({ templates: [{ id: templateId, name: "Example template", roles, values }], nextOffset: 10 });
+  mocks.start.mockResolvedValue({ ...row, status: "draft", sent_at: null });
   mocks.send.mockResolvedValue({ id: agreementId, sentAt: at });
+}
+
+const toolArgs = {
+  list_recent_agreements: {}, get_agreement: { agreement_id: agreementId }, list_templates: {}, send_from_template: inputs,
+};
+it("publishes four complete tool contracts and checks them against the real route handlers and FAQ", async () => {
+  seedToolResults();
   const response = await POST(request("POST", rpc("tools/list")));
   const listed = (await response.json()).result.tools as ReturnType<typeof listTools>;
   expect(listed).toEqual(listTools());
@@ -288,7 +361,6 @@ it("publishes four complete tool contracts and checks them against the real rout
     }
     for (const value of Object.values(schema)) descriptions(value);
   }
-  const args = { list_recent_agreements: {}, get_agreement: { agreement_id: agreementId }, list_templates: {}, send_from_template: inputs };
   for (const entry of listed) {
     descriptions(entry.inputSchema);
     expect(entry.outputSchema).toMatchObject({ type: "object" });
@@ -297,15 +369,113 @@ it("publishes four complete tool contracts and checks them against the real rout
     const writes = name === "send_from_template";
     expect(entry.annotations).toEqual({ title: entry.title, readOnlyHint: !writes, destructiveHint: writes,
       openWorldHint: writes, idempotentHint: true });
-    const { result } = await call(name, args[name]);
+    const { result } = await call(name, toolArgs[name]);
     expect(z.fromJSONSchema(entry.outputSchema).safeParse(result.structuredContent).success).toBe(true);
     expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
     expect(result.content[0].text).not.toContain("signer@example.test");
   }
   expect(mocks.recent).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: "workspace" }), undefined, 20, undefined);
   expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ memberId: "member" }), undefined,
-    agreementId, 0, expect.any(Headers), { deadlineDays: 30, reminderDays: 3 }, requestId);
+    agreementId, row.revision, expect.any(Headers), { deadlineDays: 30, reminderDays: 3 }, requestId);
   expect((await call("send_from_template", { ...inputs, people: { buyer: { ...inputs.people.buyer, admin: true } } })).error.code).toBe(-32602);
+});
+
+it("pins the reviewed discovery snapshot and the documented tool hints", async () => {
+  const init = await POST(request("POST", rpc("initialize", {
+    protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "review", version: "1" },
+  })));
+  const { result: { instructions } } = await init.json();
+  const list = await POST(request("POST", rpc("tools/list")));
+  const { result: { tools: listed } } = await list.json() as { result: { tools: ReturnType<typeof listTools> } };
+  expect({ instructions, tools: listed }).toMatchSnapshot();
+  const docs = readFileSync("docs/mcp.md", "utf8");
+  const rows = [...docs.matchAll(/^\| (\w+) \| `(true|false)`\. [^|]+\| `(true|false)`\. [^|]+\| `(true|false)`\. [^|]+\| `(true|false)`\. [^|]+\|$/gm)];
+  expect(rows.map(([, name, readOnly, destructive, openWorld, idempotent]) => ({
+    name, readOnlyHint: readOnly === "true", destructiveHint: destructive === "true",
+    openWorldHint: openWorld === "true", idempotentHint: idempotent === "true",
+  }))).toEqual(listed.map(({ name, annotations: { readOnlyHint, destructiveHint, openWorldHint, idempotentHint } }) => ({
+    name, readOnlyHint, destructiveHint, openWorldHint, idempotentHint,
+  })));
+  for (const entry of listed) {
+    expect(entry.securitySchemes).toEqual([{ type: "oauth2", scopes: ["user:org:read"] }]);
+    expect(entry._meta.securitySchemes).toEqual(entry.securitySchemes);
+  }
+});
+
+function leaves(value: unknown, path = ""): string[] {
+  if (Array.isArray(value)) return value.flatMap((item) => leaves(item, path + "[]"));
+  if (value !== null && typeof value === "object") {
+    return Object.entries(value).flatMap(([key, item]) => leaves(item, path ? path + "." + key : key));
+  }
+  return [path];
+}
+
+it("matches every client-visible reply leaf to the marked privacy passage and exposes no secrets", async () => {
+  seedToolResults();
+  const observed = new Map<string, Set<string>>();
+  function record(group: string, value: unknown) {
+    if (!observed.has(group)) observed.set(group, new Set());
+    for (const leaf of leaves(value)) observed.get(group)!.add(leaf);
+  }
+  const credentialWords = /\b(?:password|passcode|secret|api[ _-]?key|token|otp|mfa|credential)\b/i;
+  expect(instructions).not.toMatch(credentialWords);
+  for (const entry of listTools()) {
+    expect(entry.description).not.toMatch(credentialWords);
+    expect(JSON.stringify(entry.inputSchema).replace(/_/g, " ")).not.toMatch(credentialWords);
+    const { response, ...reply } = await call(entry.name, toolArgs[entry.name as keyof typeof toolArgs]);
+    expect(response.status).toBe(200);
+    const { structuredContent, ...result } = reply.result;
+    expect(JSON.parse(result.content[0].text)).toEqual(structuredContent);
+    record(entry.name, structuredContent);
+    record("tool_envelope", { ...reply, result: { ...result, structuredContent: null } });
+    expect(JSON.stringify(reply)).not.toMatch(/sb_secret_|sk_(?:live|test)_|eyJ[A-Za-z0-9_-]+\.|@example\.test|internal-(?:member|document)|copy-hidden-signer|defaultPerson|token_hash|download_url/i);
+    for (const output of structuredContent.agreements ?? [structuredContent]) {
+      if ("url" in output) expect(output.url).toBe(origin + "/agreements/" + agreementId);
+    }
+    if (entry.name === "get_agreement") {
+      expect(structuredContent.signers).toEqual([
+        { name: "Example Person", status: "opened", opened_at: at, signed_at: null, can_sign_next: true },
+        { name: "Example Person", status: "signed", opened_at: null, signed_at: at, can_sign_next: false },
+      ]);
+    }
+  }
+  mocks.agreement.mockRejectedValue(createNotFoundAuthzError());
+  mocks.pause.mockRejectedValue(new AgreementInputError("Sending limit reached.", "daily_recipient_limit"));
+  mocks.recent.mockRejectedValue(new Error(hidden));
+  mocks.templates.mockRejectedValue(new Error(hidden));
+  for (const [name, args] of Object.entries(toolArgs)) {
+    const { response, ...reply } = await call(name, args);
+    expect(response.status).toBe(200);
+    expect(reply.result.isError).toBe(true);
+    expect(reply.result).not.toHaveProperty("structuredContent");
+    const error = JSON.parse(reply.result.content[0].text);
+    expect(error.error.message).toEqual(expect.any(String));
+    expect(JSON.stringify(error)).not.toContain(hidden);
+    record("tool_error", error);
+    record("tool_envelope", reply);
+  }
+  const { response: invalidResponse, ...invalidReply } = await call("get_agreement", { agreement_id: hidden });
+  expect(invalidResponse.status).toBe(200);
+  expect(invalidReply.error.code).toBe(-32602);
+  expect(JSON.stringify(invalidReply)).not.toContain(hidden);
+  record("rpc_error", invalidReply);
+  const unauthenticated = await POST(request("POST", rpc("tools/call"), null));
+  expect(unauthenticated.status).toBe(401);
+  record("http_error", await unauthenticated.json());
+  mocks.budget.mockResolvedValueOnce({ data: 10, error: null });
+  const limited = await POST(request("POST", rpc("tools/call")));
+  expect(limited.status).toBe(429);
+  record("http_error", await limited.json());
+
+  const html = renderToStaticMarkup(<PrivacyPage />);
+  const passage = html.match(/<section id="agent-connections"[^>]*>([\s\S]*?)<\/section>/)?.[1] ?? "";
+  const disclosures = [...passage.matchAll(/<li data-agent-reply="([^"]+)">(.*?)<\/li>/g)].map(([, group, item]) => {
+    const fields = item.match(/<span>(.*?)<\/span>/)?.[1] ?? item.replace(/^<code>[^<]+<\/code>\s*/, "");
+    return [group, fields.split(", ").sort()];
+  });
+  expect(Object.fromEntries(disclosures)).toEqual(Object.fromEntries(
+    [...observed].map(([group, fields]) => [group, [...fields].sort()]),
+  ));
 });
 
 it("scopes retries by member and workspace, returns the committed result, and refuses a changed intent", async () => {

@@ -85,3 +85,4 @@ Payments, SMS, access codes, MFA, ID checks, advanced or qualified electronic si
 - [Architecture](docs/architecture.md), [Flows](docs/flows.md), [Permissions](docs/permissions.md), [Email](docs/emails.md)
 - [Environment variables](docs/variables.md), [Integrations and deployment](docs/integrations.md), [Public metadata](docs/seo.md)
 - [Test coverage](TESTS.md), [Backlog](docs/backlog.md), [Audit summaries](docs/audits/README.md)
+- ChatGPT plugin changes follow [the listing runbook](docs/chatgpt-plugin.md). Rebuild `chatgpt-plugin.zip` after package edits and keep the privacy inventory and routing cases aligned with the served tools.

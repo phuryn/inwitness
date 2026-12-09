@@ -5,7 +5,8 @@ import { getServerEnv } from "@/lib/env";
 export const MCP_PATH = "/mcp";
 const metadataPath = "/.well-known/oauth-protected-resource";
 export const authorizationServerPath = "/.well-known/oauth-authorization-server";
-export const oauthScopes = ["openid", "profile", "email", "user:org:read"];
+export const workspaceScope = "user:org:read";
+export const oauthScopes = ["openid", "profile", "email", workspaceScope];
 
 export function mcpResource() {
   const { APP_BASE_URL, NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY } = getServerEnv();

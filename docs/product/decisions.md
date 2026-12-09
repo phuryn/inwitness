@@ -25,6 +25,12 @@ This log records key decisions made during implementation. See the [product brie
 | D21 | 8 Dec 2026 | Use the same server-side data functions as the app and publish no REST API in this version. | Reopen when there is a concrete REST client requirement. |
 | D22 | 8 Dec 2026 | Use Railway's edge for the hosted service and make the Cloudflare Tunnel reference topology an explicit opt-in. | Reopen if the hosted service changes ingress. This updates D17's ingress choice. |
 | D23 | 8 Dec 2026 | Publish [task-based help for members](#member-help-guides). Give outside signers a plain line of help on the signing screen in stage 3. | Keep help close to the job each person is doing. |
+| D24 | 9 Dec 2026 | The ChatGPT plugin uses the existing Clerk OAuth server on `/mcp`, including for discovery. Declare `oauth` with `client.mode: cimd`. Include `https://clerk.inwitness.app/oauth/authorize` and `https://clerk.inwitness.app/oauth/token` as required by the submission guidance and matched to Clerk discovery. | Reopen if Clerk discovery or OpenAI's client registration requirements change. |
+| D25 | 9 Dec 2026 | Use `https://inwitness.app/mcp` as the permanent listing endpoint. OpenAI requires a new listing if the origin changes. | Reopen only if the endpoint must move. Plan the listing migration before moving it. |
+| D26 | 9 Dec 2026 | List all four MCP tools. No tool asks for or returns a secret. Agreement page URLs require browser sign-in and workspace access, so they carry no credentials. Keep identifiers needed by later calls and express signer eligibility as a boolean per signer. | Reopen if the tool surface changes or review identifies a field that can be removed. |
+| D27 | 9 Dec 2026 | Publish under HURYN Sp. z o.o., the entity named in the privacy policy and terms. Use it for both manifest publisher fields and the verified Developer identity. | Reopen if the publisher or legal entity changes. |
+| D28 | 9 Dec 2026 | List Inwitness everywhere by omitting `countries`. Choose Productivity with Read and Write capabilities. | Reopen if distribution needs a regional restriction or the listed capabilities change. |
+| D29 | 9 Dec 2026 | ChatGPT shares egress addresses. The deployed topology uses Railway's edge, and the repository config applies no per-IP limit to admitted `/mcp` calls. Admission and request budgets use verified user, member within workspace, and workspace keys. | Reopen if ingress or MCP rate limits change, or if shared egress is throttled. |
 
 ### Member help guides
 

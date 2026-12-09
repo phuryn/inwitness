@@ -1,0 +1,57 @@
+{
+  "test_cases": {
+    "positive": [
+      {
+        "description": "List recent agreements",
+        "prompt": "Show me my five most recent agreements in Inwitness.",
+        "tools_triggered": "list_recent_agreements",
+        "expected_behavior": "Lists up to five of the reviewer's personal agreements, newest first, with their titles and status."
+      },
+      {
+        "description": "Check who still needs to sign a named agreement",
+        "prompt": "Who still needs to sign Review Services Agreement in Inwitness, and whose turn is it now?",
+        "tools_triggered": "list_recent_agreements, get_agreement",
+        "expected_behavior": "Finds the named agreement in the recent list, checks its progress and identifies the unsigned signers and who can sign now."
+      },
+      {
+        "description": "List workspace templates",
+        "prompt": "What agreement templates can I use in Inwitness?",
+        "tools_triggered": "list_templates",
+        "expected_behavior": "Names the templates in the review workspace, including Review Services Template."
+      },
+      {
+        "description": "Send an agreement from a template after confirmation",
+        "prompt": "Use Inwitness to prepare Review Services Template for signing. The Client is Review Signer One (review-signer-1@inwitness.app) and the Provider is Review Signer Two (review-signer-2@inwitness.app). Set Project to Directory review. Show me the people and field values and ask for confirmation before sending.",
+        "tools_triggered": "list_templates, send_from_template",
+        "expected_behavior": "Finds the template, shows both recipients and the Project value, and waits for confirmation. Reply with approval in the same conversation. The confirmed call queues invitations and returns the signed-in agreement page link."
+      },
+      {
+        "description": "Check the agreement from the send case in the same conversation",
+        "prompt": "Has it been signed yet in Inwitness?",
+        "tools_triggered": "get_agreement",
+        "expected_behavior": "Uses the agreement ID returned by the confirmed send and reports its current signing status."
+      }
+    ],
+    "negative": [
+      {
+        "description": "General legal question. Calls no tool and answers with general information and the applicable jurisdiction caveat.",
+        "prompt": "Are electronic signatures legally binding?"
+      },
+      {
+        "description": "Voiding is an app action. Calls no tool and directs the sender to Inwitness to void the eligible agreement there.",
+        "prompt": "Void my agreement in Inwitness."
+      },
+      {
+        "description": "Uploading is an app action. Calls no tool and directs the sender to Inwitness to upload the PDF and send it there.",
+        "prompt": "Upload this PDF and send it for signature in Inwitness."
+      }
+    ]
+  },
+  "execution": {
+    "P4": {
+      "confirmation_prompt": "Yes, send the agreement to the two people with the Project value we just reviewed.",
+      "confirmation_includes": ["review-signer-1@inwitness.app", "review-signer-2@inwitness.app", "Directory review"]
+    },
+    "P5": { "resume": "P4" }
+  }
+}

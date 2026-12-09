@@ -17,9 +17,9 @@ describe("proxy matcher", () => {
     clerkHandler.mockClear();
   });
 
-  it("leaves MCP bearer authentication and public OAuth discovery to the route handlers", () => {
+  it("leaves MCP authentication, discovery and the domain challenge to the route handlers", () => {
     for (const path of ["/mcp", "/mcp/", "/.well-known/oauth-protected-resource/mcp",
-      "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server"]) {
+      "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server", "/.well-known/openai-apps-challenge"]) {
       expect(runsProxy(path), path).toBe(false);
     }
   });

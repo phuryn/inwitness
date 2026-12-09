@@ -81,6 +81,7 @@ export interface ServerEnv extends BuildEnv {
   SUPABASE_URL: string;
   SUPABASE_SECRET_KEY: string;
   APP_BASE_URL: string;
+  OPENAI_APPS_CHALLENGE?: string;
   RAILWAY_ENVIRONMENT_NAME?: string;
   DEV_PREVIEW_ORIGIN?: string;
   DEV_SUPABASE_HOST?: string;
@@ -292,6 +293,7 @@ const serverEnvSchema = z.object({
       message: "APP_BASE_URL must be an https:// URL (or localhost in dev).",
     }),
   RAILWAY_ENVIRONMENT_NAME: z.string().optional(),
+  OPENAI_APPS_CHALLENGE: z.string().optional(),
   DEV_PREVIEW_ORIGIN: z.string().refine(isDevelopmentPreviewOrigin, {
     message: "DEV_PREVIEW_ORIGIN must be an HTTPS trycloudflare.com origin.",
   }).optional(),
@@ -495,6 +497,7 @@ export function validateServerEnv(
     SUPABASE_URL: emptyToUndefined(rawEnv.SUPABASE_URL),
     SUPABASE_SECRET_KEY: emptyToUndefined(rawEnv.SUPABASE_SECRET_KEY),
     APP_BASE_URL: emptyToUndefined(rawEnv.APP_BASE_URL),
+    OPENAI_APPS_CHALLENGE: rawEnv.OPENAI_APPS_CHALLENGE || undefined,
     RAILWAY_ENVIRONMENT_NAME: emptyToUndefined(rawEnv.RAILWAY_ENVIRONMENT_NAME),
     DEV_PREVIEW_ORIGIN: emptyToUndefined(rawEnv.DEV_PREVIEW_ORIGIN),
     DEV_SUPABASE_HOST: emptyToUndefined(rawEnv.DEV_SUPABASE_HOST),

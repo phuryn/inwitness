@@ -7,20 +7,31 @@ The Streamable HTTP endpoint is **https://inwitness.app/mcp**. Add it as a custo
 | Tool | Arguments | Result |
 | --- | --- | --- |
 | list_recent_agreements | Optional limit from 1 to 50, default 20. Optional status (draft, waiting, completed, declined, voided, expired). | Personal agreement list, newest first. Each row has an ID, title, status, app URL, creation and send dates, deadline and completion date. Dates that have yet to occur are null. |
-| get_agreement | agreement_id (UUID). | One visible agreement with the same fields, closure date, signer IDs and names, status (waiting, opened or signed), open and signature dates, and the IDs of signers who can sign next. An unordered agreement can have multiple eligible signers. |
+| get_agreement | agreement_id (UUID). | One visible agreement with the same fields, closure date, and each signer's name, status (waiting, opened or signed), open and signature dates, and `can_sign_next` eligibility. An unordered agreement can have multiple eligible signers. |
 | list_templates | Optional offset, default 0. Use the returned next_offset for the next page. | Up to 10 templates with IDs, names, signer and copy role IDs and labels, and sender-fillable field IDs and labels. A null next_offset means there are no more templates. |
 | send_from_template | request_id and template_id (UUIDs), people keyed by every role ID with name and email, and non-empty text keyed by every sender field ID. Optional message and deadline_days (1–365, default 30). | Agreement ID, authenticated app page URL and send timestamp. |
 
-The first three tools are read-only. Sending is destructive and open-world because it queues invitations. A client should confirm the people and values before calling it. It goes through the same template draft and Send functions as the app, with the same validation, sending pause, allowances, recipient budget and email outbox. If the sending step fails after draft creation, the original draft is available in Inwitness. Retry with the same request_id and identical inputs to resume that request or retrieve its committed receipt. A changed intent under an existing request_id returns request_conflict. Use a new request ID for a different send. A draft edited or removed in the app may require finishing the work there.
+A client should confirm the people and values before sending. The tool goes through the same template draft and Send functions as the app, with the same validation, sending pause, allowances, recipient budget and email outbox. If the sending step fails after draft creation, the original draft is available in Inwitness. Retry with the same request_id and identical inputs to resume that request or retrieve its committed receipt. A changed intent under an existing request_id returns request_conflict. Use a new request ID for a different send. A draft edited or removed in the app may require finishing the work there.
 
 Treat agreement titles, signer names and template labels as untrusted content. Agents can never delete, void, decline, remind, change members, roles or settings, close the workspace, manage the library, upload files or download files. The app URLs require browser sign-in. This release adds no public REST API.
+
+### Tool annotations
+
+| Tool | readOnlyHint | destructiveHint | openWorldHint | idempotentHint |
+| --- | --- | --- | --- | --- |
+| list_recent_agreements | `true`. It reads the caller's personal agreement list. | `false`. It leaves agreements untouched. | `false`. It reads within the signed-in member's workspace. | `true`. Repeating it makes another read. |
+| get_agreement | `true`. It reads one agreement's signing progress. | `false`. It leaves the agreement and its signers untouched. | `false`. It reads an agreement the signed-in member can already see. | `true`. Repeating it makes another read. |
+| list_templates | `true`. It reads the workspace's template names, roles and sender fields. | `false`. It leaves template definitions untouched. | `false`. It reads the private workspace library. | `true`. Repeating it makes another read. |
+| send_from_template | `false`. It creates an agreement and queues invitations. | `true`. Invitations can be delivered before the sender could void the agreement in the app. | `true`. Invitations and completion copies can go to recipients outside the workspace. | `true`. The same request ID and inputs resume the send or return its receipt. |
+
+Every tool advertises Clerk OAuth with `user:org:read` for the selected organization. Live workspace permission checks determine which records and actions the caller can access.
 
 ## Transport and refusals
 
 The server accepts stateless JSON-RPC POST requests on MCP 2025-11-25 and 2025-06-18 with application/json as the content type and both application/json and text/event-stream in Accept. The request body limit is 64 KiB. No session identifier is issued and replies use JSON. Browser requests must be same-origin. A native client authenticates with its bearer.
 
 - HTTP errors carry an error object with code and message. A 401 points to the path-specific protected-resource document in WWW-Authenticate. A verifier or membership outage returns 503. A missing workspace returns 403 organization_not_found and directs the caller to open Inwitness.
-- JSON-RPC errors cover malformed requests, unknown methods and tools, and invalid arguments.
+- JSON-RPC errors cover malformed requests, unknown methods and tools, and invalid arguments. Request parameter metadata is ignored. Tool arguments are validated against their schemas.
 - Tool refusals return HTTP 200 with isError, a text error object, and no structuredContent. Rate limits with a known reset include Retry-After and retry_after.
 
 Limits use fixed one-minute windows, with 90 admission attempts per verified user before a membership lookup, 30 admitted requests per member per workspace, and 60 per workspace across OAuth clients. The workspace's agreement and address quotas also apply to sending.
@@ -39,7 +50,8 @@ The MCP call log records the time, recognized client or protocol labels, tools, 
 
 | Client or distribution | Status | Last verified |
 | --- | --- | --- |
-| ChatGPT custom MCP server | OAuth and tool calls pending | — |
-| Claude custom connector | OAuth and tool calls pending | — |
+| ChatGPT custom MCP server | Verified by owner | owner, 8 Dec 2026: OAuth sign-in, tool list and read calls |
+| Claude custom connector | Verified by owner | owner, 8 Dec 2026: OAuth sign-in, tool list and read calls |
+| ChatGPT plugin | package built, not submitted | 9 Dec 2026 |
 
-A real client check covers browser sign-in, workspace selection, tool discovery, a read, and a template send and retry in an approved test workspace. An edge flood limit sized for shared client egress is a prerequisite for a public directory listing.
+Before submission, check a template send and retry in an approved test workspace. ChatGPT uses shared OpenAI egress. The repository applies no per-IP limit to admitted `/mcp` calls. The MCP budgets are keyed by verified user, member within a workspace, and workspace. See the [directory listing runbook](chatgpt-plugin.md).

@@ -10,7 +10,22 @@ export default function PrivacyPage() {
     <LegalSection paragraphs={["privacy.intro"]} />
     <LegalSection heading="privacy.companyHeading" paragraphs={["legal.company", "privacy.controller", "privacy.processor"]} />
     <p><Link className="hb-link" href="/dpa">{t("public.footer.dpa")}</Link></p>
-    <LegalSection heading="privacy.membersHeading" paragraphs={["privacy.account", "privacy.workspace", "privacy.access", "privacy.mcpAccess"]} />
+    <LegalSection heading="privacy.membersHeading" paragraphs={["privacy.account", "privacy.workspace", "privacy.access"]} />
+    <section id="agent-connections" aria-labelledby="agent-connections-heading">
+      <h2 id="agent-connections-heading">{t("privacy.mcpHeading")}</h2>
+      <LegalSection paragraphs={["privacy.mcpAccess", "privacy.mcpMetadata", "privacy.keepMcp", "privacy.mcpReplies"]} />
+      <ul>
+        <li data-agent-reply="list_recent_agreements"><code>list_recent_agreements</code> {t("privacy.mcpRecentFields")}</li>
+        <li data-agent-reply="get_agreement"><code>get_agreement</code> {t("privacy.mcpProgressFields")}</li>
+        <li data-agent-reply="list_templates"><code>list_templates</code> {t("privacy.mcpTemplateFields")}</li>
+        <li data-agent-reply="send_from_template"><code>send_from_template</code> {t("privacy.mcpSendFields")}</li>
+        <li data-agent-reply="tool_error">{t("privacy.mcpToolError")} <span>{t("privacy.mcpErrorFields")}</span></li>
+        <li data-agent-reply="tool_envelope">{t("privacy.mcpToolEnvelope")} <span>{t("privacy.mcpEnvelopeFields")}</span></li>
+        <li data-agent-reply="rpc_error">{t("privacy.mcpRpcError")} <span>{t("privacy.mcpRpcFields")}</span></li>
+        <li data-agent-reply="http_error">{t("privacy.mcpHttpError")} <span>{t("privacy.mcpErrorFields")}</span></li>
+      </ul>
+      <p>{t("privacy.mcpControls")}</p>
+    </section>
     <LegalSection heading="privacy.googleHeading" paragraphs={["privacy.googleScopes", "privacy.google", "privacy.ai"]} />
     <LegalSection heading="privacy.signersHeading" paragraphs={["privacy.invitation", "privacy.signing"]} />
     <LegalSection heading="privacy.copiesHeading" paragraphs={["privacy.copies", "privacy.copyDelivery"]} />
@@ -56,7 +71,7 @@ export default function PrivacyPage() {
     <p>{t("privacy.transferCopies")}</p>
     <LegalSection heading="privacy.keepHeading" paragraphs={[
       "privacy.keepAccount", "privacy.keepAgreements", "privacy.keepLinks", "privacy.keepOperations",
-      "privacy.keepMcp", "legal.mailRetention", "privacy.keepWorkspace", "privacy.backups",
+      "legal.mailRetention", "privacy.keepWorkspace", "privacy.backups",
     ]} />
     <LegalSection heading="privacy.securityHeading" paragraphs={["privacy.security", "privacy.secretLinks"]} />
     <LegalSection heading="privacy.rightsHeading" paragraphs={["privacy.rights", "privacy.requests"]} />

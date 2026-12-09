@@ -25,6 +25,13 @@ describe("Environment schema (src/lib/env.ts)", () => {
     expect(serverRes.data?.APP_BASE_URL).toBe("http://localhost:3000");
   });
 
+  it("accepts an optional domain verification value without trimming", () => {
+    expect(validateServerEnv(VALID_SERVER_ENV).data?.OPENAI_APPS_CHALLENGE).toBeUndefined();
+    const challenge = "  proof\n";
+    expect(validateServerEnv({ ...VALID_SERVER_ENV, OPENAI_APPS_CHALLENGE: challenge })
+      .data?.OPENAI_APPS_CHALLENGE).toBe(challenge);
+  });
+
   it("refuses a secret-shaped value in ANY NEXT_PUBLIC_* variable at build time without echoing the secret", () => {
     const leakedClerkSecret = "sk_live_SUPER_SECRET_NEVER_ECHO_99999";
     const res1 = validateBuildEnv({
