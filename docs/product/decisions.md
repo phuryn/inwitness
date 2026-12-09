@@ -37,4 +37,4 @@ The owner chose six guides, one per member job.
 5. Download and check the signed PDF. Link to `/how-signing-works` for verification.
 6. Connect ChatGPT or Claude.
 
-Guides are text-only, cover shipped behavior and use a scannable index without site search. The landing header omits Help. The footer links and the outside signer's help line land in stage 3.
+Guides cover shipped behavior and use a scannable index without site search. Each guide pairs the instructions with illustrations of the relevant screens. The index previews each guide with a thumbnail. The landing header omits Help. The footer links and the outside signer's help line land in stage 3.

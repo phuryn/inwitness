@@ -115,6 +115,43 @@
 .hb-prose-index>li{padding-bottom:var(--hb-space-3);border-bottom:var(--hb-border) solid var(--hb-color-line)}
 .hb-prose .hb-prose-index h2{margin-top:0}
 .hb-prose-link{display:inline-flex;align-items:center;min-height:var(--hb-control-h)}
+.hb-guide-article{gap:var(--hb-space-5)}
+.hb-guide-overview{display:grid;gap:var(--hb-space-2);background:var(--hb-color-surface);border:var(--hb-border) solid var(--hb-color-line);border-radius:var(--hb-radius-lg);padding:var(--hb-space-4)}
+.hb-guide-overview h2{margin:0}
+.hb-guide-overview dl,.hb-guide-legend{display:grid;gap:var(--hb-space-2);margin:0}
+.hb-guide-overview dl>div{display:grid;grid-template-columns:var(--hb-thumb-lg) minmax(0,1fr);gap:var(--hb-space-2)}
+.hb-guide-overview dt{font-weight:var(--hb-weight-semibold)}
+.hb-guide-overview dd,.hb-guide-legend dd,.hb-brand-colours dd{margin:0;color:var(--hb-color-muted)}
+@media(min-width:760px){
+.hb-guide-overview dl{grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--hb-space-4)}
+.hb-guide-overview dl>div{grid-template-columns:minmax(0,1fr);align-content:start;gap:var(--hb-space-1)}
+}
+.hb-guide-step .hb-guide-picture{margin-block-start:var(--hb-space-2)}
+.hb-guide-picture{display:block;min-width:0}
+.hb-guide-picture img{display:block;width:100%;height:auto;border-radius:var(--hb-radius-md);border:var(--hb-border) solid var(--hb-color-line)}
+.hb-guide-numbered{counter-reset:guide-step}
+.hb-guide-numbered .hb-guide-step h2{display:flex;align-items:center;gap:var(--hb-space-2);counter-increment:guide-step}
+.hb-guide-numbered .hb-guide-step h2::before{content:counter(guide-step);flex:none;display:grid;place-items:center;inline-size:var(--hb-space-5);block-size:var(--hb-space-5);border-radius:var(--hb-radius-pill);background:var(--hb-color-accent-fill);color:var(--hb-color-on-accent);font:var(--hb-weight-semibold) var(--hb-text-sm)/var(--hb-leading-tight) var(--hb-font-ui)}
+.hb-prose .hb-guide-index>li{display:grid;grid-template-columns:minmax(0,var(--hb-guide-thumb)) minmax(0,1fr);align-items:center;gap:var(--hb-space-3);padding-block:var(--hb-space-3)}
+.hb-guide-index .hb-guide-picture img{aspect-ratio:var(--hb-guide-thumb-ratio);object-fit:cover}
+.hb-prose .hb-guide-flow{display:flex;flex-wrap:wrap;align-items:center;gap:var(--hb-space-2);list-style:none;padding:0}
+.hb-guide-flow li{display:flex;align-items:center;gap:var(--hb-space-2);font-size:var(--hb-text-sm);font-weight:var(--hb-weight-semibold);color:var(--hb-color-accent)}
+.hb-guide-flow li:not(:last-child)::after{content:"→" / ""}
+.hb-guide-legend>div{display:flex;flex-wrap:wrap;align-items:center;gap:var(--hb-space-1) var(--hb-space-2)}
+.hb-guide-note{display:flex;align-items:flex-start;gap:var(--hb-space-2);padding:var(--hb-space-3);border-inline-start:var(--hb-border-strong) solid var(--hb-color-accent);background:var(--hb-color-surface);border-radius:var(--hb-radius-sm)}
+.hb-guide-note[data-tone=caution]{border-color:var(--hb-color-warn)}
+.hb-guide-note>.hb-icon{flex:none;color:var(--hb-color-accent)}
+.hb-guide-note[data-tone=caution]>.hb-icon{color:var(--hb-color-warn)}
+.hb-brand{gap:var(--hb-space-5)}
+.hb-brand-asset{display:grid;gap:var(--hb-space-3);justify-items:start;padding:var(--hb-space-3) 0 var(--hb-space-4);border-bottom:var(--hb-border) solid var(--hb-color-line)}
+.hb-brand-asset .hb-stack-sm{gap:var(--hb-space-0)}
+.hb-brand-tiles,.hb-brand-colours{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--hb-space-3);width:100%;margin:0}
+.hb-brand-tiles figure{display:grid;gap:var(--hb-space-1);margin:0}
+.hb-brand-preview{display:grid;place-items:center;min-block-size:var(--hb-brand-tile-h);padding:var(--hb-space-3);border:var(--hb-border) solid var(--hb-color-edge);border-radius:var(--hb-radius-md)}
+.hb-brand-preview img{display:block;width:100%;max-width:var(--hb-brand-logo-w);height:auto}
+.hb-brand-colours>div{display:grid;gap:var(--hb-space-1)}
+.hb-brand-colours dt{display:grid;gap:var(--hb-space-1)}
+.hb-brand-swatch{display:block;min-block-size:var(--hb-control-h);border:var(--hb-border) solid var(--hb-color-edge);border-radius:var(--hb-radius-sm)}
 
 /* public landing page */
 .hb-site-main.hb-site-main-full{max-width:none;padding:0}

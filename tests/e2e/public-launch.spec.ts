@@ -25,7 +25,7 @@ async function storage(page: Page) {
 
 const githubUrl = "https://github.com/phuryn/inwitness";
 const publicFooter = {
-  Product: ["/try", "/how-signing-works", "/guides/connect-chatgpt-or-claude"],
+  Product: ["/try", "/how-signing-works", "/guides/connect-chatgpt-or-claude", "/brand"],
   Help: ["/guides", "/support", statusUrl, githubUrl],
   Legal: legal.map(([href]) => href),
 };

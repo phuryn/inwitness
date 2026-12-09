@@ -23,6 +23,7 @@ const publicGroups = [
     { href: "/try", label: "public.footer.try" },
     { href: "/how-signing-works", label: "landing.nav.howItWorks" },
     { href: connectGuidePath, label: "public.footer.connect" },
+    { href: "/brand", label: "brand.title" },
   ] },
   { title: "public.footer.help", links: [
     guides,

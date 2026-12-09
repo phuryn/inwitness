@@ -18,6 +18,7 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/*": ["./src/fonts/**/*", "./design/logo/logo.svg"],
     "/agreements": ["./public/samples/sample-practice-agreement.pdf"],
+    "/brand": ["./design/tokens.css", "./public/brand/inwitness-logo*.svg", "./public/brand/inwitness-brand-kit.zip"],
   },
   async headers() {
     return [

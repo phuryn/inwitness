@@ -27,13 +27,13 @@ describe("proxy matcher", () => {
   });
 
   it("keeps the landing pictures and other public assets out of Clerk", () => {
-    for (const path of ["/landing/pic-01-hero-light@2x.webp", "/samples/certificate-preview.webp", "/brand/inwitness-mark.svg"]) {
+    for (const path of ["/landing/pic-01-hero-light@2x.webp", "/guides/send-upload-light@2x.webp", "/samples/certificate-preview.webp", "/brand/inwitness-mark.svg"]) {
       expect(pattern.test(path), path).toBe(false);
     }
   });
 
   it("still runs pages through the proxy", () => {
-    for (const path of ["/", "/privacy", "/agreements", "/sign/abc", "/try", "/try/"]) {
+    for (const path of ["/", "/privacy", "/agreements", "/sign/abc", "/try", "/try/", "/brand", "/guides", "/guides/send-an-agreement-for-signature"]) {
       expect(pattern.test(path), path).toBe(true);
     }
   });

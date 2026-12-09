@@ -4,6 +4,7 @@ import { PublicShell } from "@/components/shell/PublicShell";
 import { t } from "@/i18n";
 import { guidePath, guides, guidesIndex } from "@/lib/guides";
 import { publicPageMetadata } from "@/lib/public-metadata";
+import { GuideIllustration } from "./GuideIllustration";
 
 const title = t(guidesIndex.title);
 export const metadata = publicPageMetadata(
@@ -16,11 +17,15 @@ export default function GuidesPage() {
       <PublicPageSchema path={guidesIndex.path} name={title} />
       <section className="hb-prose" aria-labelledby="guides-title">
         <h1 className="hb-h1" id="guides-title">{title}</h1>
-        <ul className="hb-prose-index" role="list">
-          {guides.map((guide) => (
+        <p className="hb-sub">{t(guidesIndex.summary)}</p>
+        <ul className="hb-prose-index hb-guide-index" role="list">
+          {guides.map((guide, index) => (
             <li key={guide.slug}>
-              <h2><Link href={guidePath(guide.slug)} className="hb-link hb-prose-link">{t(guide.title)}</Link></h2>
-              <p className="hb-sub">{t(guide.summary)}</p>
+              <GuideIllustration picture={guide.pictures[0]} thumbnail eager={index === 0} />
+              <div>
+                <h2><Link href={guidePath(guide.slug)} className="hb-link hb-prose-link">{t(guide.title)}</Link></h2>
+                <p className="hb-sub">{t(guide.summary)}</p>
+              </div>
             </li>
           ))}
         </ul>

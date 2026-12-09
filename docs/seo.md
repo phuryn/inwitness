@@ -1,6 +1,6 @@
 # Public metadata
 
-Current implementation, 8 Dec 2026.
+Current implementation, 9 Dec 2026.
 
 Next serves titles and descriptions from the English translation file. The indexed public pages each have a canonical link, Open Graph and Twitter metadata, and JSON-LD in the served HTML. All public page URLs and the shared social image use the production origin.
 
@@ -10,6 +10,7 @@ Next serves titles and descriptions from the English translation file. The index
 | `/privacy`, `/terms`, `/dpa`, `/how-signing-works`, `/try` | Indexable on production | Page-specific title, description and WebPage data |
 | `/guides`, `/guides/[slug]` | Indexable on production | The guide registry supplies each title and summary for page and share metadata |
 | `/support` | Indexable on production | Support contacts and reporting links |
+| `/brand` | Indexable on production | Brand asset downloads and usage notes |
 | `/sub-processors` | Permanent redirect to `/privacy#sub-processors` | Canonical and other metadata come from the privacy policy |
 | `/sign-in`, `/sign-up`, member routes, bearer pages and mailbox | Noindex | Shared robots metadata and route-specific titles |
 

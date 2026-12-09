@@ -1,11 +1,13 @@
 import { readFileSync } from "node:fs";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import sharp from "sharp";
 import ts from "typescript";
 import { expect, it, vi } from "vitest";
 import GuidePage from "@/app/guides/[slug]/page";
 import GuidesPage from "@/app/guides/page";
 import { t } from "@/i18n";
 import { guidePath, guides, guidesIndex } from "@/lib/guides";
+import { guidePictureFile } from "@/lib/guide-paths";
 
 const mockedUploadLimits = vi.hoisted(() => ({ maxUploadMb: 23, maxPdfPages: 347 }));
 const mockedReminderLimit = vi.hoisted(() => ({ manualReminderHours: 19 }));
@@ -80,6 +82,66 @@ it("lists every registered guide with its unique URL, title and summary", () => 
     const entry = within(entries[index]);
     expect(entry.getByRole("link", { name: t(guide.title) })).toHaveAttribute("href", guidePath(guide.slug));
     expect(entry.getByText(t(guide.summary))).toBeVisible();
+    expect(entries[index].querySelector("img")).toHaveAttribute("src", guidePictureFile(guide.pictures[0].id, "light", 1));
+  }
+});
+
+it("registers distinct pictures on real steps with four correctly sized WebP exports each", async () => {
+  const pictures = guides.flatMap((guide) => {
+    expect(guide.pictures.length).toBeGreaterThanOrEqual(2);
+    expect(guide.pictures.length).toBeLessThanOrEqual(4);
+    for (const picture of guide.pictures) {
+      expect(guide.steps.some(({ title }) => title === picture.step), picture.id).toBe(true);
+      expect(t(picture.alt).trim(), picture.id).not.toBe("");
+      expect(t(picture.alt), picture.id).not.toBe(picture.alt);
+    }
+    return [...guide.pictures];
+  });
+  expect(new Set(pictures.map(({ id }) => id)).size).toBe(pictures.length);
+  for (const picture of pictures) {
+    for (const theme of ["light", "dark"] as const) {
+      for (const scale of [1, 2] as const) {
+        const path = `public${guidePictureFile(picture.id, theme, scale)}`;
+        expect(await sharp(path).metadata(), path).toMatchObject({
+          format: "webp", width: picture.width * scale, height: picture.height * scale,
+        });
+      }
+    }
+  }
+});
+
+it.each(guides)("renders each illustration once at its step in $slug", async (guide) => {
+  render(await GuidePage({ params: Promise.resolve({ slug: guide.slug }), searchParams: Promise.resolve({}) }));
+  const article = within(screen.getByRole("article", { name: t(guide.title) }));
+  expect(article.getAllByRole("img")).toHaveLength(guide.pictures.length);
+  for (const [index, { alt, id, step, width, height }] of guide.pictures.entries()) {
+    const image = article.getByRole("img", { name: t(alt) });
+    const heading = article.getByRole("heading", { name: t(step) });
+    expect(heading.closest("section")).toContainElement(image);
+    expect(image).toHaveAttribute("width", String(width));
+    expect(image).toHaveAttribute("height", String(height));
+    expect(image).toHaveAttribute("loading", index === 0 ? "eager" : "lazy");
+    const sources = [...image.closest("picture")!.querySelectorAll("source")];
+    expect(sources.map((source) => source.getAttribute("srcset"))).toEqual(
+      (["dark", "light"] as const).map((theme) =>
+        `${guidePictureFile(id, theme, 1)} 1x, ${guidePictureFile(id, theme, 2)} 2x`),
+    );
+    expect(sources[0]).toHaveAttribute("media", "(prefers-color-scheme: dark)");
+  }
+});
+
+it("switches picture sources with the public theme control", async () => {
+  const root = document.documentElement;
+  root.setAttribute("data-theme", "light");
+  try {
+    render(<GuidesPage />);
+    const source = screen.getByRole("main").querySelector("picture source");
+    expect(source).toHaveAttribute("media", "not all");
+    fireEvent.click(screen.getByRole("button", { name: t("common.switchTheme") }));
+    await waitFor(() => expect(source).toHaveAttribute("media", "all"));
+  } finally {
+    root.removeAttribute("data-theme");
+    document.cookie = "inwitness-theme=; path=/; max-age=0";
   }
 });
 

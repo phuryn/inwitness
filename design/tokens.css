@@ -2,6 +2,10 @@
    twice (chosen with data-theme, or following the device), identical value for value (tested in tests/kit.test.ts).
    In the app the scope is :root. */
 :root{
+  --hb-guide-thumb:clamp(72px, 23vw, 144px);
+  --hb-guide-thumb-ratio:7 / 4;
+  --hb-brand-tile-h:104px;
+  --hb-brand-logo-w:188px;
   --hb-mail-preview-h:44rem;
   --hb-font-mono:ui-monospace,"SFMono-Regular",Consolas,monospace;
   --hb-font-doc:var(--font-inwitness-serif,"Source Serif 4"),Georgia,serif;

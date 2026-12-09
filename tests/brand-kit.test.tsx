@@ -4,6 +4,7 @@ import { unzipSync } from "fflate";
 import sharp from "sharp";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PublicShell } from "@/components/shell/PublicShell";
+import BrandPage from "@/app/brand/page";
 
 const downloads = [
   ["Download logo (SVG)", "inwitness-logo.svg"],
@@ -38,6 +39,23 @@ it("opens an ordered four-item menu from the product logo with same-origin downl
     const item = within(menu).getByRole("menuitem", { name: label });
     expect(item).toHaveAttribute("href", `/brand/${file}`);
     expect(item).toHaveAttribute("download");
+  }
+});
+
+it("offers the same download files on the brand page and previews each logo on both grounds", () => {
+  render(<BrandPage />);
+  const logo = screen.getByRole("link", { name: "Inwitness" });
+  fireEvent.contextMenu(logo, { button: 2 });
+  const menu = within(screen.getByRole("menu"));
+  const main = within(screen.getByRole("main"));
+  const menuFiles = menu.getAllByRole("menuitem").filter((item) => item.hasAttribute("download"));
+  const pageFiles = main.getAllByRole("link").filter((item) => item.hasAttribute("download"));
+  expect(pageFiles.map((item) => item.getAttribute("href"))).toEqual(menuFiles.map((item) => item.getAttribute("href")));
+  for (const link of menuFiles) {
+    const href = link.getAttribute("href");
+    if (!href?.endsWith(".svg")) continue;
+    const previews = main.getAllByRole("img").filter((img) => img.getAttribute("src") === href);
+    expect(previews.map((img) => img.closest("figure")?.textContent)).toEqual(["Light background", "Dark background"]);
   }
 });
 

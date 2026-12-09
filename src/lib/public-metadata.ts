@@ -13,6 +13,7 @@ export const publicPages = {
   "/how-signing-works": "2026-12-08",
   "/try": "2026-12-08",
   "/support": "2026-12-08",
+  "/brand": "2026-12-09",
 } as const;
 
 export type PublicPath = keyof typeof publicPages | typeof guidesIndex.path | ReturnType<typeof guidePath>;

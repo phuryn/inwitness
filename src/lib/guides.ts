@@ -8,6 +8,18 @@ import { connectGuidePath, connectGuideSlug } from "./guide-paths";
 
 export { guidePath, guidesIndex } from "./guide-paths";
 
+export type GuidePicture = {
+  id: string;
+  step: TranslationKey;
+  alt: TranslationKey;
+  width: number;
+  height: number;
+};
+
+function picture(id: string, step: TranslationKey, height: number, alt: TranslationKey): GuidePicture {
+  return { id, step, alt, width: 720, height };
+}
+
 type GuideControl = {
   label: TranslationKey;
   file: `src/${string}.tsx`;
@@ -18,9 +30,20 @@ export type Guide = {
   title: TranslationKey;
   summary: TranslationKey;
   lastModified: string;
+  atGlance: readonly [need: TranslationKey, steps: TranslationKey, result: TranslationKey];
+  pictures: readonly [GuidePicture, ...GuidePicture[]];
+  numberedSteps?: boolean;
   steps: readonly {
     title: TranslationKey;
     paragraphs: readonly TranslationKey[];
+    flow?: readonly TranslationKey[];
+    note?: { tone: "tip" | "caution"; text: TranslationKey };
+    legend?: readonly {
+      label: TranslationKey;
+      state: "bad" | "warn";
+      icon: "close" | "clock";
+      description: TranslationKey;
+    }[];
   }[];
   controls: Readonly<Record<string, GuideControl>>;
   numbers: Readonly<Record<string, number>>;
@@ -42,7 +65,15 @@ export const guides: readonly Guide[] = [
     slug: "send-an-agreement-for-signature",
     title: "guides.send.title",
     summary: "guides.send.summary",
-    lastModified: "2026-12-08",
+    lastModified: "2026-12-09",
+    atGlance: ["guides.send.need", "guides.send.actions", "guides.send.result"],
+    numberedSteps: true,
+    pictures: [
+      picture("send-upload", "guides.send.upload", 370, "guides.picture.send-upload"),
+      picture("send-people", "guides.send.people", 440, "guides.picture.send-people"),
+      picture("send-fields", "guides.send.fields", 536, "guides.picture.send-fields"),
+      picture("send-review", "guides.send.review", 380, "guides.picture.send-review"),
+    ],
     steps: [
       { title: "guides.send.upload", paragraphs: ["guides.send.start", "guides.send.uploadFile", "guides.send.fileLimits"] },
       { title: "guides.send.people", paragraphs: ["guides.send.addPeople", "guides.send.addCopies"] },
@@ -72,10 +103,19 @@ export const guides: readonly Guide[] = [
     slug: "add-signers-and-set-the-signing-order",
     title: "guides.people.title",
     summary: "guides.people.summary",
-    lastModified: "2026-12-08",
+    lastModified: "2026-12-09",
+    atGlance: ["guides.people.need", "guides.people.actions", "guides.people.result"],
+    pictures: [
+      picture("people-order", "guides.people.order", 364, "guides.picture.people-order"),
+      picture("people-invitation", "guides.people.invitation", 390, "guides.picture.people-invitation"),
+    ],
     steps: [
       { title: "guides.people.recipients", paragraphs: ["guides.people.add", "guides.people.self"] },
-      { title: "guides.people.order", paragraphs: ["guides.people.together", "guides.people.inOrder"] },
+      {
+        title: "guides.people.order",
+        paragraphs: ["guides.people.together", "guides.people.inOrder"],
+        flow: ["guides.people.flowFirst", "guides.people.flowRelease", "guides.people.flowNext"],
+      },
       { title: "guides.people.invitation", paragraphs: ["guides.people.outside"] },
     ],
     controls: {
@@ -91,11 +131,21 @@ export const guides: readonly Guide[] = [
     slug: "create-and-use-a-template",
     title: "guides.template.title",
     summary: "guides.template.summary",
-    lastModified: "2026-12-08",
+    lastModified: "2026-12-09",
+    atGlance: ["guides.template.need", "guides.template.actions", "guides.template.result"],
+    pictures: [
+      picture("template-roles", "guides.template.create", 564, "guides.picture.template-roles"),
+      picture("template-fields", "guides.template.fields", 540, "guides.picture.template-fields"),
+      picture("template-use", "guides.template.send", 548, "guides.picture.template-use"),
+    ],
     steps: [
       { title: "guides.template.create", paragraphs: ["guides.template.document", "guides.template.people"] },
       { title: "guides.template.fields", paragraphs: ["guides.template.place"] },
-      { title: "guides.template.send", paragraphs: ["guides.template.use", "guides.template.review", "guides.template.agent"] },
+      {
+        title: "guides.template.send",
+        paragraphs: ["guides.template.use", "guides.template.review", "guides.template.agent"],
+        flow: ["guides.template.flowTemplate", "guides.template.flowDraft", "guides.template.flowSend"],
+      },
     ],
     controls: {
       templates: { label: "templates.title", file: templateList },
@@ -116,9 +166,22 @@ export const guides: readonly Guide[] = [
     slug: "track-an-agreement",
     title: "guides.track.title",
     summary: "guides.track.summary",
-    lastModified: "2026-12-08",
+    lastModified: "2026-12-09",
+    atGlance: ["guides.track.need", "guides.track.actions", "guides.track.result"],
+    pictures: [
+      picture("track-follow-up", "guides.track.followUp", 378, "guides.picture.track-follow-up"),
+      picture("track-replace", "guides.track.replace", 352, "guides.picture.track-replace"),
+    ],
     steps: [
-      { title: "guides.track.status", paragraphs: ["guides.track.open", "guides.track.closed"] },
+      {
+        title: "guides.track.status",
+        paragraphs: ["guides.track.open"],
+        legend: [
+          { label: "closure.statusDeclined", state: "bad", icon: "close", description: "guides.track.declined" },
+          { label: "closure.statusVoided", state: "bad", icon: "close", description: "guides.track.voided" },
+          { label: "closure.statusExpired", state: "warn", icon: "clock", description: "guides.track.expired" },
+        ],
+      },
       { title: "guides.track.followUp", paragraphs: ["guides.track.reminder", "guides.track.schedule", "guides.track.correction"] },
       { title: "guides.track.replace", paragraphs: ["guides.track.void", "guides.track.copy"] },
     ],
@@ -138,11 +201,21 @@ export const guides: readonly Guide[] = [
     slug: "download-and-check-the-signed-pdf",
     title: "guides.download.title",
     summary: "guides.download.summary",
-    lastModified: "2026-12-08",
+    lastModified: "2026-12-09",
+    atGlance: ["guides.download.need", "guides.download.actions", "guides.download.result"],
+    pictures: [
+      picture("download-files", "guides.download.agreement", 376, "guides.picture.download-files"),
+      picture("download-email", "guides.download.email", 370, "guides.picture.download-email"),
+      picture("download-certificate", "guides.download.check", 282, "guides.picture.download-certificate"),
+    ],
     steps: [
       { title: "guides.download.agreement", paragraphs: ["guides.download.files"] },
       { title: "guides.download.email", paragraphs: ["guides.download.recipients"] },
-      { title: "guides.download.check", paragraphs: ["guides.download.verify"] },
+      {
+        title: "guides.download.check",
+        paragraphs: ["guides.download.verify"],
+        note: { tone: "tip", text: "guides.download.saveBoth" },
+      },
     ],
     controls: {
       download: { label: "detail.downloadHeading", file: detail },
@@ -159,9 +232,18 @@ export const guides: readonly Guide[] = [
     slug: connectGuideSlug,
     title: "guides.connect.title",
     summary: "guides.connect.summary",
-    lastModified: "2026-12-08",
+    lastModified: "2026-12-09",
+    atGlance: ["guides.connect.need", "guides.connect.actions", "guides.connect.result"],
+    pictures: [
+      picture("connect-workspace", "guides.connect.start", 322, "guides.picture.connect-workspace"),
+      picture("connect-progress", "guides.connect.access", 350, "guides.picture.connect-progress"),
+    ],
     steps: [
-      { title: "guides.connect.start", paragraphs: ["guides.connect.signInFirst", "guides.connect.server"] },
+      {
+        title: "guides.connect.start",
+        paragraphs: ["guides.connect.signInFirst", "guides.connect.server"],
+        note: { tone: "caution", text: "guides.connect.checkOrganization" },
+      },
       { title: "guides.connect.chatgpt", paragraphs: ["guides.connect.chatgptDesktop", "guides.connect.chatgptAuth", "guides.connect.chatgptWeb"] },
       { title: "guides.connect.claude", paragraphs: ["guides.connect.claudeDesktop", "guides.connect.claudeAlternate"] },
       { title: "guides.connect.access", paragraphs: ["guides.connect.can", "guides.connect.cannot", "guides.connect.identity"] },

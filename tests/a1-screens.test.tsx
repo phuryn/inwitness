@@ -183,7 +183,7 @@ describe("Stage A1 screens", () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/Supabase Pro daily backups for up to 7 days/)).toBeInTheDocument();
     expect(within(screen.getByRole("contentinfo")).getAllByRole("link").map((link) => link.getAttribute("href")))
-      .toEqual(["/try", "/how-signing-works", "/guides/connect-chatgpt-or-claude", "/guides", "/support",
+      .toEqual(["/try", "/how-signing-works", "/guides/connect-chatgpt-or-claude", "/brand", "/guides", "/support",
         "https://status.staygreen.io/inwitness", "https://github.com/phuryn/inwitness",
         "/privacy", "/terms", "/dpa", "/privacy#sub-processors"]);
     unmount();

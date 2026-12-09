@@ -21,7 +21,7 @@ const statusUrl = "https://status.staygreen.io/inwitness";
 const githubUrl = "https://github.com/phuryn/inwitness";
 const externalDestinations = [statusUrl, githubUrl];
 const publicGroups = {
-  Product: ["/try", "/how-signing-works", "/guides/connect-chatgpt-or-claude"],
+  Product: ["/try", "/how-signing-works", "/guides/connect-chatgpt-or-claude", "/brand"],
   Help: ["/guides", "/support", statusUrl, githubUrl],
   Legal: ["/privacy", "/terms", "/dpa", "/privacy#sub-processors"],
 } as const;

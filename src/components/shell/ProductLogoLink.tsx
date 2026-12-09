@@ -4,13 +4,9 @@ import Link from "next/link";
 import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { t } from "@/i18n";
+import { brandDownloads } from "@/lib/brand-assets";
 
-const lightLogo = "/brand/inwitness-logo.svg";
-const downloads = [
-  [lightLogo, "brand.downloadLogo"],
-  ["/brand/inwitness-logo-dark.svg", "brand.downloadDarkLogo"],
-  ["/brand/inwitness-brand-kit.zip", "brand.downloadKit"],
-] as const;
+const lightLogo = brandDownloads[0].href;
 
 export function ProductLogoLink({ href, onNavigate }: Pick<ComponentProps<typeof Link>, "href" | "onNavigate">) {
   const link = useRef<HTMLAnchorElement>(null);
@@ -99,7 +95,7 @@ export function ProductLogoLink({ href, onNavigate }: Pick<ComponentProps<typeof
         <button type="button" className="hb-menu-item" role="menuitem" tabIndex={-1} onClick={copyLogo}>
           {t("brand.copyLogo")}
         </button>
-        {downloads.map(([url, label]) => <a key={url} href={url} download role="menuitem" tabIndex={-1} className="hb-menu-item">
+        {brandDownloads.map(({ href, label }) => <a key={href} href={href} download role="menuitem" tabIndex={-1} className="hb-menu-item">
           {t(label)}
         </a>)}
         {feedback && <span className="hb-menu-note hb-meta" role="status">{t(feedback)}</span>}

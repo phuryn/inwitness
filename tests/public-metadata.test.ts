@@ -9,7 +9,7 @@ vi.mock("@clerk/nextjs/server", () => ({ clerkMiddleware: () => async () => Next
 const production = "https://inwitness.app";
 const development = "https://preview.example.test";
 const urls = [
-  "/", "/privacy", "/terms", "/dpa", "/how-signing-works", "/try", "/support", guidesIndex.path,
+  "/", "/privacy", "/terms", "/dpa", "/how-signing-works", "/try", "/support", "/brand", guidesIndex.path,
   ...guides.map(({ slug }) => guidePath(slug)),
 ];
 const tokenPages = [
