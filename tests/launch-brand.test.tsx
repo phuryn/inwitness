@@ -97,6 +97,7 @@ it("uses full document links on the demo and preserves input with a new tab duri
 
 it("lists the right support contacts and keeps the security mailbox aligned with the policy", () => {
   render(<SupportPage />);
+  expect(document.body).toHaveTextContent("security@inwitness.app as described in our security policy.");
   const main = within(screen.getByRole("main"));
   const contact = main.getByRole("link", { name: "contact@inwitness.app" });
   const security = main.getByRole("link", { name: "security@inwitness.app" });

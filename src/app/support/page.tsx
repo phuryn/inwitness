@@ -24,7 +24,7 @@ export default function SupportPage() {
         </section>
         <section className="hb-stack-sm">
           <h2>{t("support.security")}</h2>
-          <p>{t("support.securityIntro")} <a href={`mailto:${security}`} className="hb-link">{security}</a>
+          <p>{t("support.securityIntro")} <a href={`mailto:${security}`} className="hb-link">{security}</a>{" "}
             {t("support.securityFollow")} <a href="https://github.com/phuryn/inwitness/blob/main/SECURITY.md" target="_blank"
               rel="noopener noreferrer" className="hb-link">{t("support.securityPolicy")}</a>.</p>
         </section>
