@@ -40,7 +40,7 @@ export function opaqueKey(purpose: string, value: string) {
 
 const header = z.object({ typ: z.enum(["at+jwt", "application/at+jwt"]), alg: z.literal("RS256"), kid: z.string().min(1).max(128) });
 const claims = z.object({
-  iss: z.string(), aud: z.union([z.string(), z.array(z.string())]),
+  iss: z.string(), aud: z.union([z.string(), z.array(z.string())]).optional(),
   sub: z.string().regex(/^user_[A-Za-z0-9]+$/).max(128),
   org_id: z.string().regex(/^org_[A-Za-z0-9]+$/).max(128).optional(),
   exp: z.number().int(), nbf: z.number().int().optional(), client_id: z.string().max(2048).optional(),
@@ -98,7 +98,11 @@ export async function verifyMcpBearer(authorization: string | null) {
     throw invalidToken("claims:" + fields);
   }
   if (payload.iss !== issuer) throw invalidToken("issuer:" + urlShape(payload.iss));
-  if (![payload.aud].flat().includes(url)) throw invalidToken("audience:" + [payload.aud].flat().map(urlShape).join(","));
+  // Clerk issues ChatGPT's CIMD connection a token with no audience. This instance issues OAuth tokens only for this
+  // endpoint, so a missing audience is accepted; a token made out to any other audience is still refused.
+  if (payload.aud !== undefined && ![payload.aud].flat().includes(url)) {
+    throw invalidToken("audience:" + [payload.aud].flat().map(urlShape).join(","));
+  }
   if (payload.exp <= now) throw invalidToken("expired");
   if (payload.nbf !== undefined && payload.nbf > now) throw invalidToken("not_yet_valid");
   return payload;

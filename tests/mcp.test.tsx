@@ -181,14 +181,15 @@ it("pins JWT type, issuer, audience and expiration and throttles arbitrary key I
   const message = rpc("ping");
   expect((await POST(request("POST", message))).status).toBe(200);
   expect((await POST(request("POST", message, token({}, { typ: "application/at+jwt" })))).status).toBe(200);
-  for (const invalid of [token({ aud: origin }), token({ iss: origin }), token({ exp: 1 }),
+  expect((await POST(request("POST", message, token({ aud: undefined })))).status).toBe(200);
+  for (const invalid of [token({ aud: origin }), token({ aud: [] }), token({ iss: origin }), token({ exp: 1 }),
     token({}, { typ: "JWT" }), token({}, { kid: "unknown" }), token({}, { kid: "different" })]) {
     const response = await POST(request("POST", message, invalid));
     expect(response.status).toBe(401);
     expect(response.headers.get("www-authenticate")).toContain('error="invalid_token"');
   }
   expect(mocks.jwks).toHaveBeenCalledTimes(1);
-  expect(mocks.member).toHaveBeenCalledTimes(2);
+  expect(mocks.member).toHaveBeenCalledTimes(3);
 });
 
 it("treats a JWKS outage as retryable and coalesces failed refreshes", async () => {
