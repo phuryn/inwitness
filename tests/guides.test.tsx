@@ -68,7 +68,7 @@ it("lists every registered guide with its unique URL, title and summary", () => 
   const main = within(screen.getByRole("main"));
   const entries = main.getAllByRole("listitem");
   expect(entries).toHaveLength(guides.length);
-  expect(entries.map((entry) => within(entry).getByRole("link").textContent)).toEqual([
+  expect(entries.map((entry) => within(within(entry).getByRole("heading")).getByRole("link").textContent)).toEqual([
     "How to send an agreement for signature",
     "How to add signers and set the signing order",
     "How to create and use a template",
@@ -82,11 +82,14 @@ it("lists every registered guide with its unique URL, title and summary", () => 
     const entry = within(entries[index]);
     expect(entry.getByRole("link", { name: t(guide.title) })).toHaveAttribute("href", guidePath(guide.slug));
     expect(entry.getByText(t(guide.summary))).toBeVisible();
-    expect(entries[index].querySelector("img")).toHaveAttribute("src", guidePictureFile(guide.pictures[0].id, "light", 1));
+    const picture = entries[index].querySelector("picture")!;
+    expect(picture).toHaveStyle({ aspectRatio: "420 / 168" });
+    expect(picture.querySelector("img")).toHaveAttribute("src", guidePictureFile(guide.pictures[0].id, "light", 1));
+    expect(picture.closest("a")).toHaveAttribute("href", guidePictureFile(guide.pictures[0].id, "light", 2));
   }
 });
 
-it("registers distinct pictures on real steps with four correctly sized WebP exports each", async () => {
+it("registers distinct desktop and phone crops on real steps with four correctly sized WebPs per crop", async () => {
   const pictures = guides.flatMap((guide) => {
     expect(guide.pictures.length).toBeGreaterThanOrEqual(2);
     expect(guide.pictures.length).toBeLessThanOrEqual(4);
@@ -99,8 +102,9 @@ it("registers distinct pictures on real steps with four correctly sized WebP exp
       expect(guide.steps.some(({ title }) => title === picture.step), picture.id).toBe(true);
       expect(t(picture.alt).trim(), picture.id).not.toBe("");
       expect(t(picture.alt), picture.id).not.toBe(picture.alt);
+      expect(picture.mobile, picture.id).toMatchObject({ id: `${picture.id}-mobile`, width: 320 });
     }
-    return [...guide.pictures];
+    return guide.pictures.flatMap((picture) => [picture, picture.mobile]);
   });
   expect(new Set(pictures.map(({ id }) => id)).size).toBe(pictures.length);
   for (const picture of pictures) {
@@ -119,31 +123,43 @@ it.each(guides)("renders each illustration once at its step in $slug", async (gu
   render(await GuidePage({ params: Promise.resolve({ slug: guide.slug }), searchParams: Promise.resolve({}) }));
   const article = within(screen.getByRole("article", { name: t(guide.title) }));
   expect(article.getAllByRole("img")).toHaveLength(guide.pictures.length);
-  for (const [index, { alt, id, step, width, height }] of guide.pictures.entries()) {
+  const steps = article.getAllByRole("heading", { level: 2 }).slice(1);
+  expect(steps.map((heading) => heading.querySelector(".hb-guide-step-number")?.textContent))
+    .toEqual(guide.steps.map((_, index) => String(index + 1)));
+  for (const [index, { alt, id, step, width, height, mobile }] of guide.pictures.entries()) {
     const image = article.getByRole("img", { name: t(alt) });
     const heading = article.getByRole("heading", { name: t(step) });
     expect(heading.closest("section")).toContainElement(image);
     expect(image).toHaveAttribute("width", String(width));
     expect(image).toHaveAttribute("height", String(height));
     expect(image).toHaveAttribute("loading", index === 0 ? "eager" : "lazy");
+    expect(image.closest("a")).toHaveAttribute("href", guidePictureFile(id, "light", 2));
+    expect(image.closest("a")).toHaveAttribute("target", "_blank");
     const sources = [...image.closest("picture")!.querySelectorAll("source")];
     expect(sources.map((source) => source.getAttribute("srcset"))).toEqual(
-      (["dark", "light"] as const).map((theme) =>
-        `${guidePictureFile(id, theme, 1)} 1x, ${guidePictureFile(id, theme, 2)} 2x`),
+      [mobile.id, id].flatMap((stem) => (["dark", "light"] as const).map((theme) =>
+        `${guidePictureFile(stem, theme, 1)} 1x, ${guidePictureFile(stem, theme, 2)} 2x`)),
     );
-    expect(sources[0]).toHaveAttribute("media", "(prefers-color-scheme: dark)");
+    expect(sources[0]).toHaveAttribute("media", "(width < 640px) and (prefers-color-scheme: dark)");
+    expect(sources[1]).toHaveAttribute("media", "(width < 640px)");
+    expect(sources[2]).toHaveAttribute("media", "(prefers-color-scheme: dark)");
+    for (const source of sources.slice(0, 2)) {
+      expect(source).toHaveAttribute("width", String(mobile.width));
+      expect(source).toHaveAttribute("height", String(mobile.height));
+    }
   }
 });
 
-it("switches picture sources with the public theme control", async () => {
+it("switches the phone sources and full-size picture link with the public theme control", async () => {
   const root = document.documentElement;
   root.setAttribute("data-theme", "light");
   try {
-    render(<GuidesPage />);
+    render(await GuidePage({ params: Promise.resolve({ slug: guides[0].slug }), searchParams: Promise.resolve({}) }));
     const source = screen.getByRole("main").querySelector("picture source");
     expect(source).toHaveAttribute("media", "not all");
     fireEvent.click(screen.getByRole("button", { name: t("common.switchTheme") }));
-    await waitFor(() => expect(source).toHaveAttribute("media", "all"));
+    await waitFor(() => expect(source).toHaveAttribute("media", "(width < 640px)"));
+    expect(source?.closest("a")).toHaveAttribute("href", guidePictureFile(guides[0].pictures[0].id, "dark", 2));
   } finally {
     root.removeAttribute("data-theme");
     document.cookie = "inwitness-theme=; path=/; max-age=0";
@@ -184,7 +200,9 @@ it.each(guides)("renders checked control labels and live numbers in $slug", asyn
   }
   for (const value of Object.values(guide.text ?? {})) expect(article).toHaveTextContent(value);
   expect([...article.querySelectorAll("strong")].map((element) => element.textContent)).toEqual(checkedLabels);
-  const text = article.textContent ?? "";
+  const copy = article.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll(".hb-guide-step-number").forEach((number) => number.remove());
+  const text = copy.textContent ?? "";
   expect(text).not.toMatch(/[{}]/u);
   expect(text.match(renderedNumber) ?? []).toEqual(expectedNumbers);
 });

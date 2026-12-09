@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { readdirSync } from "node:fs";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest, NextResponse } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,8 +25,9 @@ describe("proxy matcher", () => {
   });
 
   it("keeps the landing pictures and other public assets out of Clerk", () => {
-    for (const path of ["/landing/pic-01-hero-light@2x.webp", "/guide-pictures/send-upload-light@2x.webp",
-      "/guide-pictures/send-upload-dark.webp", "/samples/certificate-preview.webp", "/brand/inwitness-mark.svg"]) {
+    const pictures = readdirSync("public/guide-pictures").map((file) => `/guide-pictures/${file}`);
+    for (const path of ["/landing/pic-01-hero-light@2x.webp", "/samples/certificate-preview.webp",
+      "/brand/inwitness-mark.svg", ...pictures]) {
       expect(runsProxy(path), path).toBe(false);
     }
   });
@@ -37,7 +39,10 @@ describe("proxy matcher", () => {
     }
   });
 
-  it.each(["/guides/unknown.webp", "/guides/nested/unknown.webp"])("runs %s through the proxy", (path) => {
+  it.each([
+    "/guides/unknown.webp", "/guides/nested/unknown.webp", "/guide-pictures/x.html", "/guide-pictures/unknown.webp",
+    "/guide-pictures/unknown-light.webp", "/guide-pictures/nested/send-upload-light.webp", "/guide-pictures/send-upload-light@3x.webp",
+  ])("runs %s through the proxy", (path) => {
     expect(runsProxy(path)).toBe(true);
   });
 

@@ -50,6 +50,7 @@ Report vulnerabilities privately as described in [SECURITY.md](../SECURITY.md).
 | Signer closed-state header byline & bounce activity wording | Closed-state header omits sender byline; bounce notice activity reads "Email sent" | Next signer/activity wording pass |
 | Right-click brand menu on Safari < 17 | Suppresses context menu before calling `showPopover()` without feature-detecting the Popover API | Feature-detect `popover` support in `ProductLogoLink` |
 | Held Enter key repeat on guided signing checkboxes | Key-repeat `keydown` events can toggle a focused checkbox back and forth | Ignore `event.repeat` on guided checkboxes |
+| Send guide overview for old drafts with unverified self-signers (review 052, R6, Low) | Sending can turn the older self-signer into an email invite even with signing order off | Next Send guide copy pass |
 
 ## Additional product follow-ups
 

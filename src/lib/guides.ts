@@ -8,18 +8,24 @@ import { connectGuidePath, connectGuideSlug } from "./guide-paths";
 
 export { guidePath, guidesIndex } from "./guide-paths";
 
-export type GuidePicture = {
+type GuidePictureSize = {
   id: string;
-  step: TranslationKey;
-  alt: TranslationKey;
   width: number;
   height: number;
 };
 
-export type GuideThumbnailCrop = readonly [left: number, top: number, width: number, height: number];
+export type GuidePicture = GuidePictureSize & {
+  step: TranslationKey;
+  alt: TranslationKey;
+  mobile: GuidePictureSize;
+};
 
-function picture(id: string, step: TranslationKey, height: number, alt: TranslationKey): GuidePicture {
-  return { id, step, alt, width: 720, height };
+export type GuideThumbnailCrop = readonly [left: number, top: number, width: number, height: number];
+const thumbnailSize = [420, 168] as const;
+
+function picture(id: string, step: TranslationKey, height: number, alt: TranslationKey, mobileHeight: number): GuidePicture {
+  return { id, step, alt, width: 720, height,
+    mobile: { id: `${id}-mobile`, width: 320, height: mobileHeight } };
 }
 
 type GuideControl = {
@@ -35,7 +41,6 @@ export type Guide = {
   atGlance: readonly [need: TranslationKey, steps: TranslationKey, result: TranslationKey];
   pictures: readonly [GuidePicture, ...GuidePicture[]];
   thumbnailCrop: GuideThumbnailCrop;
-  numberedSteps?: boolean;
   steps: readonly {
     title: TranslationKey;
     paragraphs: readonly TranslationKey[];
@@ -71,13 +76,12 @@ export const guides: readonly Guide[] = [
     summary: "guides.send.summary",
     lastModified: "2026-12-09",
     atGlance: ["guides.send.need", "guides.send.actions", "guides.send.result"],
-    numberedSteps: true,
-    thumbnailCrop: [160, 177, 400, 155],
+    thumbnailCrop: [150, 195, ...thumbnailSize],
     pictures: [
-      picture("send-upload", "guides.send.upload", 370, "guides.picture.send-upload"),
-      picture("send-people", "guides.send.people", 440, "guides.picture.send-people"),
-      picture("send-fields", "guides.send.fields", 592, "guides.picture.send-fields"),
-      picture("send-review", "guides.send.review", 380, "guides.picture.send-review"),
+      picture("send-upload", "guides.send.upload", 411, "guides.picture.send-upload", 382),
+      picture("send-people", "guides.send.people", 447, "guides.picture.send-people", 780),
+      picture("send-fields", "guides.send.fields", 617, "guides.picture.send-fields", 594),
+      picture("send-review", "guides.send.review", 406, "guides.picture.send-review", 567),
     ],
     steps: [
       { title: "guides.send.upload", paragraphs: ["guides.send.start", "guides.send.uploadFile", "guides.send.fileLimits"] },
@@ -110,10 +114,10 @@ export const guides: readonly Guide[] = [
     summary: "guides.people.summary",
     lastModified: "2026-12-09",
     atGlance: ["guides.people.need", "guides.people.actions", "guides.people.result"],
-    thumbnailCrop: [40, 84, 420, 224],
+    thumbnailCrop: [40, 143, ...thumbnailSize],
     pictures: [
-      picture("people-order", "guides.people.order", 364, "guides.picture.people-order"),
-      picture("people-invitation", "guides.people.invitation", 470, "guides.picture.people-invitation"),
+      picture("people-order", "guides.people.order", 375, "guides.picture.people-order", 383),
+      picture("people-invitation", "guides.people.invitation", 564, "guides.picture.people-invitation", 583),
     ],
     steps: [
       { title: "guides.people.recipients", paragraphs: ["guides.people.add", "guides.people.self"] },
@@ -139,11 +143,11 @@ export const guides: readonly Guide[] = [
     summary: "guides.template.summary",
     lastModified: "2026-12-09",
     atGlance: ["guides.template.need", "guides.template.actions", "guides.template.result"],
-    thumbnailCrop: [426, 82, 254, 187],
+    thumbnailCrop: [258, 129, ...thumbnailSize],
     pictures: [
-      picture("template-roles", "guides.template.create", 564, "guides.picture.template-roles"),
-      picture("template-fields", "guides.template.fields", 768, "guides.picture.template-fields"),
-      picture("template-use", "guides.template.send", 548, "guides.picture.template-use"),
+      picture("template-roles", "guides.template.create", 564, "guides.picture.template-roles", 503),
+      picture("template-fields", "guides.template.fields", 796, "guides.picture.template-fields", 662),
+      picture("template-use", "guides.template.send", 575, "guides.picture.template-use", 713),
     ],
     steps: [
       { title: "guides.template.create", paragraphs: ["guides.template.document", "guides.template.people"] },
@@ -175,10 +179,10 @@ export const guides: readonly Guide[] = [
     summary: "guides.track.summary",
     lastModified: "2026-12-09",
     atGlance: ["guides.track.need", "guides.track.actions", "guides.track.result"],
-    thumbnailCrop: [40, 137, 380, 170],
+    thumbnailCrop: [6, 152, ...thumbnailSize],
     pictures: [
-      picture("track-follow-up", "guides.track.followUp", 378, "guides.picture.track-follow-up"),
-      picture("track-replace", "guides.track.replace", 352, "guides.picture.track-replace"),
+      picture("track-follow-up", "guides.track.followUp", 378, "guides.picture.track-follow-up", 538),
+      picture("track-replace", "guides.track.replace", 352, "guides.picture.track-replace", 336),
     ],
     steps: [
       {
@@ -211,11 +215,11 @@ export const guides: readonly Guide[] = [
     summary: "guides.download.summary",
     lastModified: "2026-12-09",
     atGlance: ["guides.download.need", "guides.download.actions", "guides.download.result"],
-    thumbnailCrop: [41, 136, 378, 188],
+    thumbnailCrop: [13, 161, ...thumbnailSize],
     pictures: [
-      picture("download-files", "guides.download.agreement", 376, "guides.picture.download-files"),
-      picture("download-email", "guides.download.email", 370, "guides.picture.download-email"),
-      picture("download-certificate", "guides.download.check", 282, "guides.picture.download-certificate"),
+      picture("download-files", "guides.download.agreement", 386, "guides.picture.download-files", 514),
+      picture("download-email", "guides.download.email", 625, "guides.picture.download-email", 670),
+      picture("download-certificate", "guides.download.check", 282, "guides.picture.download-certificate", 232),
     ],
     steps: [
       { title: "guides.download.agreement", paragraphs: ["guides.download.files"] },
@@ -243,10 +247,10 @@ export const guides: readonly Guide[] = [
     summary: "guides.connect.summary",
     lastModified: "2026-12-09",
     atGlance: ["guides.connect.need", "guides.connect.actions", "guides.connect.result"],
-    thumbnailCrop: [41, 65, 340, 82],
+    thumbnailCrop: [150, 119, ...thumbnailSize],
     pictures: [
-      picture("connect-workspace", "guides.connect.start", 322, "guides.picture.connect-workspace"),
-      picture("connect-progress", "guides.connect.access", 350, "guides.picture.connect-progress"),
+      picture("connect-workspace", "guides.connect.start", 322, "guides.picture.connect-workspace", 289),
+      picture("connect-progress", "guides.connect.access", 389, "guides.picture.connect-progress", 418),
     ],
     steps: [
       {

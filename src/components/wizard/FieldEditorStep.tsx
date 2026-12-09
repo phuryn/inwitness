@@ -866,15 +866,17 @@ export function FieldEditorStep() {
                       onPointerUp={handlePointerUp}
                       onPointerCancel={handlePointerUp}
                     >
-                      <span className="hb-fbox-label">
-                        {tool ? <Icon name={tool.icon} size="sm" /> : null}
-                        {field.type !== "checkbox" ? (
-                          <span>{tool ? t(tool.labelKey) : field.type}</span>
+                      <span className="hb-placed-field-content">
+                        <span className="hb-fbox-label">
+                          {tool ? <Icon name={tool.icon} size="sm" /> : null}
+                          {field.type !== "checkbox" ? (
+                            <span>{tool ? t(tool.labelKey) : field.type}</span>
+                          ) : null}
+                        </span>
+                        {owner ? (
+                          <span className="hb-fbox-chip"><span>{owner.initials}</span></span>
                         ) : null}
                       </span>
-                      {owner ? (
-                        <span className="hb-fbox-chip">{owner.initials}</span>
-                      ) : null}
 
                       {isSelected ? (
                         <span

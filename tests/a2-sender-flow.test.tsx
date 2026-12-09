@@ -1,8 +1,11 @@
+import { readFileSync } from "node:fs";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PDFDocument } from "pdf-lib";
+import { parse } from "postcss";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AgreementDetailView } from "@/components/agreements/AgreementDetailView";
+import { TemplateFieldEditor } from "@/components/templates/TemplateFieldEditor";
 import { UseTemplateForm } from "@/components/templates/UseTemplateForm";
 import { DocumentsAndPeopleStep } from "@/components/wizard/DocumentsAndPeopleStep";
 import { FieldEditorStep } from "@/components/wizard/FieldEditorStep";
@@ -15,6 +18,16 @@ import { DRAWN_FIELD_VALUE, drawingPath, type DrawingStrokes } from "@/lib/domai
 const pushMock = vi.fn();
 const replaceMock = vi.fn();
 let currentSearchParams = new URLSearchParams();
+
+const kit = parse(readFileSync("design/kit.css", "utf8"));
+
+function kitRule(selector: string) {
+  const declarations = new Map<string, string>();
+  kit.walkRules(selector, (rule) => {
+    rule.walkDecls((declaration) => { declarations.set(declaration.prop, declaration.value); });
+  });
+  return declarations;
+}
 
 const { loadPdfDocumentMock, startRenderPdfPageToCanvasMock } = vi.hoisted(
   () => ({
@@ -96,6 +109,59 @@ describe("Stage A2 sender flow", () => {
     </DataProvider>);
     const role = within(screen.getByRole("group", { name: "Client" }));
     expect(role.getByText(person.name).nextElementSibling).toHaveTextContent(person.email);
+  });
+
+  it("keeps a template checkbox label ahead of its role chip at the minimum field width", async () => {
+    const pdf = await PDFDocument.create();
+    pdf.addPage();
+    const bytes = await pdf.save();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => bytes }));
+    try {
+      render(<TemplateFieldEditor workspace="brightline" document={{ name: "Template.pdf", url: "/template.pdf" }}
+        definition={{ signInOrder: false, values: [], roles: [{ id: "client", label: "Client", kind: "signer" }],
+          fields: [{ id: "checkbox", type: "checkbox", label: "A", signerId: "client", required: true,
+            rect: { page: 1, x: 50, y: 80, width: 26, height: 26 } }],
+        }} disabled={false} onChange={vi.fn()} />);
+
+      const chip = await screen.findByTitle("Client");
+      const field = chip.closest("button")!;
+      expect(field).toHaveStyle({ width: "26px" });
+      const label = within(field).getByText("A");
+      expect(label.parentElement).toHaveClass("hb-placed-field-content");
+      expect(label.parentElement).toBe(chip.parentElement);
+      fireEvent.click(field);
+      expect(field).toHaveAttribute("aria-pressed", "true");
+      expect(kitRule(".hb-placed-field-content").get("overflow")).toBe("hidden");
+      expect(kitRule(".hb-placed-field-content>.hb-fbox-label").get("flex-shrink")).toBe("0");
+      expect(kitRule(".hb-placed-field-content>.hb-fbox-chip").get("min-inline-size")).toBe("0");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("clips the selected send checkbox content and keeps its resize handle outside that clip", async () => {
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const document = await store.agreements.createSampleDocument!("fernhill");
+    const draft = await store.agreements.createDraft({ title: "Adjacent checkboxes", documentId: document.id });
+    await store.agreements.updateDraft(draft.id, { fields: [50, 79].map((x, index) => ({
+      id: `checkbox-${index}`, type: "checkbox", signerId: draft.signers[0].id, required: true,
+      rect: { page: document.pageCount, x, y: 80, width: 26, height: 26 },
+    })) });
+    currentSearchParams = new URLSearchParams(`draft=${draft.id}`);
+    render(<DataProvider store={store}><FieldEditorStep /></DataProvider>);
+
+    const [left, right] = await screen.findAllByRole("button", { name: `Checkbox — ${draft.signers[0].name}` });
+    fireEvent.click(left);
+    const content = within(left).getByText(draft.signers[0].initials).closest(".hb-fbox-chip")?.parentElement;
+    const handle = left.querySelector(".hb-resize-handle");
+    expect(content).toHaveClass("hb-placed-field-content");
+    expect(content?.parentElement).toBe(left);
+    expect(handle?.parentElement).toBe(left);
+    expect(kitRule(".hb-placed-field-content").get("overflow")).toBe("hidden");
+    expect(kitRule(".hb-placed-field:has(>.hb-resize-handle)").get("overflow")).toBe("visible");
+    fireEvent.click(right);
+    expect(left).not.toHaveClass("hb-placed-field-selected");
+    expect(right).toHaveClass("hb-placed-field-selected");
   });
 
   it("shows every signer's and copy recipient's email in an ordinary draft's Review", async () => {

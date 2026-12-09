@@ -159,8 +159,10 @@ export function TemplateFieldEditor({ workspace, document, definition, onChange,
               data-signer={role ? (roleIndex % 4) + 1 : undefined}
               aria-pressed={selected} style={pdfRectToViewportRect(item.rect, pageSize, scale)}
               onClick={() => setSelectedId(item.id)}>
-              <span className="hb-fbox-label">{label(item)}</span>
-              {role && <span className="hb-fbox-chip hb-fbox-role" title={role.label}><span>{role.label}</span></span>}
+              <span className="hb-placed-field-content">
+                <span className="hb-fbox-label">{label(item)}</span>
+                {role && <span className="hb-fbox-chip hb-fbox-role" title={role.label}><span>{role.label}</span></span>}
+              </span>
             </button>;
           })}
         </div>}

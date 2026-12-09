@@ -29,11 +29,17 @@ export function MemberHomeButton({ secondary = false }: { secondary?: boolean })
     getClientSnapshot,
     getServerSnapshot
   );
+  const label = t(likelySignedIn ? "public.nav.openAgreements" : "public.nav.signIn");
+  const compact = secondary && likelySignedIn;
 
   return (
     /* eslint-disable-next-line @next/next/no-html-link-for-pages -- Plain anchor avoids prefetching dynamic member home on public pages. */
-    <a href="/agreements" className={secondary ? "hb-btn hb-btn-secondary" : "hb-btn hb-btn-primary"}>
-      {likelySignedIn ? t("public.nav.openAgreements") : t("public.nav.signIn")}
+    <a href="/agreements" className={secondary ? "hb-btn hb-btn-secondary" : "hb-btn hb-btn-primary"}
+      aria-label={compact ? label : undefined}>
+      {compact ? <>
+        <span className="hb-member-home-label">{label}</span>
+        <span className="hb-member-home-compact">{t("public.nav.agreementsCompact")}</span>
+      </> : label}
     </a>
   );
 }

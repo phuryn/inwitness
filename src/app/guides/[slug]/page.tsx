@@ -48,7 +48,7 @@ export default async function GuidePage(props: GuidePageProps) {
       <div className="hb-crumbs">
         <Link href={guidesIndex.path} className="hb-link">{t(guidesIndex.title)}</Link>
       </div>
-      <article className={`hb-prose hb-guide-article${guide.numberedSteps ? " hb-guide-numbered" : ""}`} aria-labelledby="guide-title">
+      <article className="hb-prose hb-guide-article" aria-labelledby="guide-title">
         <h1 className="hb-h1" id="guide-title">{title}</h1>
         <section className="hb-guide-overview" aria-labelledby="guide-overview">
           <h2 id="guide-overview">{t("guides.overview")}</h2>
@@ -59,9 +59,9 @@ export default async function GuidePage(props: GuidePageProps) {
             </div>)}
           </dl>
         </section>
-        {guide.steps.map((step) => (
+        {guide.steps.map((step, index) => (
           <section className="hb-stack-sm hb-guide-step" key={step.title}>
-            <h2>{t(step.title)}</h2>
+            <h2><span className="hb-guide-step-number" aria-hidden="true">{index + 1}</span>{t(step.title)}</h2>
             {step.paragraphs.map((paragraph) => (
               <GuideParagraph key={paragraph} guide={guide} text={t(paragraph)} />
             ))}
