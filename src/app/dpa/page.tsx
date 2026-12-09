@@ -14,7 +14,7 @@ export default function DataProcessingAgreement() {
     <LegalSection heading="dpa.confidentialityHeading" paragraphs={["dpa.confidentiality"]} />
     <LegalSection heading="dpa.securityHeading" paragraphs={["dpa.safety", "dpa.integrity", "dpa.resilience"]} />
     <LegalSection heading="dpa.subprocessorsHeading" paragraphs={["dpa.subprocessors", "dpa.subprocessorObligations", "dpa.transfers"]} />
-    <p><Link className="hb-link" href="/privacy#sub-processors">{t("public.footer.processors")}</Link></p>
+    <p><Link className="hb-link" href="/sub-processors">{t("public.footer.processors")}</Link></p>
     <LegalSection heading="dpa.rightsHeading" paragraphs={["dpa.rights"]} />
     <LegalSection heading="dpa.helpHeading" paragraphs={["dpa.help", "dpa.breaches"]} />
     <LegalSection heading="dpa.endHeading" paragraphs={["dpa.end", "dpa.export", "dpa.backups", "legal.mailRetention"]} />

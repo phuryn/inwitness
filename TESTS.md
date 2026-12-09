@@ -71,7 +71,7 @@ Playwright runs across two profiles (`390-light` phone and `1280-dark` desktop) 
   - First-run checklist, practice sample signing, organization branding, and sending allowance refusal
   - Agreement erasure, email abuse reporting, sending pause, final ZIP export, and organization closure
   - Legacy oversized PDF rendering via Storage redirect
-- **`public-launch.spec.ts`:** passive public pages (`/`, `/privacy`, `/terms`, `/dpa`, `/sub-processors`, `/how-signing-works`, `/support`, `/report/invalid`), public footer groups and targets, zero non-essential cookies/storage, logo right-click brand menu and ZIP verification, web manifest, icons, and `/health`. The guides index and articles check raw metadata, index-to-article navigation and single-column reflow at the 320 px floor.
+- **`public-launch.spec.ts`** covers passive public pages and footer groups, public header and phone menu destinations at 390 and 1280 px, 320 px fit, mouse and keyboard dismissal, focus and scroll, cookie-selected account actions, and the shared landing and pricing allowance. It also checks zero non-essential browser storage, the logo context menu and ZIP, manifest, icons, health, and guide metadata and reflow. **`public-header.test.tsx`** pins destination order, active links, fragment-free header and footer links, and the signed-in actions.
 - **`signing-demo.spec.ts`:** anonymous `/try`, including consent, typing or drawing a signature, and the sample PDF and certificate. Opening the privacy policy in a new tab preserves the checked consent.
 - **`publish.spec.ts`:** `/ready`, `/health`, and anonymous `/api/internal/drain-email` refusal (404).
 

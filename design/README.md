@@ -27,7 +27,7 @@ Source Sans 3, a humanist sans, reads warmly at small sizes and has true tabular
 - `hb-site-foot-map` places Product, Help and Legal beside the Inwitness name and tagline, with a ruled copyright bar below. On phones the brand stacks above Product and Help, and Legal spans both columns. The member, signer and sign-in links wrap in `hb-site-foot-links`, with copyright beside them on desktop and below them on phones.
 - `hb-prose-index` gives guide titles full-height link targets. `hb-guide-thumb` uses the full width inside each padded frame and shows the top of tall previews. The thumbnail sits above the title on phones and beside it on desktop. `hb-guide-picture` sizes the article pictures and `hb-guide-image-link` opens the displayed crop at 2× in the current theme.
 - `hb-guide-overview`, `hb-guide-flow`, `hb-guide-legend` and `hb-guide-note` group prerequisites, ordered actions, status chips and notes. Flow lines use neutral ink and run vertically on phones. `hb-guide-step-number` puts the step number in every guide heading.
-- The public header keeps actions on one line. The signed-in button uses the compact “Agreements” label on narrow screens so the full product lockup fits at 320 px.
+- The public header keeps the full product lockup and account actions on one line. The phone row fits at 320 px with **Start free** and the **Menu** button. **Sign in** moves into the sheet below 360 px.
 - `hb-brand-tiles` and `hb-brand-preview` show logo variants on fixed light and dark grounds, stacked at 640 px and below. `hb-brand` draws a full-width divider between sections. Both `hb-brand-download` sections put file metadata directly under the heading. `hb-brand-colours` lays out swatches and their hex values. The assets page reads both grounds and both accent colours from the theme token declarations.
 
 ## What changed and why
@@ -103,7 +103,9 @@ Everyone reuses the Agreement rail and list rows. The confirmation uses the exis
 
 ### Public landing page
 
-- The public header uses Start free as its primary action and keeps the sign-in or member-home link as secondary. On phones the links hide and the member-home label can wrap within its button.
+- **Public navigation, 9 Dec 2026.** The desktop header shows six flat links while they fit, following rules 1 and 3 of *Public header navigation for small SaaS products*. Rule 8 gives Pricing its own page so visitors can find the sending allowance and what is free. Rule 9 keeps global destinations page-based. Rule 10 puts the Sign in text link beside the single boxed Start free action. The cookie-indicated member state shows Agreements as the primary action.
+- The phone row combines the primary action with an icon-only Menu control under rule 2. Its accessible name is “Menu”. Rules 6 and 7 guide the full-height native modal dialog, which contains flat links, a labelled theme row under rule 12, and the account actions. The sheet uses the kit's 44 px controls, blocks background interaction and scrolling, and restores trigger focus on dismissal. Desktop and sheet links underline the current page in neutral ink.
+- The browser floor for the public navigation is Safari 17 and Chrome or Edge 114. The sheet uses the native dialog top layer and the kit's `hb-site-menu` modifier. The `hb-site-icon` modifier draws the header and sheet icon controls on the surrounding surface.
 - The landing page composes the hero, section, card, numbered step and disclosure primitives. Its illustrations use native WebP density variants and follow the same explicit and device theme selectors as the toggle. The proof illustration opens the full-size image. If the hero illustration is unavailable, the certificate preview sits on a neutral desk and is capped by `--hb-landing-sample-max`.
 - The signature forms diagram uses the kit’s ink, surface and edge tokens. Its accent identifies the form Inwitness provides. The diagram stacks at phone widths to preserve its label size.
 

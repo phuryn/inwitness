@@ -28,7 +28,7 @@ Release 1 covers five phases (P1 to P5, plus the drawn-signature and handwriting
 
 - Clerk member invitations and removal handling, admin-wide **Everyone** and folder visibility, and admin **Take over as sender** with activity and notification routing.
 - Shared daily/monthly sending allowances with milestone alerts, first-run checklist and practice sample signing, and organization branding (logo, address, company number) on signing surfaces and certificates.
-- Public landing page, legal pages (`/privacy`, `/terms`, `/dpa`), agreement erasure, admin final ZIP export and workspace closure, email abuse reporting (`/report/[token]`), and operator sending pause. The former `/sub-processors` route redirects to the privacy policy's sub-processors section.
+- Public landing page, legal pages (`/privacy`, `/terms`, `/dpa`, `/sub-processors`), agreement erasure, admin final ZIP export and workspace closure, email abuse reporting (`/report/[token]`), and operator sending pause.
 
 ## Signing adoption release (Done)
 

@@ -27,6 +27,7 @@ vi.mock("next/navigation", () => ({
     push: pushMock,
     replace: vi.fn(),
   }),
+  usePathname: () => "/",
   useSearchParams: () => currentSearchParams,
 }));
 
@@ -104,7 +105,7 @@ describe("Stage A1 screens", () => {
     const signInLinks = screen.getAllByRole("link", { name: /^Sign in$/i });
     expect(signInLinks).toHaveLength(1);
     for (const link of signInLinks) {
-      expect(link).toHaveAttribute("href", "/agreements");
+      expect(link).toHaveAttribute("href", "/sign-in");
     }
 
     const hero = within(screen.getByRole("region", { name: /free e-signature/ }));
@@ -138,9 +139,9 @@ describe("Stage A1 screens", () => {
     for (const image of within(signerJourney).getAllByRole("img")) expect(image).toHaveAttribute("loading", "lazy");
     expect(screen.getAllByRole("link", { name: "Open the full-size sample certificate" }).map((link) => link.getAttribute("href")))
       .toEqual([landingPictures.certificate?.light.twoX, landingPictures.certificate?.dark.twoX]);
-    for (const link of screen.getAllByRole("link", { name: "Sub-processors" })) {
-      expect(link).toHaveAttribute("href", "/privacy#sub-processors");
-    }
+    expect(within(screen.getByRole("contentinfo")).getByRole("link", { name: "Sub-processors" }))
+      .toHaveAttribute("href", "/sub-processors");
+    expect(pricing.getByRole("link", { name: "See pricing details" })).toHaveAttribute("href", "/pricing");
     expect(screen.getAllByRole("link", { name: "How signing works" }).every((link) =>
       link.getAttribute("href") === "/how-signing-works")).toBe(true);
   });
@@ -183,9 +184,9 @@ describe("Stage A1 screens", () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/Supabase Pro daily backups for up to 7 days/)).toBeInTheDocument();
     expect(within(screen.getByRole("contentinfo")).getAllByRole("link").map((link) => link.getAttribute("href")))
-      .toEqual(["/try", "/how-signing-works", "/guides/connect-chatgpt-or-claude", "/brand", "/guides", "/support",
+      .toEqual(["/try", "/how-signing-works", "/pricing", "/guides/connect-chatgpt-or-claude", "/brand", "/guides", "/support",
         "https://status.staygreen.io/inwitness", "https://github.com/phuryn/inwitness",
-        "/privacy", "/terms", "/dpa", "/privacy#sub-processors"]);
+        "/privacy", "/terms", "/dpa", "/sub-processors"]);
     unmount();
 
     render(<TermsPage />);
@@ -220,10 +221,10 @@ describe("Stage A1 screens", () => {
       .toHaveAttribute("href", "/dpa");
   });
 
-  it("links to the provider section from the data processing agreement", () => {
+  it("links to the sub-processors page from the data processing agreement", () => {
     render(<DataProcessingAgreement />);
     expect(within(screen.getByRole("main")).getByRole("link", { name: "Sub-processors" }))
-      .toHaveAttribute("href", "/privacy#sub-processors");
+      .toHaveAttribute("href", "/sub-processors");
     expect(screen.getByText(t("legal.mailRetention"))).toBeVisible();
   });
 

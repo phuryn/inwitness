@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { unzipSync } from "fflate";
+import { t } from "../../src/i18n";
 import { captureBrandMenu, productLogo } from "./brand-menu";
 
 const directory = process.env.S1A_CAPTURE_DIR
@@ -12,7 +13,7 @@ const legal = [
   ["/privacy", "Privacy policy"],
   ["/terms", "Terms of service"],
   ["/dpa", "Data processing agreement"],
-  ["/privacy#sub-processors", "Sub-processors"],
+  ["/sub-processors", "Sub-processors"],
 ] as const;
 const essentialCookies = /^(?:inwitness-theme|__clerk_(?:db_jwt(?:_[A-Za-z0-9]+)?|redirect_count|handshake)|__client(?:_uat)?(?:_[A-Za-z0-9]+)?|__session(?:_[A-Za-z0-9]+)?)$/u;
 
@@ -25,7 +26,7 @@ async function storage(page: Page) {
 
 const githubUrl = "https://github.com/phuryn/inwitness";
 const publicFooter = {
-  Product: ["/try", "/how-signing-works", "/guides/connect-chatgpt-or-claude", "/brand"],
+  Product: ["/try", "/how-signing-works", "/pricing", "/guides/connect-chatgpt-or-claude", "/brand"],
   Help: ["/guides", "/support", statusUrl, githubUrl],
   Legal: legal.map(([href]) => href),
 };
@@ -34,7 +35,7 @@ test("P5 public pages share the site footer, use no browser storage and lead to 
   await mkdir(directory, { recursive: true });
   const targets = [
     ["/", "Inwitness: free e-signature for small organizations"],
-    ...legal.filter(([path]) => !path.includes("#")),
+    ...legal,
     ["/how-signing-works", "How this was signed"],
     ["/try", "Agree to sign electronically"],
     ["/support", "Support"],
@@ -124,9 +125,8 @@ test("P5 public pages share the site footer, use no browser storage and lead to 
     return svg.documentElement.localName === "svg" && !svg.querySelector("parsererror");
   }, await icon.text())).toBe(true);
   const banner = page.getByRole("banner");
-  await expect(banner.getByRole("link", { name: /^(Help|Guides|Support)$/u })).toHaveCount(0);
   await captureBrandMenu(page, "public", true);
-  await expect(banner.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/agreements");
+  await expect(banner.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/sign-in");
   await expect(banner.getByRole("link", { name: "Start free" })).toHaveAttribute("href", "/sign-up");
   await expect(page.locator("#pricing").getByText("500 agreements a month, 50 a day", { exact: true })).toBeVisible();
   const hero = page.getByRole("region", { name: "Inwitness: free e-signature for small organizations" });
@@ -156,14 +156,13 @@ test("P5 public pages share the site footer, use no browser storage and lead to 
   }
 });
 
-test("the old sub-processors URL permanently redirects to the table in the public privacy policy", async ({ page }) => {
-  const redirect = await page.request.get("/sub-processors", { maxRedirects: 0 });
-  expect(redirect.status()).toBe(308);
-  expect(redirect.headers().location).toBe("/privacy#sub-processors");
-
-  await page.goto("/sub-processors");
-  await expect(page).toHaveURL(/\/privacy#sub-processors$/u);
+test("the sub-processors page shows the provider table and links to the privacy policy", async ({ page }) => {
+  const response = await page.goto("/sub-processors");
+  expect(response?.status()).toBe(200);
+  await expect(page.getByRole("heading", { name: "Sub-processors", level: 1 })).toBeVisible();
   await expect(page.getByRole("table", { name: "Sub-processors" })).toBeVisible();
+  await page.getByRole("main").getByRole("link", { name: "Privacy policy" }).click();
+  await expect(page).toHaveURL("/privacy");
   await expect(page.getByRole("heading", { name: "Sign in with Google" })).toBeVisible();
   await expect(page.getByText(/openid, email, profile/)).toBeVisible();
 });
@@ -273,24 +272,25 @@ test("guide picture popups follow the field editor and workspace drawer breakpoi
   }
 });
 
-test("the signed-in public header fits phone widths", async ({ page }) => {
+test("the signed-in public header and menu show a single primary agreement link", async ({ page }) => {
   // The public header uses this Clerk marker to select its signed-in label.
   await page.addInitScript(() => { document.cookie = "__client_uat=1; path=/"; });
   await page.goto("/guides");
   await page.evaluate(() => document.fonts.ready);
-  const banner = page.getByRole("banner");
-  const home = banner.getByRole("link", { name: "Go to agreements", exact: true });
-  const start = banner.getByRole("link", { name: "Start free", exact: true });
-  await expect(home).toBeVisible();
-  for (const width of [320, 360, 380, 399, 400, 414, 430]) {
-    await page.setViewportSize({ width, height: 844 });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-    await expect(home.getByText(width < 400 ? "Agreements" : "Go to agreements", { exact: true })).toBeVisible();
-    await expect(start).toBeInViewport({ ratio: 1 });
+  const header = page.getByRole("banner");
+  const home = header.getByRole("link", { name: "Agreements", exact: true });
+  await expect(home).toHaveAttribute("href", "/agreements");
+  await expect(home).toBeInViewport({ ratio: 1 });
+  await expect(header.getByRole("link", { name: /^(Sign in|Start free)$/u })).toHaveCount(0);
+  if (page.viewportSize()!.width === 390) {
+    await header.getByRole("button", { name: "Menu", exact: true }).click();
+    const menu = page.getByRole("dialog", { name: "Menu" });
+    await expect(menu.getByRole("link", { name: "Go to agreements" })).toHaveAttribute("href", "/agreements");
+    await expect(menu.getByRole("link", { name: /^(Sign in|Start free)$/u })).toHaveCount(0);
   }
 });
 
-test("landing sections have working anchors and fit narrow viewports", async ({ page }) => {
+test("landing sections stay in place and the public header fits at 320 pixels", async ({ page }) => {
   await page.goto("/");
   const sections = [
     ["hero", "Inwitness: free e-signature for small organizations"],
@@ -306,19 +306,114 @@ test("landing sections have working anchors and fit narrow viewports", async ({ 
   for (const [anchor, heading] of sections) {
     await expect(page.getByRole("region", { name: heading, exact: true })).toHaveAttribute("id", anchor);
   }
-  const navigation = page.getByRole("navigation", { name: "Public navigation", includeHidden: true });
-  for (const [label, anchor] of [["For signers", "signer-journey"], ["The law", "law"], ["Pricing", "pricing"], ["FAQ", "faq"]]) {
-    await expect(navigation.getByText(label, { exact: true })).toHaveAttribute("href", `/#${anchor}`);
-  }
-  await expect(navigation.getByText("Try it", { exact: true })).toHaveAttribute("href", "/try");
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await page.evaluate(() => document.fonts.ready);
-    await expect(navigation).toBeHidden();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    expect(await page.evaluate(() => {
+      const { scrollWidth, clientWidth } = document.documentElement;
+      return scrollWidth - clientWidth;
+    })).toBe(0);
+    const header = page.getByRole("banner");
+    await expect(header.getByRole("link", { name: "Start free" })).toBeInViewport({ ratio: 1 });
+    await expect(header.getByRole("button", { name: "Menu", exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(header.getByRole("navigation")).toHaveCount(0);
+    await expect(header.getByRole("link", { name: "Sign in" })).toHaveCount(width === 320 ? 0 : 1);
   }
   await page.getByRole("link", { name: "Try signing yourself", exact: true }).click();
   await expect(page).toHaveURL(/\/try$/);
+});
+
+test("the phone menu opens, holds focus and scroll, and closes by mouse, keyboard and navigation", async ({ page }) => {
+  test.skip(page.viewportSize()!.width !== 390, "The desktop header shows all destinations without a menu.");
+  await page.goto("/guides");
+  const trigger = page.getByRole("button", { name: "Menu", exact: true });
+  const menu = page.getByRole("dialog", { name: "Menu" });
+  const close = menu.getByRole("button", { name: "Close menu" });
+
+  await trigger.click();
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect(menu).toBeVisible();
+  expect(await menu.evaluate((dialog) => dialog.matches(":modal"))).toBe(true);
+  await expect(close).toBeFocused();
+  const initialScroll = await page.evaluate(() => window.scrollY);
+  await page.mouse.wheel(0, 500);
+  await expect(page.locator("html")).toHaveCSS("overflow-y", "hidden");
+  expect(await page.evaluate(() => window.scrollY)).toBe(initialScroll);
+  expect(await menu.getByRole("link").or(menu.getByRole("button")).evaluateAll((controls) =>
+    controls.every((control) => control.getBoundingClientRect().height >= 44))).toBe(true);
+  await close.click();
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+  await trigger.click();
+  await expect(menu.getByRole("link", { name: "Guides" })).toHaveAttribute("aria-current", "page");
+  await menu.getByRole("link", { name: "Pricing" }).click();
+  await expect(menu).toBeHidden();
+  await expect(page).toHaveURL("/pricing");
+  await trigger.click();
+  await expect(menu.getByRole("link", { name: "Pricing" })).toHaveAttribute("aria-current", "page");
+});
+
+test("every visible header or menu link reaches a dedicated page heading", async ({ page }) => {
+  const phone = page.viewportSize()!.width === 390;
+  const targets = [
+    ["Inwitness", "/", t("landing.hero.heading")],
+    ["Try it", "/try", t("sign.consent.heading")],
+    ["How it works", "/how-signing-works", t("proof.how")],
+    ["For signers", "/for-signers", t("landing.nav.signers")],
+    ["The law", "/the-law", t("landing.law.heading")],
+    ["Guides", "/guides", t("guides.title")],
+    ["Pricing", "/pricing", t("landing.nav.pricing")],
+    ["Sign in", "/sign-in", t("signin.heading")],
+    ["Start free", "/sign-up", t("signup.heading")],
+  ] as const;
+  for (const [label, href, heading] of targets) {
+    await page.goto(href === "/guides" ? "/pricing" : "/guides");
+    const header = page.getByRole("banner");
+    const trigger = header.getByRole("button", { name: "Menu", exact: true });
+    if (phone) await trigger.click();
+    else {
+      await expect(trigger).toBeHidden();
+      await expect(header.getByRole("navigation").getByRole("link", { name: href === "/guides" ? "Pricing" : "Guides" }))
+        .toHaveAttribute("aria-current", "page");
+    }
+    const surface = phone ? page.getByRole("dialog", { name: "Menu" }) : header;
+    await expect(surface.getByRole("link", { name: label, exact: true })).toHaveAttribute("href", href);
+    await surface.getByRole("link", { name: label, exact: true }).click();
+    await expect(page).toHaveURL(href);
+    await expect(page.getByRole("heading", { level: 1, name: heading, exact: true })).toBeVisible();
+  }
+});
+
+test("pricing displays the configured organization limits from the same source as the landing page", async ({ page }) => {
+  const url = new URL("/rest/v1/agreement_limit_defaults?select=daily_limit,monthly_limit&singleton=eq.true",
+    process.env.SUPABASE_URL);
+  const response = await page.request.get(url.href, { headers: { apikey: process.env.SUPABASE_SECRET_KEY! } });
+  expect(response.ok()).toBe(true);
+  const [{ daily_limit: daily, monthly_limit: monthly }] = await response.json();
+  expect(typeof daily).toBe("number");
+  expect(typeof monthly).toBe("number");
+  const limits = t("landing.pricing.limits", { daily, monthly });
+
+  await page.goto("/");
+  const pricing = page.locator("#pricing");
+  await expect(pricing.getByText(limits, { exact: true })).toBeVisible();
+  await pricing.getByRole("link", { name: "See pricing details" }).click();
+  await expect(page).toHaveURL("/pricing");
+  await expect(page.getByRole("main").getByText(limits, { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Contact support" })).toHaveAttribute("href", "/support");
 });
 
 test("landing artwork follows the system theme and both explicit theme overrides", async ({ page }) => {
@@ -333,7 +428,10 @@ test("landing artwork follows the system theme and both explicit theme overrides
     await expect(page.locator("#signer-journey .hb-landing-picture img:visible")).toHaveCount(6);
 
     const override = scheme === "light" ? "dark" : "light";
+    const phone = page.viewportSize()!.width === 390;
+    if (phone) await page.getByRole("button", { name: "Menu", exact: true }).click();
     await page.getByRole("button", { name: "Switch colour theme", exact: true }).click();
+    if (phone) await page.getByRole("button", { name: "Close menu" }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", override);
     await expect(visibleHero).toHaveAttribute("data-picture-theme", override);
     await expect(visibleProof).toHaveAttribute("href", new RegExp(`pic-04-certificate-proof-${override}@2x\\.webp$`));

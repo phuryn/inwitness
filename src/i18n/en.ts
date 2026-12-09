@@ -280,7 +280,9 @@ export const en = {
   "common.fieldMany": "{count} fields",
 
   // Shared public chrome
-  "public.nav.howItWorks": "How signing works",
+  "public.nav.howItWorks": "How it works",
+  "public.nav.menu": "Menu",
+  "public.nav.closeMenu": "Close menu",
   "public.nav.sampleWorkspace": "Sample workspace",
   "public.nav.startFree": "Start free",
   "public.nav.signIn": "Sign in",
@@ -1525,6 +1527,10 @@ export const en = {
   "landing.pricing.feature.branding": "Your logo and company details on signing emails and the certificate",
   "landing.pricing.feature.proof": "Sealed PDF and certificate of completion",
   "landing.pricing.note": "Only a free version exists today. There is no trial that ends and no per-seat fee.",
+  "pricing.description": "See what Inwitness includes for free, how the shared sending limits work and what you can sign without an account.",
+  "pricing.detailsLink": "See pricing details",
+  "pricing.questions": "Questions?",
+  "pricing.contact": "Contact support",
   "landing.faq.account.answer": "Outside signers need no account. A colleague signs inside Inwitness if invited at a verified address on their workspace account. An unverified alias gets the same personal link as any outside signer.",
   "landing.faq.signature.answer": "Yes. Draw with a finger, pen or mouse, or choose from up to eight handwriting styles, depending on the name and initials.",
   "landing.faq.reader.question": "Why might my PDF reader say the seal’s validity is unknown?",

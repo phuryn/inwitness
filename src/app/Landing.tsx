@@ -8,9 +8,10 @@ import { Icon } from "@/components/ui/Icon";
 import { joinNames, t } from "@/i18n";
 import { mcpFaqCapabilities } from "@/i18n/en";
 import { connectGuidePath } from "@/lib/guide-paths";
-import { landingPictures, type LandingPictureId } from "./landing-pictures";
+import type { AgreementLimits } from "@/lib/data/real/public-agreement-limits";
+import { LandingPictureFigure, LawDetails, PricingPlan, SignerJourneyDetails, StartFree, StepHeading } from "./landing-content";
+import { landingPictures } from "./landing-pictures";
 
-const signerSteps = ["email", "consent", "fields", "signature", "finish", "delivery"] as const;
 const senderSteps = ["people", "fields", "review"] as const;
 const capabilities = [
   { id: "library", icon: "library" },
@@ -19,45 +20,13 @@ const capabilities = [
   { id: "company", icon: "building" },
 ] as const;
 const proofPoints = ["seal", "fingerprint", "evidence"] as const;
-const planFeatures = ["uploads", "signers", "library", "workflow", "branding", "proof"] as const;
 const privacyLinks = [
   ["/privacy", "policy"],
   ["/dpa", "dpa"],
-  ["/privacy#sub-processors", "processors"],
+  ["/sub-processors", "processors"],
 ] as const;
 
-type Limits = { daily: number; monthly: number };
 type UploadLimits = { megabytes: number; pages: number };
-
-function LandingPictureFigure({ id }: { id: LandingPictureId }) {
-  const picture = landingPictures[id];
-  if (!picture) return null;
-
-  return <figure className="hb-landing-picture">
-    {(["light", "dark"] as const).map((theme) => {
-      const { oneX, twoX } = picture[theme];
-      const fullSize = id === "certificate";
-      const image = (
-        // eslint-disable-next-line @next/next/no-img-element -- The manifest serves pre-encoded WebP density variants.
-        <img key={theme} src={oneX} srcSet={`${oneX} 1x, ${twoX} 2x`} data-picture-theme={fullSize ? undefined : theme}
-          width={picture.width} height={picture.height} alt={t(picture.alt)}
-          loading={id === "hero" ? "eager" : "lazy"} decoding="async" />
-      );
-      return fullSize
-        ? <a key={theme} href={twoX} data-picture-theme={theme} className="hb-link" aria-label={t("landing.pictures.openCertificate")}>
-            {image}
-            <span className="hb-tap-link">{t("landing.pictures.openCertificate")}</span>
-          </a>
-        : image;
-    })}
-  </figure>;
-}
-
-function StartFree({ arrow = false }: { arrow?: boolean }) {
-  return <Link href="/sign-up" prefetch={false} className="hb-btn hb-btn-primary">
-    {t("landing.hero.primaryCta")}{arrow && <Icon name="arrowRight" />}
-  </Link>;
-}
 
 function LandingSection({ id, heading, children }: { id: string; heading: string; children: ReactNode }) {
   return <section id={id} className="hb-landing-band" aria-labelledby={`${id}-heading`}>
@@ -68,14 +37,7 @@ function LandingSection({ id, heading, children }: { id: string; heading: string
   </section>;
 }
 
-function StepHeading({ step, children }: { step: number; children: ReactNode }) {
-  return <h3 className="hb-h2 hb-landing-step-heading">
-    <span className="hb-landing-step-number" aria-hidden="true">{step}</span>
-    {children}
-  </h3>;
-}
-
-function Hero({ limits }: { limits?: Limits }) {
+function Hero({ limits }: { limits?: AgreementLimits }) {
   return <section id="hero" className="hb-landing-band" aria-labelledby="landing-hero">
     <div className="hb-landing-inner hb-hero-band">
       <div className="hb-hero-copy">
@@ -106,21 +68,6 @@ function Hero({ limits }: { limits?: Limits }) {
       )}
     </div>
   </section>;
-}
-
-function SignerJourney() {
-  return <LandingSection id="signer-journey" heading={t("landing.signer.heading")}>
-    <p className="hb-landing-intro">{t("landing.signer.identity")}</p>
-    <ol className="hb-step-grid" role="list">
-      {signerSteps.map((id, index) => (
-        <li key={id} className="hb-card hb-landing-signer-card">
-          <LandingPictureFigure id={id} />
-          <StepHeading step={index + 1}>{t(`landing.signer.${id}.heading`)}</StepHeading>
-          <p>{t(`landing.signer.${id}.body`)}</p>
-        </li>
-      ))}
-    </ol>
-  </LandingSection>;
 }
 
 function Sending() {
@@ -168,56 +115,16 @@ function Proof() {
   </LandingSection>;
 }
 
-function Law() {
-  return <LandingSection id="law" heading={t("landing.law.heading")}>
-    <p className="hb-landing-intro">{t("landing.law.intro")}</p>
-    <div className="hb-cols-2">
-      <div className="hb-stack-xs">
-        <h3 className="hb-h2">{t("landing.law.eu.heading")}</h3>
-        <p>{t("landing.law.eu.body")}</p>
-      </div>
-      <div className="hb-stack-xs">
-        <h3 className="hb-h2">{t("landing.law.us.heading")}</h3>
-        <p>{t("landing.law.us.body")}</p>
-        <details className="hb-details">
-          <summary>{t("landing.law.us.exclusionsHeading")}<Icon name="chevronDown" /></summary>
-          <p className="hb-details-body">{t("landing.law.us.exclusions")}</p>
-        </details>
-      </div>
-    </div>
-    <div className="hb-cols-2">
-      {(["fits", "formal"] as const).map((id) => (
-        <div key={id} className="hb-stack-sm">
-          <h3 className="hb-h2">{t(`landing.law.${id}.heading`)}</h3>
-          <ul className="hb-landing-list" role="list">
-            {(["first", "second", "third"] as const).map((item) => (
-              <li key={item}><span aria-hidden="true">{id === "fits" ? "✓" : "—"}</span>{t(`landing.law.${id}.${item}`)}</li>
-            ))}
-          </ul>
-        </div>
-      ))}
-    </div>
-    <p className="hb-meta">{t("landing.law.notice")}</p>
-  </LandingSection>;
-}
-
-function Pricing({ limits }: { limits?: Limits }) {
+function Pricing({ limits }: { limits?: AgreementLimits }) {
   const email = t("landing.contact.email");
   return <LandingSection id="pricing" heading={t("landing.pricing.heading")}>
-    <div className="hb-card hb-cols-2 hb-landing-plan">
-      <div className="hb-stack-sm">
-        <p className="hb-landing-price">{t("landing.pricing.price")}</p>
-        <p className="hb-strong">{limits ? t("landing.pricing.limits", limits) : t("landing.pricing.shared")}</p>
-        <p>{t("landing.pricing.colleagues")}</p>
-        <div className="hb-row"><StartFree arrow /></div>
-      </div>
-      <ul className="hb-landing-list" role="list">
-        {planFeatures.map((id) => <li key={id}><Icon name="check" />{t(`landing.pricing.feature.${id}`)}</li>)}
-      </ul>
-    </div>
+    <PricingPlan limits={limits} />
     <div>
       <p>{t("landing.pricing.note")}</p>
-      <a className="hb-link hb-tap-link" href={`mailto:${email}`}>{t("landing.data.allowance.contact")}</a>
+      <div className="hb-row">
+        <Link className="hb-link hb-tap-link" href="/pricing">{t("pricing.detailsLink")}</Link>
+        <a className="hb-link hb-tap-link" href={`mailto:${email}`}>{t("landing.data.allowance.contact")}</a>
+      </div>
     </div>
   </LandingSection>;
 }
@@ -240,7 +147,7 @@ function DataStrip() {
   </section>;
 }
 
-function FAQ({ limits, upload }: { limits?: Limits; upload: UploadLimits }) {
+function FAQ({ limits, upload }: { limits?: AgreementLimits; upload: UploadLimits }) {
   const mcpUrl = t("landing.faq.mcp.url");
   const mcpAnswer = t("landing.faq.mcp.answer", { actions: joinNames(Object.values(mcpFaqCapabilities)) });
   const mcpGuideTitle = t("guides.connect.title");
@@ -297,10 +204,10 @@ export function Landing({ daily, monthly, upload }: { daily?: number; monthly?: 
     <PublicPageSchema path="/" name={t("landing.hero.title")} />
     <div className="hb-landing">
       <Hero limits={limits} />
-      <SignerJourney />
+      <LandingSection id="signer-journey" heading={t("landing.signer.heading")}><SignerJourneyDetails /></LandingSection>
       <Sending />
       <Proof />
-      <Law />
+      <LandingSection id="law" heading={t("landing.law.heading")}><LawDetails /></LandingSection>
       <Pricing limits={limits} />
       <DataStrip />
       <FAQ limits={limits} upload={upload} />

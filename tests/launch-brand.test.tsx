@@ -21,9 +21,9 @@ const statusUrl = "https://status.staygreen.io/inwitness";
 const githubUrl = "https://github.com/phuryn/inwitness";
 const externalDestinations = [statusUrl, githubUrl];
 const publicGroups = {
-  Product: ["/try", "/how-signing-works", "/guides/connect-chatgpt-or-claude", "/brand"],
+  Product: ["/try", "/how-signing-works", "/pricing", "/guides/connect-chatgpt-or-claude", "/brand"],
   Help: ["/guides", "/support", statusUrl, githubUrl],
-  Legal: ["/privacy", "/terms", "/dpa", "/privacy#sub-processors"],
+  Legal: ["/privacy", "/terms", "/dpa", "/sub-processors"],
 } as const;
 const footerLinks = {
   public: Object.values(publicGroups).flat(),
@@ -72,12 +72,10 @@ it("resolves every footer destination to an app route or an allow-listed externa
     for (const link of linksIn(footer.getByRole("navigation", { name: "Site" }))) {
       const href = link.getAttribute("href")!;
       if (href.startsWith("/") && !href.startsWith("//")) {
-        const [path, fragment] = href.split("#");
-        if (fragment) expect(href).toBe("/privacy#sub-processors");
-        const page = path.startsWith("/guides/")
+        const page = href.startsWith("/guides/")
           ? guideRoute
-          : `/src/app${path}/page.tsx`;
-        if (page === guideRoute) expect(registeredGuidePaths).toContain(path);
+          : `/src/app${href}/page.tsx`;
+        if (page === guideRoute) expect(registeredGuidePaths).toContain(href);
         expect(routes, href).toHaveProperty([page]);
       } else {
         expect(externalDestinations).toContain(href);

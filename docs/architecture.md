@@ -23,7 +23,8 @@ Railway runs `web`, the private `gotenberg` service and the email-drain cron in 
 |---|---|
 | `/`, `/privacy`, `/terms`, `/dpa`, `/how-signing-works` | Public. The member-home button uses Clerk's client activity cookie for its label. |
 | `/guides`, `/guides/[slug]` | Public member help in the shared public shell. The registry drives the index, guide metadata and sitemap. Unknown guide slugs return 404. |
-| `/sub-processors` | Permanent redirect to `/privacy#sub-processors`. |
+| `/sub-processors` | Public provider list shared with the privacy policy. |
+| `/for-signers`, `/the-law`, `/pricing` | Public pages that share the landing page's signing steps, legal explanation and free-plan details. |
 | `/report/[token]` | Public bearer page and same-origin action. The credential authorizes only a report against its agreement. |
 | `GET /api/organization/export` | Same-origin request from an admin of the active workspace. Streams a ZIP of completed agreement file pairs and records a completed export for the admin. |
 | `/sign-in`, `/sign-up` | Clerk components. Successful auth lands at `/agreements`. |

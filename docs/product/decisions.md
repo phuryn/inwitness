@@ -31,6 +31,7 @@ This log records key decisions made during implementation. See the [product brie
 | D27 | 9 Dec 2026 | Publish under HURYN Sp. z o.o., the entity named in the privacy policy and terms. Use it for both manifest publisher fields and the verified Developer identity. | Reopen if the publisher or legal entity changes. |
 | D28 | 9 Dec 2026 | List Inwitness everywhere by omitting `countries`. Choose Productivity with Read and Write capabilities. | Reopen if distribution needs a regional restriction or the listed capabilities change. |
 | D29 | 9 Dec 2026 | ChatGPT shares egress addresses. The deployed topology uses Railway's edge, and the repository config applies no per-IP limit to admitted `/mcp` calls. Admission and request budgets use verified user, member within workspace, and workspace keys. | Reopen if ingress or MCP rate limits change, or if shared egress is throttled. |
+| D30 | 9 Dec 2026 | Use six flat public desktop destinations, a full-height phone menu opened with native `showModal()`, and a standalone `/pricing` page. The browser floor is Safari 17 and Chrome or Edge 114. The header and sheet share the footer's destination registry. | Rules 1 and 3 of *Public header navigation for small SaaS products* favor visible flat links. Rules 2, 6 and 7 guide phone access, keyboard behavior and modality. Rules 8 and 9 make pricing and the other destinations findable as pages. Rules 10 and 12 guide the account actions and the phone theme control. |
 
 ### Member help guides
 

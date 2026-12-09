@@ -2,6 +2,7 @@ import Link from "next/link";
 import { LegalPage, LegalSection, legalMetadata } from "@/components/shell/LegalPage";
 import { t } from "@/i18n";
 import { providers } from "@/lib/legal/providers";
+import { ProcessorDetails } from "./ProcessorDetails";
 
 export const metadata = legalMetadata("/privacy", "privacy.title", "privacy.description");
 
@@ -41,27 +42,7 @@ export default function PrivacyPage() {
     <LegalSection heading="privacy.cookiesHeading" paragraphs={["privacy.themeCookie", "privacy.clerkCookies", "privacy.cloudflareCookies"]} />
 
     <h2 id="sub-processors">{t("public.footer.processors")}</h2>
-    <p>{t("processors.intro")}</p>
-    <div className="hb-table-wrap">
-      <table className="hb-table" aria-labelledby="sub-processors">
-        <thead>
-          <tr><th scope="col">{t("processors.provider")}</th><th scope="col">{t("processors.role")}</th></tr>
-        </thead>
-        <tbody>
-          {providers.filter((provider) => provider.role === "processor").map((provider) => <tr key={provider.id}>
-            <td className="hb-strong">{provider.name}</td>
-            <td>{t(provider.detail)}</td>
-          </tr>)}
-        </tbody>
-      </table>
-    </div>
-    <h2 id="other-providers">{t("processors.otherProviders")}</h2>
-    <ul aria-labelledby="other-providers">
-      {providers.filter((provider) => provider.role !== "processor").map((provider) => <li key={provider.id}>
-        <strong>{provider.name}.</strong> {t(provider.detail)}
-      </li>)}
-    </ul>
-    <p>{t("processors.other")}</p>
+    <ProcessorDetails />
     <LegalSection heading="privacy.transfersHeading" paragraphs={["privacy.locations", "privacy.timestampTransfers", "privacy.safeguards"]} />
     <ul aria-label={t("privacy.transfersHeading")}>
       {providers.map((provider) => "transfer" in provider && <li key={provider.id}>

@@ -1,6 +1,5 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { GET as redirectSubProcessors } from "@/app/sub-processors/route";
 import { providers } from "@/lib/legal/providers";
 import { en, t } from "@/i18n";
 
@@ -129,11 +128,6 @@ describe("public processing disclosures", () => {
     }
   });
 
-  it("permanently redirects the old provider URL to the privacy policy section", () => {
-    const response = redirectSubProcessors();
-    expect(response.status).toBe(308);
-    expect(response.headers.get("location")).toBe("/privacy#sub-processors");
-  });
 });
 
 it("tells Google's reviewers how Google sign-in data is used", () => {

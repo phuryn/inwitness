@@ -7,11 +7,11 @@ Next serves titles and descriptions from the English translation file. The index
 | Route | Intended discovery | Metadata data source |
 |---|---|---|
 | `/` | Indexable on production | Product title and description, WebSite and SoftwareApplication data |
-| `/privacy`, `/terms`, `/dpa`, `/how-signing-works`, `/try` | Indexable on production | Page-specific title, description and WebPage data |
+| `/privacy`, `/terms`, `/dpa`, `/sub-processors`, `/how-signing-works`, `/for-signers`, `/the-law`, `/try` | Indexable on production | Page-specific title, description and WebPage data |
+| `/pricing` | Indexable on production and included in the sitemap | Pricing title, description and WebPage data with canonical URL `https://inwitness.app/pricing` |
 | `/guides`, `/guides/[slug]` | Indexable on production | The guide registry supplies each title and summary for page and share metadata |
 | `/support` | Indexable on production | Support contacts and reporting links |
 | `/brand` | Indexable on production | Brand asset downloads and usage notes |
-| `/sub-processors` | Permanent redirect to `/privacy#sub-processors` | Canonical and other metadata come from the privacy policy |
 | `/sign-in`, `/sign-up`, member routes, bearer pages and mailbox | Noindex | Shared robots metadata and route-specific titles |
 
 Agreement titles, invitation tokens and recipient data stay out of HTML metadata.
