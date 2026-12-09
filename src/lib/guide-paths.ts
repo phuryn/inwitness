@@ -10,7 +10,7 @@ export function guidePath(slug: string): `${typeof guidesIndex.path}/${string}` 
 }
 
 export function guidePictureFile(id: string, theme: "light" | "dark", scale: 1 | 2) {
-  return `/guides/${id}-${theme}${scale === 2 ? "@2x" : ""}.webp`;
+  return `/guide-pictures/${id}-${theme}${scale === 2 ? "@2x" : ""}.webp`;
 }
 
 export const connectGuideSlug = "connect-chatgpt-or-claude";

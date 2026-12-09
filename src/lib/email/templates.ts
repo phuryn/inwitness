@@ -430,7 +430,7 @@ export function renderSigningRequestEmail(
   const signingHref = toAbsoluteAppUrl(input.appBaseUrl, input.signingUrl);
   const howSigningWorksHref = toAbsoluteAppUrl(
     input.appBaseUrl,
-    "/#how-it-works"
+    "/how-signing-works"
   );
 
   return finalizeEmail({

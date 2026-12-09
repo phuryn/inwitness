@@ -149,11 +149,20 @@ export function TemplateFieldEditor({ workspace, document, definition, onChange,
           move(selected, { ...selected.rect, page, x: (event.clientX - box.left) / scale,
             y: pageSize.height - (event.clientY - box.top) / scale - selected.rect.height });
         }}>
-          {items.filter(({ rect }) => rect.page === page).map((item) => <button key={item.id} type="button"
-            className={selectedId === item.id ? "hb-placed-field hb-placed-field-selected" : "hb-placed-field"}
-            data-signer={"type" in item ? String((signers.findIndex(({ id }) => id === item.signerId) % 4) + 1) : "4"}
-            aria-pressed={selectedId === item.id} style={pdfRectToViewportRect(item.rect, pageSize, scale)}
-            onClick={() => setSelectedId(item.id)}>{label(item)}</button>)}
+          {items.filter(({ rect }) => rect.page === page).map((item) => {
+            const signerField = "type" in item;
+            const roleIndex = signerField ? signers.findIndex(({ id }) => id === item.signerId) : -1;
+            const role = signers[roleIndex];
+            const selected = selectedId === item.id;
+            return <button key={item.id} type="button"
+              className={`hb-placed-field${signerField ? "" : " hb-placed-field-value"}${selected ? " hb-placed-field-selected" : ""}`}
+              data-signer={role ? (roleIndex % 4) + 1 : undefined}
+              aria-pressed={selected} style={pdfRectToViewportRect(item.rect, pageSize, scale)}
+              onClick={() => setSelectedId(item.id)}>
+              <span className="hb-fbox-label">{label(item)}</span>
+              {role && <span className="hb-fbox-chip hb-fbox-role" title={role.label}><span>{role.label}</span></span>}
+            </button>;
+          })}
         </div>}
       </div>
     </div>

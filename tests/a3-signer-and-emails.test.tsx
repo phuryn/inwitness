@@ -1248,14 +1248,14 @@ describe("Stage A3 four P1 emails and development preview workbench", () => {
       .map(([, href, label]) => `${label}: ${href}`);
     expect(links).toMatchInlineSnapshot(`
       [
-        "How signing works: https://app.inwitness.test/#how-it-works",
+        "How signing works: https://app.inwitness.test/how-signing-works",
         "Privacy: https://app.inwitness.test/privacy",
         "Report this email: mailto:abuse@app.inwitness.test",
       ]
     `);
     expect(invitation.text.split("\n").filter((line) => /^(How signing works|Privacy): /u.test(line))).toMatchInlineSnapshot(`
       [
-        "How signing works: https://app.inwitness.test/#how-it-works",
+        "How signing works: https://app.inwitness.test/how-signing-works",
         "Privacy: https://app.inwitness.test/privacy",
       ]
     `);
@@ -1328,13 +1328,13 @@ describe("Stage A3 four P1 emails and development preview workbench", () => {
       `${testOrigin}/sign/tok-nordhavn-sofia`
     );
     expect(bundle.signRequestBrightline.howSigningWorksHref).toBe(
-      `${testOrigin}/#how-it-works`
+      `${testOrigin}/how-signing-works`
     );
     expect(bundle.signRequestFirstRun.primaryCta?.href).toBe(
       `${testOrigin}/sign/tok-first-oliver`
     );
     expect(bundle.signRequestFirstRun.howSigningWorksHref).toBe(
-      `${testOrigin}/#how-it-works`
+      `${testOrigin}/how-signing-works`
     );
 
     // Julia's completed email links to a COMPLETED agreement matching its attachment (round 3 finding 5).

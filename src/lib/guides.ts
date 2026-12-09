@@ -16,6 +16,8 @@ export type GuidePicture = {
   height: number;
 };
 
+export type GuideThumbnailCrop = readonly [left: number, top: number, width: number, height: number];
+
 function picture(id: string, step: TranslationKey, height: number, alt: TranslationKey): GuidePicture {
   return { id, step, alt, width: 720, height };
 }
@@ -32,6 +34,7 @@ export type Guide = {
   lastModified: string;
   atGlance: readonly [need: TranslationKey, steps: TranslationKey, result: TranslationKey];
   pictures: readonly [GuidePicture, ...GuidePicture[]];
+  thumbnailCrop: GuideThumbnailCrop;
   numberedSteps?: boolean;
   steps: readonly {
     title: TranslationKey;
@@ -40,6 +43,7 @@ export type Guide = {
     note?: { tone: "tip" | "caution"; text: TranslationKey };
     legend?: readonly {
       label: TranslationKey;
+      name?: string;
       state: "bad" | "warn";
       icon: "close" | "clock";
       description: TranslationKey;
@@ -68,10 +72,11 @@ export const guides: readonly Guide[] = [
     lastModified: "2026-12-09",
     atGlance: ["guides.send.need", "guides.send.actions", "guides.send.result"],
     numberedSteps: true,
+    thumbnailCrop: [160, 177, 400, 155],
     pictures: [
       picture("send-upload", "guides.send.upload", 370, "guides.picture.send-upload"),
       picture("send-people", "guides.send.people", 440, "guides.picture.send-people"),
-      picture("send-fields", "guides.send.fields", 536, "guides.picture.send-fields"),
+      picture("send-fields", "guides.send.fields", 592, "guides.picture.send-fields"),
       picture("send-review", "guides.send.review", 380, "guides.picture.send-review"),
     ],
     steps: [
@@ -105,9 +110,10 @@ export const guides: readonly Guide[] = [
     summary: "guides.people.summary",
     lastModified: "2026-12-09",
     atGlance: ["guides.people.need", "guides.people.actions", "guides.people.result"],
+    thumbnailCrop: [40, 84, 420, 224],
     pictures: [
       picture("people-order", "guides.people.order", 364, "guides.picture.people-order"),
-      picture("people-invitation", "guides.people.invitation", 390, "guides.picture.people-invitation"),
+      picture("people-invitation", "guides.people.invitation", 470, "guides.picture.people-invitation"),
     ],
     steps: [
       { title: "guides.people.recipients", paragraphs: ["guides.people.add", "guides.people.self"] },
@@ -133,9 +139,10 @@ export const guides: readonly Guide[] = [
     summary: "guides.template.summary",
     lastModified: "2026-12-09",
     atGlance: ["guides.template.need", "guides.template.actions", "guides.template.result"],
+    thumbnailCrop: [426, 82, 254, 187],
     pictures: [
       picture("template-roles", "guides.template.create", 564, "guides.picture.template-roles"),
-      picture("template-fields", "guides.template.fields", 540, "guides.picture.template-fields"),
+      picture("template-fields", "guides.template.fields", 768, "guides.picture.template-fields"),
       picture("template-use", "guides.template.send", 548, "guides.picture.template-use"),
     ],
     steps: [
@@ -168,6 +175,7 @@ export const guides: readonly Guide[] = [
     summary: "guides.track.summary",
     lastModified: "2026-12-09",
     atGlance: ["guides.track.need", "guides.track.actions", "guides.track.result"],
+    thumbnailCrop: [40, 137, 380, 170],
     pictures: [
       picture("track-follow-up", "guides.track.followUp", 378, "guides.picture.track-follow-up"),
       picture("track-replace", "guides.track.replace", 352, "guides.picture.track-replace"),
@@ -177,7 +185,7 @@ export const guides: readonly Guide[] = [
         title: "guides.track.status",
         paragraphs: ["guides.track.open"],
         legend: [
-          { label: "closure.statusDeclined", state: "bad", icon: "close", description: "guides.track.declined" },
+          { label: "closure.statusDeclinedBy", name: "Oliver Grant", state: "bad", icon: "close", description: "guides.track.declined" },
           { label: "closure.statusVoided", state: "bad", icon: "close", description: "guides.track.voided" },
           { label: "closure.statusExpired", state: "warn", icon: "clock", description: "guides.track.expired" },
         ],
@@ -203,6 +211,7 @@ export const guides: readonly Guide[] = [
     summary: "guides.download.summary",
     lastModified: "2026-12-09",
     atGlance: ["guides.download.need", "guides.download.actions", "guides.download.result"],
+    thumbnailCrop: [41, 136, 378, 188],
     pictures: [
       picture("download-files", "guides.download.agreement", 376, "guides.picture.download-files"),
       picture("download-email", "guides.download.email", 370, "guides.picture.download-email"),
@@ -234,6 +243,7 @@ export const guides: readonly Guide[] = [
     summary: "guides.connect.summary",
     lastModified: "2026-12-09",
     atGlance: ["guides.connect.need", "guides.connect.actions", "guides.connect.result"],
+    thumbnailCrop: [41, 65, 340, 82],
     pictures: [
       picture("connect-workspace", "guides.connect.start", 322, "guides.picture.connect-workspace"),
       picture("connect-progress", "guides.connect.access", 350, "guides.picture.connect-progress"),

@@ -69,8 +69,8 @@ export default async function GuidePage(props: GuidePageProps) {
               {step.flow.map((label) => <li key={label}>{t(label)}</li>)}
             </ol>}
             {step.legend && <dl className="hb-guide-legend">
-              {step.legend.map(({ label, state, icon, description }) => <div key={label}>
-                <dt><StateTag state={state} icon={icon}>{t(label)}</StateTag></dt>
+              {step.legend.map(({ label, name, state, icon, description }) => <div key={label}>
+                <dt><StateTag state={state} icon={icon}>{t(label, name ? { name } : undefined)}</StateTag></dt>
                 <dd>{t(description)}</dd>
               </div>)}
             </dl>}

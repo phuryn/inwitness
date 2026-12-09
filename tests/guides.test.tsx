@@ -90,6 +90,11 @@ it("registers distinct pictures on real steps with four correctly sized WebP exp
   const pictures = guides.flatMap((guide) => {
     expect(guide.pictures.length).toBeGreaterThanOrEqual(2);
     expect(guide.pictures.length).toBeLessThanOrEqual(4);
+    const [left, top, width, height] = guide.thumbnailCrop;
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(top).toBeGreaterThanOrEqual(0);
+    expect(left + width).toBeLessThanOrEqual(guide.pictures[0].width);
+    expect(top + height).toBeLessThanOrEqual(guide.pictures[0].height);
     for (const picture of guide.pictures) {
       expect(guide.steps.some(({ title }) => title === picture.step), picture.id).toBe(true);
       expect(t(picture.alt).trim(), picture.id).not.toBe("");
