@@ -60,7 +60,7 @@ export default async function proxy(request: NextRequest, event: NextFetchEvent)
 
 export const config = {
   matcher: [
-    "/((?!(?:health|ready|mcp|robots\\.txt|sitemap\\.xml)/?$|\\.well-known(?:/|$)|api/(?:internal/(?:drain-email|agreement-schedule)|webhooks/postmark)/?$|_next(?:/|$)|(?:favicon\\.ico|icon\\.svg|apple-icon\\.png|social-image\\.png)$|guide-pictures/(?:send-(?:upload|people|fields|review)|people-(?:order|invitation)|template-(?:roles|fields|use)|track-(?:follow-up|replace)|download-(?:files|email|certificate)|connect-(?:workspace|progress))(?:-mobile)?-(?:light|dark)(?:@2x)?\\.webp$|(?:brand|fonts|landing|pdf-worker|samples)/[^?]*\\.(?:html?|css|js|mjs|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest|pdf)$).*)",
+    "/((?!(?:health|ready|mcp|robots\\.txt|sitemap\\.xml)/?$|\\.well-known(?:/|$)|api/(?:internal/(?:drain-email|agreement-schedule)|webhooks/postmark)/?$|_next(?:/|$)|(?:favicon\\.ico|icon\\.svg|apple-icon\\.png|social-image\\.png)$|guide-pictures/(?:(?:send-(?:upload|people|fields|review)|people-(?:order|invitation)|template-(?:roles|fields|use)|track-(?:follow-up|replace)|download-(?:files|email|certificate)|connect-(?:workspace|progress))(?:-mobile)?|(?:template-roles|connect-progress)-thumbnail)-(?:light|dark)(?:@2x)?\\.webp$|(?:brand|fonts|landing|pdf-worker|samples)/[^?]*\\.(?:html?|css|js|mjs|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest|pdf)$).*)",
     "/api((?!/(?:internal/(?:drain-email|agreement-schedule)|webhooks/postmark)/?$).*)",
     "/trpc(.*)",
   ],

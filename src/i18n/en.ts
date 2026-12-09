@@ -232,6 +232,7 @@ export const en = {
   "brand.copyLogo": "Copy logo as SVG",
   "brand.downloadLogo": "Download logo (SVG)",
   "brand.downloadDarkLogo": "Download logo for dark backgrounds (SVG)",
+  "brand.downloadDarkLogoShort": "Download dark logo (SVG)",
   "brand.downloadKit": "Download brand kit (.zip)",
   "brand.copied": "Logo copied.",
   "brand.copyFailed": "Could not copy the logo. You can download the SVG.",

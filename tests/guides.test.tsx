@@ -77,6 +77,10 @@ it("lists every registered guide with its unique URL, title and summary", () => 
     "How to connect ChatGPT or Claude",
   ]);
   expect(new Set(guides.map(({ slug }) => slug)).size).toBe(guides.length);
+  const customThumbnails: Partial<Record<string, string>> = {
+    "create-and-use-a-template": "template-roles-thumbnail",
+    "connect-chatgpt-or-claude": "connect-progress-thumbnail",
+  };
   for (const [index, guide] of guides.entries()) {
     expect(guide.slug).toMatch(/^[a-z]+(?:-[a-z]+)*$/u);
     const entry = within(entries[index]);
@@ -84,7 +88,8 @@ it("lists every registered guide with its unique URL, title and summary", () => 
     expect(entry.getByRole("link", { name: t(guide.title) })).toHaveAttribute("href", guidePath(guide.slug));
     expect(entry.getByText(t(guide.summary))).toBeVisible();
     const picture = entries[index].querySelector("picture")!;
-    expect(picture.querySelector("img")).toHaveAttribute("src", guidePictureFile(guide.pictures[0].id, "light", 1));
+    const expectedThumbnail = customThumbnails[guide.slug] ?? guide.pictures[0].id;
+    expect(picture.querySelector("img")).toHaveAttribute("src", guidePictureFile(expectedThumbnail, "light", 1));
     expect(picture.querySelector("img")).toHaveAttribute("alt", "");
   }
 });
@@ -99,7 +104,10 @@ it("registers distinct desktop and phone crops on real steps with four correctly
       expect(t(picture.alt), picture.id).not.toBe(picture.alt);
       expect(picture.mobile, picture.id).toMatchObject({ id: `${picture.id}-mobile`, width: 320 });
     }
-    return guide.pictures.flatMap((picture) => [picture, picture.mobile]);
+    return [
+      ...guide.pictures.flatMap((picture) => [picture, picture.mobile]),
+      ...(guide.thumbnail ? [guide.thumbnail] : []),
+    ];
   });
   expect(new Set(pictures.map(({ id }) => id)).size).toBe(pictures.length);
   for (const picture of pictures) {

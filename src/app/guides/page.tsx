@@ -21,7 +21,7 @@ export default function GuidesPage() {
         <ul className="hb-prose-index hb-guide-index" role="list">
           {guides.map((guide, index) => (
             <li key={guide.slug}>
-              <GuideIllustration picture={guide.pictures[0]} thumbnail eager={index === 0} />
+              <GuideIllustration picture={guide.pictures[0]} thumbnail={guide.thumbnail ?? guide.pictures[0]} eager={index === 0} />
               <div>
                 <h2><Link href={guidePath(guide.slug)} className="hb-link hb-prose-link">{t(guide.title)}</Link></h2>
                 <p className="hb-sub">{t(guide.summary)}</p>

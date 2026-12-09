@@ -4,6 +4,7 @@
 :root{
   --hb-guide-thumb:320px;
   --hb-guide-thumb-ratio:8 / 5;
+  --hb-guide-fields-crop-max:640px;
   --hb-brand-tile-h:104px;
   --hb-brand-logo-w:188px;
   --hb-mail-preview-h:44rem;

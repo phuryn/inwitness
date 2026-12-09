@@ -51,6 +51,11 @@ it("offers the same files on the brand page and previews each logo on its intend
   const menuFiles = menu.getAllByRole("menuitem").filter((item) => item.hasAttribute("download"));
   const pageFiles = main.getAllByRole("link").filter((item) => item.hasAttribute("download"));
   expect(pageFiles.map((item) => item.getAttribute("href"))).toEqual(menuFiles.map((item) => item.getAttribute("href")));
+  expect(pageFiles.map((item) => item.textContent)).toEqual([
+    "Download logo (SVG)", "Download dark logo (SVG)", "Download brand kit (.zip)",
+  ]);
+  expect(main.getByRole("heading", { name: "Logo downloads" }).nextElementSibling).toHaveTextContent(/^SVG · /u);
+  expect(main.getByRole("heading", { name: "Brand kit" }).nextElementSibling).toHaveTextContent(/^ZIP · /u);
   expect(main.getAllByRole("figure").map((figure) => {
     const img = within(figure).getByRole("img");
     return [img.getAttribute("src"), figure.textContent, img.parentElement?.style.backgroundColor];

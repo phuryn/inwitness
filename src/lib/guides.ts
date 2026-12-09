@@ -8,7 +8,7 @@ import { connectGuidePath, connectGuideSlug } from "./guide-paths";
 
 export { guidePath, guidesIndex } from "./guide-paths";
 
-type GuidePictureSize = {
+export type GuidePictureSize = {
   id: string;
   width: number;
   height: number;
@@ -48,6 +48,7 @@ export type Guide = {
   lastModified: string;
   atGlance: readonly [need: TranslationKey, steps: TranslationKey, result: TranslationKey];
   pictures: readonly [GuidePicture, ...GuidePicture[]];
+  thumbnail?: GuidePictureSize;
   steps: readonly {
     title: TranslationKey;
     paragraphs: readonly TranslationKey[];
@@ -149,6 +150,7 @@ export const guides: readonly Guide[] = [
     summary: "guides.template.summary",
     lastModified: "2026-12-09",
     atGlance: ["guides.template.need", "guides.template.actions", "guides.template.result"],
+    thumbnail: { id: "template-roles-thumbnail", width: 720, height: 367 },
     pictures: [
       picture("template-roles", "guides.template.create", 523, "guides.picture.template-roles", stackedColumns, 654),
       picture("template-fields", "guides.template.fields", 768, "guides.picture.template-fields", stackedColumns, 881),
@@ -185,7 +187,7 @@ export const guides: readonly Guide[] = [
     lastModified: "2026-12-09",
     atGlance: ["guides.track.need", "guides.track.actions", "guides.track.result"],
     pictures: [
-      picture("track-follow-up", "guides.track.followUp", 343, "guides.picture.track-follow-up", stackedColumns, 537),
+      picture("track-follow-up", "guides.track.followUp", 490, "guides.picture.track-follow-up", stackedColumns, 537),
       picture("track-replace", "guides.track.replace", 273, "guides.picture.track-replace", stackedColumns, 308),
     ],
     steps: [
@@ -250,8 +252,9 @@ export const guides: readonly Guide[] = [
     summary: "guides.connect.summary",
     lastModified: "2026-12-09",
     atGlance: ["guides.connect.need", "guides.connect.actions", "guides.connect.result"],
+    thumbnail: { id: "connect-progress-thumbnail", width: 468, height: 219 },
     pictures: [
-      picture("connect-workspace", "guides.connect.start", 273, "guides.picture.connect-workspace", workspaceDrawer, 530, 576),
+      picture("connect-workspace", "guides.connect.start", 273, "guides.picture.connect-workspace", workspaceDrawer, 462, 576),
       picture("connect-progress", "guides.connect.access", 219, "guides.picture.connect-progress", narrowExcerpt, 209),
     ],
     steps: [

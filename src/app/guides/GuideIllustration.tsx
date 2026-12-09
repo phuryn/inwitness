@@ -3,7 +3,7 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { t } from "@/i18n";
 import { guidePictureFile } from "@/lib/guide-paths";
-import type { GuidePicture } from "@/lib/guides";
+import type { GuidePicture, GuidePictureSize } from "@/lib/guides";
 
 const darkScheme = "(prefers-color-scheme: dark)";
 
@@ -26,11 +26,13 @@ function themeSnapshot() {
 const serverTheme = () => null;
 const serverMobileCrop = () => false;
 
-export function GuideIllustration({ picture: { id, alt, width, height, mobile }, thumbnail, eager = false }: {
+export function GuideIllustration({ picture, thumbnail, eager = false }: {
   picture: GuidePicture;
-  thumbnail?: boolean;
+  thumbnail?: GuidePictureSize;
   eager?: boolean;
 }) {
+  const { id, width, height } = thumbnail ?? picture;
+  const { alt, mobile } = picture;
   const theme = useSyncExternalStore(subscribeToTheme, themeSnapshot, serverTheme);
   const darkMedia = theme === "dark" ? "all" : theme === "light" ? "not all" : darkScheme;
   const selectedTheme = theme === "dark" || theme === "system-dark" ? "dark" : "light";
@@ -49,7 +51,7 @@ export function GuideIllustration({ picture: { id, alt, width, height, mobile },
 
   const description = t(alt);
   const illustration = (
-    <picture className={thumbnail ? "hb-guide-picture hb-guide-thumb" : "hb-guide-picture"}>
+    <picture className={thumbnail ? "hb-guide-picture hb-guide-thumb" : "hb-guide-picture"} data-picture={id}>
       {!thumbnail && <>
         <source media={theme === "dark" ? mobile.media : theme === "light" ? "not all" : `${mobile.media} and ${darkScheme}`}
           srcSet={variants(mobile.id, "dark")} type="image/webp" width={mobile.width} height={mobile.height} />
@@ -64,7 +66,7 @@ export function GuideIllustration({ picture: { id, alt, width, height, mobile },
   );
   if (thumbnail) return illustration;
 
-  return <a className="hb-guide-image-link" href={guidePictureFile(mobileCrop ? mobile.id : id, selectedTheme, 2)} target="_blank" rel="noopener"
+  return <a className="hb-guide-image-link" data-picture={id} href={guidePictureFile(mobileCrop ? mobile.id : id, selectedTheme, 2)} target="_blank" rel="noopener"
     style={{ maxInlineSize: width }} aria-label={t("guides.picture.openFull", { description })}>
     {illustration}
   </a>;
