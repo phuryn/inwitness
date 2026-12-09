@@ -11,7 +11,7 @@ export async function fetchCertificateLogo(value?: string) {
   if (!url) return undefined;
   try {
     const response = await fetch(url, {
-      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(2000),
+      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5000),
       headers: { Accept: "image/png, image/jpeg, image/webp, image/gif" },
     });
     const type = response.headers.get("content-type")?.split(";", 1)[0].trim();

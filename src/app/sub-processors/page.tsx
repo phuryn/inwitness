@@ -11,6 +11,11 @@ export const metadata = legalMetadata(path, title, "processors.intro");
 export default function SubProcessorsPage() {
   return <LegalPage path={path} title={title} updated="privacy.lastUpdated">
     <ProcessorDetails />
-    <p><Link href="/privacy" className="hb-link">{t("public.footer.privacy")}</Link></p>
+    <p>{t("processors.morePrivacy")}</p>
+    <ul>
+      <li><Link href="/privacy#retention" className="hb-link">{t("privacy.keepHeading")}</Link></li>
+      <li><Link href="/privacy#transfers" className="hb-link">{t("privacy.transfersHeading")}</Link></li>
+      <li><Link href="/privacy" className="hb-link">{t("public.footer.privacy")}</Link></li>
+    </ul>
   </LegalPage>;
 }

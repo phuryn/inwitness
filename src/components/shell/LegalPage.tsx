@@ -23,9 +23,9 @@ export function LegalPage({ path, title, updated = "legal.lastUpdated", children
   </PublicShell>;
 }
 
-export function LegalSection({ heading, paragraphs }: { heading?: TranslationKey; paragraphs: readonly TranslationKey[] }) {
+export function LegalSection({ heading, paragraphs, id }: { heading?: TranslationKey; paragraphs: readonly TranslationKey[]; id?: string }) {
   return <>
-    {heading && <h2>{t(heading)}</h2>}
+    {heading && <h2 id={id}>{t(heading)}</h2>}
     {paragraphs.map((key) => <p key={key}>{t(key)}</p>)}
   </>;
 }

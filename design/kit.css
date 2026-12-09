@@ -710,6 +710,11 @@ button.hb-placed-field-value{pointer-events:auto}
 .hb-add-grid{grid-template-columns:minmax(0,1fr)}
 }
 
+@media (max-width:800px){
+.hb-site-nav,.hb-btn.hb-site-theme{display:none}
+.hb-btn.hb-site-menu-trigger{display:inline-flex}
+}
+
 @media (max-width:768px){
   dialog.hb-dialog.hb-dialog-sheet{margin:auto 0 0;width:100%;max-width:100%;border-radius:var(--hb-radius-lg) var(--hb-radius-lg) 0 0}
   dialog.hb-dialog.hb-dialog-full-sheet{height:100dvh;max-height:100dvh;border-radius:0;padding:var(--hb-space-4)}
@@ -738,8 +743,6 @@ button.hb-placed-field-value{pointer-events:auto}
 .hb-table-adaptive .hb-row-title{overflow-wrap:anywhere}
 .hb-topbar{padding:0 var(--hb-space-2);gap:var(--hb-space-1);flex-wrap:nowrap}
 .hb-site-head-inner{padding:var(--hb-space-1) var(--hb-space-3);gap:var(--hb-space-1)}
-.hb-site-nav,.hb-btn.hb-site-theme{display:none}
-.hb-btn.hb-site-menu-trigger{display:inline-flex}
 .hb-site-main{padding:var(--hb-space-5) var(--hb-space-3) var(--hb-space-6)}
 .hb-site-foot-inner{padding-inline:var(--hb-space-3)}
 .hb-site-foot-public .hb-site-foot-inner{grid-template-columns:minmax(0,1fr);padding-block:var(--hb-space-5) var(--hb-space-4)}

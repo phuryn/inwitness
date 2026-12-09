@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import DataProcessingAgreement from "@/app/dpa/page";
 import PrivacyPage from "@/app/privacy/page";
+import SubProcessorsPage from "@/app/sub-processors/page";
 import { Landing } from "@/app/Landing";
 import { landingPictures } from "@/app/landing-pictures";
 import TermsPage from "@/app/terms/page";
@@ -219,6 +220,16 @@ describe("Stage A1 screens", () => {
     expect(screen.getByText(/never uses AI to generate, edit or analyze images/)).toBeVisible();
     expect(within(screen.getByRole("main")).getByRole("link", { name: "Data processing agreement" }))
       .toHaveAttribute("href", "/dpa");
+  });
+
+  it("links the standalone sub-processors page to the privacy sections its rows refer to", () => {
+    render(<SubProcessorsPage />);
+    const main = within(screen.getByRole("main"));
+    expect(main.getByRole("link", { name: t("privacy.keepHeading") })).toHaveAttribute("href", "/privacy#retention");
+    expect(main.getByRole("link", { name: t("privacy.transfersHeading") })).toHaveAttribute("href", "/privacy#transfers");
+    render(<PrivacyPage />);
+    expect(screen.getByRole("heading", { name: t("privacy.keepHeading") })).toHaveAttribute("id", "retention");
+    expect(screen.getByRole("heading", { name: t("privacy.transfersHeading") })).toHaveAttribute("id", "transfers");
   });
 
   it("links to the sub-processors page from the data processing agreement", () => {

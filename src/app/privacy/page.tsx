@@ -43,14 +43,14 @@ export default function PrivacyPage() {
 
     <h2 id="sub-processors">{t("public.footer.processors")}</h2>
     <ProcessorDetails />
-    <LegalSection heading="privacy.transfersHeading" paragraphs={["privacy.locations", "privacy.timestampTransfers", "privacy.safeguards"]} />
+    <LegalSection id="transfers" heading="privacy.transfersHeading" paragraphs={["privacy.locations", "privacy.timestampTransfers", "privacy.safeguards"]} />
     <ul aria-label={t("privacy.transfersHeading")}>
       {providers.map((provider) => "transfer" in provider && <li key={provider.id}>
         <strong>{provider.name}.</strong> {t(provider.transfer)}
       </li>)}
     </ul>
     <p>{t("privacy.transferCopies")}</p>
-    <LegalSection heading="privacy.keepHeading" paragraphs={[
+    <LegalSection id="retention" heading="privacy.keepHeading" paragraphs={[
       "privacy.keepAccount", "privacy.keepAgreements", "privacy.keepLinks", "privacy.keepOperations",
       "legal.mailRetention", "privacy.keepWorkspace", "privacy.backups",
     ]} />
