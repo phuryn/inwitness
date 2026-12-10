@@ -4,7 +4,7 @@ import { MAX_UPLOAD_BYTES } from "@/lib/data/real/upload-body";
 import { DAY_MS } from "@/lib/domain/agreement-schedule";
 import { MAX_PDF_PAGES } from "@/lib/pdf/freeze";
 import { mcpToolLimits } from "@/lib/mcp/tools";
-import { connectGuidePath, connectGuideSlug } from "./guide-paths";
+import { claudeDirectoryListingUrl, connectGuidePath, connectGuideSlug } from "./guide-paths";
 
 export { guidePath, guidesIndex } from "./guide-paths";
 
@@ -250,7 +250,7 @@ export const guides: readonly Guide[] = [
     slug: connectGuideSlug,
     title: "guides.connect.title",
     summary: "guides.connect.summary",
-    lastModified: "2026-12-09",
+    lastModified: "2026-12-10",
     atGlance: ["guides.connect.need", "guides.connect.actions", "guides.connect.result"],
     thumbnail: { id: "connect-progress-thumbnail", width: 468, height: 219 },
     pictures: [
@@ -264,7 +264,7 @@ export const guides: readonly Guide[] = [
         note: { tone: "caution", text: "guides.connect.checkOrganization" },
       },
       { title: "guides.connect.chatgpt", paragraphs: ["guides.connect.chatgptDesktop", "guides.connect.chatgptAuth", "guides.connect.chatgptWeb"] },
-      { title: "guides.connect.claude", paragraphs: ["guides.connect.claudeDesktop", "guides.connect.claudeAlternate"] },
+      { title: "guides.connect.claude", paragraphs: ["guides.connect.claudeDirectory", "guides.connect.claudeDesktop", "guides.connect.claudeAlternate"] },
       { title: "guides.connect.access", paragraphs: ["guides.connect.can", "guides.connect.cannot", "guides.connect.identity"] },
       { title: "guides.connect.limits", paragraphs: ["guides.connect.recent", "guides.connect.progress", "guides.connect.templates", "guides.connect.send"] },
     ],
@@ -282,6 +282,7 @@ export const guides: readonly Guide[] = [
     },
     links: {
       chatgptWeb: { href: "https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt", label: "guides.connect.chatgptWebLabel" },
+      claudeDirectory: { href: claudeDirectoryListingUrl, label: "guides.connect.claudeDirectoryLabel" },
       claudeHelp: { href: "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp", label: "guides.connect.claudeHelp" },
     },
     text: {

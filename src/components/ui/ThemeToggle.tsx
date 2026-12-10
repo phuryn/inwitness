@@ -20,6 +20,7 @@ export function ThemeToggle({ labelled = false, className }: { labelled?: boolea
       variant="icon"
       className={className}
       aria-label={t("common.switchTheme")}
+      title={labelled ? undefined : t("common.switchTheme")}
       onClick={() => {
         toggleThemeChoice();
       }}

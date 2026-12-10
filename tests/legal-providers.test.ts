@@ -13,7 +13,8 @@ describe("public processing disclosures", () => {
     const requestSource = source.replaceAll('"@context": "https://schema.org"', "")
       .replace(/\bhref: "(?:https:\/\/status\.staygreen\.io\/inwitness|https:\/\/github\.com\/phuryn\/inwitness|https:\/\/help\.openai\.com\/en\/articles\/12584461-connecting-custom-mcp-servers-in-chatgpt|https:\/\/support\.claude\.com\/en\/articles\/11175166-get-started-with-custom-connectors-using-remote-mcp)"/gu, "")
       .replace(/<a\s+href="https:\/\/github\.com\/phuryn\/inwitness\/(?:issues|blob\/main\/SECURITY\.md)"\s+target="_blank"\s+rel="noopener noreferrer"/gu, "<a")
-      .replace('if (clientId === "https://chatgpt.com/oauth/client.json") return "ChatGPT";', "");
+      .replace('if (clientId === "https://chatgpt.com/oauth/client.json") return "ChatGPT";', "")
+      .replace('export const claudeDirectoryListingUrl = "https://claude.ai/directory/connectors/inwitness";', "");
     const externalHosts = [...new Set([...requestSource.matchAll(/https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/giu)].map((match) => match[1]))]
       .filter((host) => host !== "inwitness.app").sort();
     const hostProviders = {

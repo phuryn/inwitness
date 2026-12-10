@@ -7,7 +7,7 @@ import { PublicPageSchema } from "@/components/shell/PublicPageSchema";
 import { Icon } from "@/components/ui/Icon";
 import { joinNames, t } from "@/i18n";
 import { mcpFaqCapabilities } from "@/i18n/en";
-import { connectGuidePath } from "@/lib/guide-paths";
+import { claudeDirectoryListingUrl, connectGuidePath } from "@/lib/guide-paths";
 import type { AgreementLimits } from "@/lib/data/real/public-agreement-limits";
 import { LandingPictureFigure, LawDetails, PricingPlan, SignerJourneyDetails, StartFree, StepHeading } from "./landing-content";
 import { landingPictures } from "./landing-pictures";
@@ -168,7 +168,7 @@ function FAQ({ limits, upload }: { limits?: AgreementLimits; upload: UploadLimit
     "@type": "FAQPage",
     mainEntity: [...entries, {
       question: mcpQuestion,
-      answer: `${mcpUrl} ${mcpAnswer} ${mcpGuideTitle}`,
+      answer: `${mcpUrl} ${mcpAnswer} ${t("guides.connect.claudeDirectoryLabel")} ${mcpGuideTitle}`,
     }].map(({ question, answer }) => ({
       "@type": "Question", name: question,
       acceptedAnswer: { "@type": "Answer", text: answer },
@@ -189,6 +189,7 @@ function FAQ({ limits, upload }: { limits?: AgreementLimits; upload: UploadLimit
           <div className="hb-details-body hb-stack-xs">
             <p><code>{mcpUrl}</code></p>
             <p>{mcpAnswer}</p>
+            <p><a href={claudeDirectoryListingUrl} className="hb-link hb-tap-link">{t("guides.connect.claudeDirectoryLabel")}</a></p>
             <p><Link href={connectGuidePath} className="hb-link hb-tap-link">{mcpGuideTitle}</Link></p>
           </div>
         </details>
