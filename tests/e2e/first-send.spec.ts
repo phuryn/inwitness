@@ -1075,6 +1075,15 @@ test("j-first-send and j-phone: sends, signs and serves one canonical PDF across
     if (allFilesGrant.origin === new URL(page.url()).origin) {
       expect(await allFiles.getAttribute("href") === allFilesGrant.href, "The mailbox button uses the full file grant").toBe(true);
     } else await expect(allFiles).toHaveCount(0);
+    await Promise.all([
+      unauthenticated.waitForRequest((request) =>
+        request.isNavigationRequest() && request.resourceType() === "document" &&
+        new URL(request.url()).pathname === "/sign-up"),
+      unauthenticated.getByRole("link", { name: "Send a document free" }).click(),
+    ]);
+    await expect(unauthenticated).toHaveURL(/\/sign-up\/?$/u);
+    await expect(unauthenticated.locator(".cl-formFieldInput__firstName")).toBeVisible({ timeout: 30_000 });
+    await expect(unauthenticated.locator("input[name=emailAddress]")).toBeVisible();
     await unauthenticated.goto(allFilesGrant.pathname);
     await expect(unauthenticated.getByRole("heading", { name: "Download files" })).toBeVisible();
     await expect(unauthenticated.getByRole("link", { name: "Signed PDF", exact: true })).toBeVisible();
@@ -1153,15 +1162,6 @@ test("j-first-send and j-phone: sends, signs and serves one canonical PDF across
     await productLogo(page).click();
     await expect(page).toHaveURL((home) => home.pathname === "/agreements" && !home.search);
 
-    await Promise.all([
-      unauthenticated.waitForRequest((request) =>
-        request.isNavigationRequest() && request.resourceType() === "document" &&
-        new URL(request.url()).pathname === "/sign-up"),
-      unauthenticated.getByRole("link", { name: "Send a document free" }).click(),
-    ]);
-    await expect(unauthenticated).toHaveURL(/\/sign-up\/?$/u);
-    await expect(unauthenticated.locator(".cl-formFieldInput__firstName")).toBeVisible({ timeout: 30_000 });
-    await expect(unauthenticated.locator("input[name=emailAddress]")).toBeVisible();
 
     const reopened = await unauthenticated.goto(url!).catch(() => null);
     expect(reopened?.status()).toBe(200);
