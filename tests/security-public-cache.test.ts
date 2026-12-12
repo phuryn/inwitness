@@ -13,6 +13,7 @@ it("shares the health probes, serves separate no-store responses, and refreshes 
   const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
   const upstream = {
     select: () => upstream, eq: () => upstream, lte: () => upstream, order: () => upstream, limit: () => upstream,
+    is: () => upstream, not: () => upstream, or: () => upstream,
     maybeSingle: async () => ({ data: null, error: null }),
   };
   mocks.admin.mockClear().mockReturnValue({ from: () => upstream, storage: { getBucket: mocks.bucket } });

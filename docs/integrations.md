@@ -90,7 +90,7 @@ Railway checks `GET /ready` at deployment. It returns an uncached 200 once the s
 | Component | A green flag means | When it goes red |
 |---|---|---|
 | `$.database.ok` | The server can read the workspace table through PostgREST. | Check Supabase availability, PostgREST status, and server credentials in private app logs. |
-| `$.email.ok` | The oldest due pending email or expired delivery lease is at most 15 minutes overdue. | Check cron runs, email drain logs, and Postmark delivery or throttling. Use `oldestDueAgeSeconds` to gauge backlog age. |
+| `$.email.ok` | The oldest due pending email or expired delivery lease is at most 15 minutes overdue. This includes due completion receipts waiting on a required certificate and excludes mail held by a sending pause. | Check cron runs, email drain logs, certificate publication and Postmark delivery or throttling. Use `oldestDueAgeSeconds` to gauge backlog age. |
 | `$.seal.ok` | The signing seal is configured and covers the next 30 days. | Check the server's seal configuration and rotate the certificate/key pair. |
 | `$.storage.ok` | The server can read metadata for the agreement bucket and its visibility is private. | Check Supabase Storage availability, bucket visibility, and the server credential. |
 | `$.conversion.ok` | The configured private Gotenberg service answers `HEAD /health` with 200. | Check the converter service and private routing, confirm LibreOffice readiness, and exercise an authenticated Word conversion. [Gotenberg 8 health check](https://gotenberg.dev/docs/8.x/system/head-health-check) |

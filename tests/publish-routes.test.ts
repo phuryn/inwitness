@@ -103,7 +103,10 @@ it("keeps the machine routes out of Clerk and preserves neighboring proxy routes
   }
 });
 
-type Probe = { pending?: number; expired?: number; paused?: boolean; databaseFails?: boolean; emailFails?: boolean };
+type Probe = {
+  pending?: number; expired?: number; heldCompletion?: number; paused?: boolean;
+  databaseFails?: boolean; emailFails?: boolean; heldCompletionFails?: boolean;
+};
 
 it("answers readiness without checking an unavailable database or overdue queue", async () => {
   mockDatabase({ databaseFails: true, pending: 901 });
@@ -114,7 +117,7 @@ it("answers readiness without checking an unavailable database or overdue queue"
   expect(request).not.toHaveBeenCalled();
 });
 
-function mockDatabase({ pending, expired, paused, databaseFails, emailFails }: Probe = {}, dependencies?: {
+function mockDatabase({ pending, expired, heldCompletion, paused, databaseFails, emailFails, heldCompletionFails }: Probe = {}, dependencies?: {
   storage?: "unavailable" | "public" | "hung";
   conversion?: "unavailable" | "hung";
 }) {
@@ -145,6 +148,18 @@ function mockDatabase({ pending, expired, paused, databaseFails, emailFails }: P
       expect(init?.method).toBe("HEAD");
       return new Response(null, { status: databaseFails ? 403 : 200 });
     }
+    if (url.pathname === "/rest/v1/email_outbox") {
+      expect(query.get("kind")).toBe("eq.completion");
+      expect(query.get("status")).toBe("eq.pending");
+      expect(query.get("next_at")).toBe(`lte.${now.toISOString()}`);
+      expect(query.get("order")).toBe("next_at.asc");
+      expect(query.get("agreements.certificate_required")).toBe("eq.true");
+      expect(query.get("agreements.certificate_sha256")).toBe("is.null");
+      expect(query.get("paused.workspace_members.workspaces.workspace_agreement_limits.pause_reason")).toBe("not.is.null");
+      expect(query.get("or")).toBe("(copy_recipient_id.is.null,paused.is.null)");
+      if (heldCompletionFails) return Response.json({ message: "private diagnostic" }, { status: 403 });
+      return Response.json(heldCompletion === undefined ? [] : [{ next_at: ago(heldCompletion) }]);
+    }
     expect(url.pathname).toBe("/rest/v1/deliverable_email_outbox");
     if (query.get("status") === "eq.pending") {
       expect(query.get("select")).toBe("next_at");
@@ -167,14 +182,24 @@ function configureConverter() {
   vi.stubEnv("GOTENBERG_PASSWORD", "fixture-password");
 }
 
+it("reports overdue completion mail while its certificate is unpublished", async () => {
+  configureConverter();
+  mockDatabase({ heldCompletion: 901 });
+  const response = await health();
+  expect(await response.json()).toMatchObject({ email: { ok: false, oldestDueAgeSeconds: 901 } });
+  expect(response.status).toBe(503);
+});
+
 it.each<{ probe: Probe; status: number; age: number | null; databaseOk: boolean; emailOk: boolean }>([
   { probe: {}, status: 200, age: null, databaseOk: true, emailOk: true },
+  { probe: { pending: 899, heldCompletion: 900 }, status: 200, age: 900, databaseOk: true, emailOk: true },
   { probe: { pending: 900, expired: 800 }, status: 200, age: 900, databaseOk: true, emailOk: true },
   { probe: { pending: 901, expired: 800 }, status: 503, age: 901, databaseOk: true, emailOk: false },
   { probe: { pending: 60, expired: 1_000 }, status: 503, age: 1_000, databaseOk: true, emailOk: false },
   { probe: { pending: 1_800, expired: 1_800, paused: true }, status: 200, age: null, databaseOk: true, emailOk: true },
   { probe: { databaseFails: true }, status: 503, age: null, databaseOk: false, emailOk: true },
   { probe: { emailFails: true }, status: 503, age: null, databaseOk: true, emailOk: false },
+  { probe: { pending: 60, heldCompletionFails: true }, status: 503, age: null, databaseOk: true, emailOk: false },
 ])("reports health with $probe", async ({ probe, status, age, databaseOk, emailOk }) => {
   mockDatabase(probe);
   configureConverter();
@@ -189,7 +214,7 @@ it.each<{ probe: Probe; status: number; age: number | null; databaseOk: boolean;
     storage: { ok: true },
     conversion: { ok: true },
   });
-  expect(request).toHaveBeenCalledTimes(5);
+  expect(request).toHaveBeenCalledTimes(6);
   expect(getSupabaseAdmin()).toBeDefined();
 });
 

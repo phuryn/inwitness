@@ -20,16 +20,30 @@ async function checkDatabase(client: Client) {
 }
 
 async function checkEmail(client: Client, now: number) {
-  const [pending, expired] = await Promise.all([
+  const dueBy = new Date(now).toISOString();
+  const [pending, expired, heldCompletion] = await Promise.all([
     client.from("deliverable_email_outbox").select("next_at").eq("status", "pending")
-      .lte("next_at", new Date(now).toISOString()).order("next_at").limit(1).maybeSingle(),
+      .lte("next_at", dueBy).order("next_at").limit(1).maybeSingle(),
     client.from("deliverable_email_outbox").select("claimed_at").eq("status", "sending")
       .lte("claimed_at", new Date(now - emailLeaseMs).toISOString()).order("claimed_at").limit(1).maybeSingle(),
+    // Completion receipts cannot be claimed until the required certificate is published.
+    // A workspace pause holds only the copy recipients' completion mail.
+    client.from("email_outbox").select(`next_at,
+      agreements!email_outbox_agreement_fkey!inner(),
+      paused:agreements!email_outbox_agreement_fkey(
+        workspace_members!inner(workspaces!inner(workspace_agreement_limits!inner()))
+      )`)
+      .eq("kind", "completion").eq("status", "pending").lte("next_at", dueBy)
+      .eq("agreements.certificate_required", true).is("agreements.certificate_sha256", null)
+      .not("paused.workspace_members.workspaces.workspace_agreement_limits.pause_reason", "is", null)
+      .or("copy_recipient_id.is.null,paused.is.null")
+      .order("next_at").limit(1).maybeSingle(),
   ]);
-  if (pending.error || expired.error) return { ok: false, oldestDueAgeSeconds: null };
+  if (pending.error || expired.error || heldCompletion.error) return { ok: false, oldestDueAgeSeconds: null };
   const pendingDue = pending.data ? Date.parse(pending.data.next_at) : Infinity;
   const leaseDue = expired.data?.claimed_at ? Date.parse(expired.data.claimed_at) + emailLeaseMs : Infinity;
-  const oldestDue = Math.min(pendingDue, leaseDue);
+  const heldDue = heldCompletion.data ? Date.parse(heldCompletion.data.next_at) : Infinity;
+  const oldestDue = Math.min(pendingDue, leaseDue, heldDue);
   const oldestDueAgeSeconds = oldestDue === Infinity ? null : (now - oldestDue) / 1000;
   return { ok: oldestDueAgeSeconds === null || oldestDueAgeSeconds <= maxOverdueSeconds, oldestDueAgeSeconds };
 }
