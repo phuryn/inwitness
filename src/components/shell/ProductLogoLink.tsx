@@ -1,14 +1,14 @@
 "use client";
 
-import Link from "next/link";
 import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
 import { Icon } from "@/components/ui/Icon";
+import { PageLink } from "@/components/ui/PageLink";
 import { t } from "@/i18n";
 import { brandDownloads } from "@/lib/brand-assets";
 
 const lightLogo = brandDownloads[0].href;
 
-export function ProductLogoLink({ href, onNavigate }: Pick<ComponentProps<typeof Link>, "href" | "onNavigate">) {
+export function ProductLogoLink({ href, onNavigate }: Pick<ComponentProps<typeof PageLink>, "href" | "onNavigate">) {
   const link = useRef<HTMLAnchorElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const menuId = useId();
@@ -71,7 +71,7 @@ export function ProductLogoLink({ href, onNavigate }: Pick<ComponentProps<typeof
   }
 
   return <>
-    <Link ref={link} href={href} onNavigate={onNavigate} className="hb-product hb-product-lockup"
+    <PageLink ref={link} href={href} onNavigate={onNavigate} className="hb-product hb-product-lockup"
       aria-haspopup="menu" aria-expanded={point !== null} aria-controls={point ? menuId : undefined}
       onContextMenu={(event) => {
         if ("pointerType" in event.nativeEvent && event.nativeEvent.pointerType === "touch") return;
@@ -88,7 +88,7 @@ export function ProductLogoLink({ href, onNavigate }: Pick<ComponentProps<typeof
       }}>
       <Icon name="brand" />
       <span className="hb-product-name">{t("app.name")}</span>
-    </Link>
+    </PageLink>
     {point && <div ref={menu} id={menuId} popover="auto" className="hb-context-menu"
       onToggle={(event) => { if (event.newState === "closed") close(); }}>
       <div role="menu" aria-label={t("brand.menu")} className="hb-menu" onKeyDown={moveFocus}>

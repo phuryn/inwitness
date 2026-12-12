@@ -1,11 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { t } from "@/i18n";
 import { Icon } from "../ui/Icon";
 import { ThemeToggle } from "../ui/ThemeToggle";
+import { PageLink } from "../ui/PageLink";
 import { useLikelySignedIn } from "./MemberHomeButton";
 import { ProductLogoLink } from "./ProductLogoLink";
 import { publicNavigation } from "./public-destinations";
@@ -18,23 +18,18 @@ function NavigationLinks({ pathname }: { pathname: string }) {
       "aria-current": pathname === href ? "page" as const : undefined,
     };
     // A document navigation applies the demo's own CSP.
-    return <li key={href}>{fullPage
-      ? <a {...props}>{t(label)}</a>
-      : <Link {...props}>{t(label)}</Link>}</li>;
+    return <li key={href}><PageLink {...props} fullPage={fullPage}>{t(label)}</PageLink></li>;
   });
 }
 
 function AccountLinks({ signedIn, sheet = false }: { signedIn: boolean; sheet?: boolean }) {
   if (signedIn) {
     const label = sheet ? "public.nav.openAgreements" : "public.nav.agreementsCompact";
-    return (
-      /* eslint-disable-next-line @next/next/no-html-link-for-pages -- Avoid prefetching dynamic member code. */
-      <a href="/agreements" className="hb-btn hb-btn-primary">{t(label)}</a>
-    );
+    return <PageLink href="/agreements" fullPage className="hb-btn hb-btn-primary">{t(label)}</PageLink>;
   }
   return <>
-    <Link href="/sign-in" prefetch={false} className="hb-site-nav-link hb-site-sign-in">{t("public.nav.signIn")}</Link>
-    <Link href="/sign-up" prefetch={false} className="hb-btn hb-btn-primary">{t("public.nav.startFree")}</Link>
+    <PageLink href="/sign-in" prefetch={false} className="hb-site-nav-link hb-site-sign-in">{t("public.nav.signIn")}</PageLink>
+    <PageLink href="/sign-up" prefetch={false} className="hb-btn hb-btn-primary">{t("public.nav.startFree")}</PageLink>
   </>;
 }
 

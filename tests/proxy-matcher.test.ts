@@ -4,6 +4,7 @@ import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest, NextResponse } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import proxy, { config } from "@/proxy";
+import { extractNonceFromCsp } from "@/lib/auth/csp";
 
 const clerkHandler = vi.hoisted(() => vi.fn(async () => NextResponse.next()));
 vi.mock("@clerk/nextjs/server", () => ({ clerkMiddleware: () => clerkHandler }));
@@ -14,8 +15,25 @@ function runsProxy(url: string) {
 
 describe("proxy matcher", () => {
   beforeEach(() => {
-    clerkHandler.mockClear();
+    clerkHandler.mockReset().mockResolvedValue(NextResponse.next());
   });
+
+  it.each(["/sign/fixture", "/download/fixture", "/download/fixture/files", "/report/fixture"])(
+    "serves %s with the layout nonce and without an identity handshake", async (path) => {
+      clerkHandler.mockResolvedValue(NextResponse.redirect("https://clerk.example.test/handshake"));
+      const request = new NextRequest("https://inwitness.app" + path, { headers: {
+        host: "inwitness.app", cookie: "__client_uat=1", "sec-fetch-dest": "document", accept: "text/html",
+      } });
+      const response = await proxy(request, {} as Parameters<typeof proxy>[1]);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("location")).toBeNull();
+      expect(clerkHandler).not.toHaveBeenCalled();
+      const policy = response.headers.get("content-security-policy");
+      const layoutPolicy = response.headers.get("x-middleware-request-content-security-policy");
+      expect(extractNonceFromCsp(policy)).toBeTruthy();
+      expect(extractNonceFromCsp(layoutPolicy)).toBe(extractNonceFromCsp(policy));
+    },
+  );
 
   it("leaves MCP authentication, discovery and the domain challenge to the route handlers", () => {
     for (const path of ["/mcp", "/mcp/", "/.well-known/oauth-protected-resource/mcp",

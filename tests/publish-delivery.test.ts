@@ -9,13 +9,17 @@ import type { loadAgreementEmailContext } from "@/lib/email/agreement-update";
 import { postmarkFixtureSecrets } from "./fixtures/postmark-env";
 import { makeSealTestIdentity } from "./fixtures/seal-test-ca.mjs";
 
-const { rpc, from, loadContext, readFinalObject, readProofObject, getOrganization } = vi.hoisted(() => ({
-  rpc: vi.fn(), from: vi.fn(), loadContext: vi.fn(), readFinalObject: vi.fn(), readProofObject: vi.fn(),
-  getOrganization: vi.fn(),
+const { rpc, admit, from, loadContext, readFinalObject, readProofObject, getOrganization, findMembers } = vi.hoisted(() => ({
+  rpc: vi.fn(), admit: vi.fn(), from: vi.fn(), loadContext: vi.fn(), readFinalObject: vi.fn(), readProofObject: vi.fn(),
+  getOrganization: vi.fn(), findMembers: vi.fn(),
 }));
-vi.mock("@/lib/supabase/server", () => ({ getSupabaseAdmin: () => ({ rpc, from }) }));
+vi.mock("@/lib/supabase/server", () => ({
+  getSupabaseAdmin: () => ({ rpc: (name: string, args: unknown) =>
+    (name === "admit_external_email" ? admit : rpc)(name, args), from }),
+}));
 vi.mock("@/lib/auth/session", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/auth/session")>(), getClerkOrganization: getOrganization,
+  findWorkspaceMembersByEmail: findMembers,
 }));
 vi.mock("@/lib/data/real/completion", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/data/real/completion")>(),
@@ -87,7 +91,7 @@ function outboxRows(row = agreement, candidates: { workspace_id: string; agreeme
       return { select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: () => success(row) }) }) }) };
     }
     if (table === "workspaces") {
-      return { select: () => ({ eq: () => ({ single: () => success({ clerk_org_id: "org_fixture" }) }) }) };
+      return { select: () => ({ eq: () => ({ maybeSingle: () => success({ clerk_org_id: "org_fixture" }) }) }) };
     }
     throw new Error(`Unexpected table ${table}`);
   });
@@ -110,6 +114,8 @@ beforeEach(() => {
   for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
   vi.stubGlobal("fetch", request);
   loadContext.mockResolvedValue(context);
+  findMembers.mockResolvedValue(new Map());
+  admit.mockResolvedValue(success("allowed"));
 });
 
 afterEach(() => {
@@ -123,6 +129,49 @@ const receipt = {
   id: "receipt", claim_token: "lease", claimed_at: new Date(now).toISOString(),
   attempts: 1, unanswered: false, message, recipient_email: recipient, member_id: "sender",
 };
+
+it.each(["signing_request", "completion"])("keeps a capped external %s queued without handing it to Postmark", async (kind) => {
+  vi.spyOn(Date, "now").mockReturnValue(now);
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  outboxRows();
+  loadContext.mockResolvedValue({
+    ...context, copies: [{ id: "copy", email: recipient, name: "Copy recipient", requested_by_member_id: "sender" }],
+  });
+  const claim = kind === "signing_request" ? "claim_signing_email" : "claim_agreement_email";
+  let claimed = false;
+  admit.mockResolvedValue(success("held"));
+  rpc.mockImplementation((name: string) => {
+    if (name !== claim || claimed) return success([]);
+    claimed = true;
+    return success([{
+      ...receipt, kind, member_id: null, message: kind === "completion" ? proofMessage : message,
+      copy_recipient_id: kind === "completion" ? "copy" : null,
+    }]);
+  });
+  request.mockResolvedValue(Response.json({ MessageID: "fixture" }));
+  expect(await drainDueSigningEmail()).toBe(1);
+  expect(admit).toHaveBeenCalledWith("admit_external_email", expect.objectContaining({
+    p_receipt_id: "receipt", p_address_hash: expect.stringMatching(/^[0-9a-f]{64}$/),
+  }));
+  expect(request).not.toHaveBeenCalled();
+  expect(rpc).not.toHaveBeenCalledWith("finish_signing_email", expect.anything());
+  expect(console.info).toHaveBeenCalledWith("external_email_held", "receipt");
+});
+
+it("hands off a retained operator alert without reading the closed workspace", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(now);
+  outboxRows(undefined, [{ workspace_id: ids.workspace_id, agreement_id: null }]);
+  const retained = { agreement_id: "13d89c22-1a35-43ea-89b3-f3490c47acc9", reason: "phishing" };
+  rpc.mockResolvedValueOnce(success([{ ...receipt, kind: "abuse_report", message: retained }])).mockResolvedValue(success([]));
+  request.mockResolvedValueOnce(Response.json({ MessageID: "alert-id" }));
+  expect(await drainDueSigningEmail()).toBe(1);
+  expect(from).not.toHaveBeenCalledWith("workspaces");
+  expect(getOrganization).not.toHaveBeenCalled();
+  expect(rpc).toHaveBeenCalledWith("finish_signing_email", expect.objectContaining({
+    p_receipt_id: "receipt", p_result: "sent", p_provider_message_id: "alert-id",
+  }));
+  expect(JSON.parse(String(request.mock.calls[0][1]?.body)).TextBody).toContain(retained.agreement_id);
+});
 
 it.each(["signing_request", "completion"])("releases an unattempted %s lease and sends after the pause", async (kind) => {
   vi.spyOn(Date, "now").mockReturnValue(now);
@@ -376,31 +425,6 @@ it("attaches both completion PDFs or sends both links when their encoded size ex
   expect(linkOnly.TextBody).toMatch(/Download the certificate: .*\?file=certificate/);
   expect(readFinalObject).not.toHaveBeenCalled();
   expect(readProofObject).not.toHaveBeenCalled();
-});
-
-it.each([
-  { deletedAt: "2026-12-02T09:30:00+00:00", deletion: "2 Dec 2026, 09:30 UTC" },
-  { deletedAt: null, deletion: "The deletion time is unavailable." },
-])("names the workspace and includes $deletion for a deleted agreement report", async ({ deletedAt, deletion }) => {
-  vi.spyOn(Date, "now").mockReturnValue(now);
-  outboxRows(undefined, [{ workspace_id: ids.workspace_id, agreement_id: null }]);
-  getOrganization.mockResolvedValue({ name: "Studio <North>" });
-  updateOutbox.mockReturnValue({ match: () => ({ select: () => ({ maybeSingle: () => success({ id: "receipt" }) }) }) });
-  rpc.mockResolvedValueOnce(success([{
-    ...receipt, kind: "abuse_report", message: { ...message, deleted_agreement: { deleted_at: deletedAt } },
-  }])).mockResolvedValue(success([]));
-  request.mockResolvedValueOnce(Response.json({ MessageID: "abuse-msg-id" }));
-
-  expect(await drainDueSigningEmail()).toBe(1);
-  expect(getOrganization).toHaveBeenCalledWith("org_fixture");
-  const alert = JSON.parse(String(request.mock.calls[0][1]?.body));
-  expect(alert.TextBody).toContain("Studio <North>");
-  expect(alert.TextBody).toContain(deletion);
-  expect(alert.HtmlBody).toContain("Studio &lt;North&gt;");
-  expect(alert.HtmlBody).not.toContain("<North>");
-  expect(updateOutbox).toHaveBeenCalledWith({ message: expect.objectContaining({
-    text: expect.stringContaining(deletion), html: expect.stringContaining("Studio &lt;North&gt;"),
-  }) });
 });
 
 it.each([

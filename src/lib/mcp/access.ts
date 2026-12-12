@@ -66,17 +66,21 @@ export async function verifyMcpBearer(authorization: string | null) {
     /^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/i.exec(authorization);
   if (!match) throw invalidToken("format");
   const [encodedHeader, encodedClaims, signature] = match[1].split(".");
-  let parsedHeader: z.infer<typeof header>;
+  let raw: unknown;
   try {
-    parsedHeader = header.parse(JSON.parse(Buffer.from(encodedHeader, "base64url").toString("utf8")));
+    raw = JSON.parse(Buffer.from(encodedHeader, "base64url").toString("utf8"));
   } catch {
-    let typ = "unreadable";
-    try {
-      const raw = JSON.parse(Buffer.from(encodedHeader, "base64url").toString("utf8")) as Record<string, unknown>;
-      typ = [raw.typ, raw.alg].map((v) => String(v).replace(/[^\w+/.-]/g, "").slice(0, 40)).join(",");
-    } catch {}
-    throw invalidToken("header:" + typ);
+    throw invalidToken("header:unreadable,alg:unreadable");
   }
+  const parsed = header.safeParse(raw);
+  if (!parsed.success) {
+    const fields = raw as { typ?: unknown; alg?: unknown } | null;
+    const type = typeof fields?.typ === "string" ? fields.typ.toLowerCase() : "";
+    const typ = type === "at+jwt" || type === "application/at+jwt" ? "at+jwt" : type === "jwt" ? "jwt" : "other";
+    const alg = fields?.alg === "RS256" ? "rs256" : "other";
+    throw invalidToken(`header:${typ},alg:${alg}`);
+  }
+  const parsedHeader = parsed.data;
 
   if (!keyList || keyList.refreshAt <= Date.now()) {
     keyList = { refreshAt: Date.now() + 60_000, keys: signingKeys() };
@@ -117,10 +121,12 @@ export async function spendMcpBudget(scope: "admission" | "actor" | "workspace",
 export async function admitMcpCaller(
   claims: Awaited<ReturnType<typeof verifyMcpBearer>>,
   actor: string,
+  onAdmission: () => void,
 ): Promise<VerifiedMemberAuth> {
   const { sub: userId, org_id: organizationId } = claims;
   const db = getSupabaseAdmin();
   await spendMcpBudget("admission", actor);
+  onAdmission();
   if (!organizationId) throw new McpError(403, "organization_required", "Choose an organization when connecting Inwitness.");
 
   const workspace = await db.from("workspaces").select("id, timezone")

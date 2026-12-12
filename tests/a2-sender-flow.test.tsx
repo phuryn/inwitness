@@ -37,6 +37,7 @@ const { loadPdfDocumentMock, startRenderPdfPageToCanvasMock } = vi.hoisted(
 );
 
 vi.mock("next/navigation", () => ({
+  usePathname: () => "/agreements/new",
   useRouter: () => ({
     push: pushMock,
     replace: replaceMock,

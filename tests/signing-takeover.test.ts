@@ -51,8 +51,10 @@ function finishFixture(name = "Nora Novak", initials = "NN", style: string | nul
 it("commits the member signer's identity after an admin takes over", async () => {
   const { member, finish } = finishFixture();
   await finish();
-  expect(db.rpc).toHaveBeenCalledWith("finish_signing", expect.objectContaining({
+  expect(db.rpc).toHaveBeenCalledWith("finish_signing_with_identity", expect.objectContaining({
     p_actor_member_id: member.id,
+    p_signed_member_name: member.name,
+    p_signed_member_email: member.email,
     p_values: { signature: member.name, initials: member.initials, full_name: member.name, email: member.email },
   }));
 });
@@ -69,5 +71,7 @@ it("passes the drawn signer's name from Finish into the atomic commit", async ()
   await finish();
   expect(db.rpc).toHaveBeenCalledWith("finish_signing_with_identity", expect.objectContaining({
     p_drawn_signer_name: "Name at Finish",
+    p_signed_member_name: "Name at Finish",
+    p_signed_member_email: "nora@example.test",
   }));
 });

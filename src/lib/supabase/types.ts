@@ -150,6 +150,7 @@ export type SignerRow = AgreementChild & {
   color_slot: 1 | 2 | 3 | 4;
   token_hash: string | null;
   signed_at: string | null;
+  signed_member_identity?: { id: string; name: string; email: string } | null;
   adopted_style: WorkspaceMemberRow["saved_signature_style"];
   drawn_adoption: import("../domain/drawn-signature").DrawnAdoption | null;
   identity_version?: number;
@@ -242,6 +243,7 @@ export type OutboxRow = Omit<AgreementChild, "agreement_id"> & {
   message: Json;
   mailbox_message: Json;
   attempts: number;
+  handoff_claim_token?: string | null;
   next_at: string;
   claim_token: string | null;
   claimed_at: string | null;
@@ -258,7 +260,7 @@ export type ClaimedEmail = {
   attempts: number;
   unanswered: boolean;
   message: Json;
-  recipient_email: string;
+  recipient_email: string | null;
 };
 
 export type ErasureJob = {
@@ -279,6 +281,13 @@ type Table<Row, Insert = Partial<Row>> = {
 };
 
 type WorkspaceCorrectionUsageRow = { workspace_id: string; corrected_at: string; event_id: string };
+type AbuseLimits = {
+  daily_upload_limit: number;
+  word_conversion_limit: number;
+  document_storage_limit_bytes: number;
+  daily_messages_per_recipient_limit: number;
+  daily_external_message_limit: number;
+};
 
 type AgreementActor = { p_workspace_id: string; p_member_id: string; p_agreement_id: string };
 type OutboxActor = AgreementActor | { p_workspace_id: string; p_member_id: null; p_agreement_id: null };
@@ -309,11 +318,11 @@ export type Database = {
       agreement_limit_defaults: Table<{
         singleton: boolean; daily_limit: number; monthly_limit: number;
         daily_recipient_limit: number; daily_completed_copy_limit: number;
-      }>;
+      } & AbuseLimits>;
       workspace_agreement_limits: Table<{
         workspace_id: string; daily_limit: number | null; monthly_limit: number | null; pause_reason: string | null;
         daily_recipient_limit: number | null; daily_completed_copy_limit: number | null;
-      }>;
+      } & { [Key in keyof AbuseLimits]: number | null }>;
       erasure_jobs: Table<ErasureJob>;
       abuse_reports: Table<AgreementChild & { id: string; reason: string; created_at: string; reviewed_at: string | null }>;
       documents: Table<DocumentRow, Omit<DocumentRow, "created_at">>;
@@ -450,6 +459,14 @@ export type Database = {
         Args: Record<never, never>;
         Returns: string[];
       };
+      admit_document_upload: {
+        Args: { p_workspace_id: string; p_upload_id: string; p_conversion_slot: number };
+        Returns: undefined;
+      };
+      admit_external_email: {
+        Args: { p_workspace_id: string; p_agreement_id: string; p_receipt_id: string; p_claim_token: string; p_address_hash: string | null };
+        Returns: "allowed" | "held" | "stale";
+      };
       read_workspace_agreement_usage: {
         Args: { p_workspace_id: string; p_at?: string };
         Returns: AgreementUsageRow;
@@ -547,7 +564,8 @@ export type Database = {
       finish_signing_with_identity: {
         Args: SignerScope & EventContext & SignerIdentity & {
           p_revision: number; p_values: Json; p_finish_download_token_hash: string;
-          p_drawn_signer_name: string; p_actor_member_id: string | null;
+          p_drawn_signer_name: string | null; p_actor_member_id: string | null;
+          p_signed_member_name?: string; p_signed_member_email?: string;
         };
         Returns: { signed_at: string; needs_completion: boolean }[];
       };

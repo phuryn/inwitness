@@ -1,5 +1,11 @@
 const UNSAFE_NONCE_CHARS = /[&><"'`\u2028\u2029\s]/;
 
+export function publicLinkKind(pathname: string) {
+  const kind = /^\/(sign|download|report)(?:\/|$)/u.exec(pathname)?.[1];
+  if (kind === "sign" || kind === "download" || kind === "report") return kind;
+  return /^\/try\/?$/u.test(pathname) ? "demo" : undefined;
+}
+
 /**
  * Extracts the `'nonce-...'` token from a Content-Security-Policy header's
  * `script-src` directive, falling back to `default-src` when `script-src` is absent.

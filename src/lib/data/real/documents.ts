@@ -21,6 +21,9 @@ import { MAX_UPLOAD_BYTES, readUpload, UploadLimitError } from "./upload-body";
 
 export { MAX_UPLOAD_BYTES, readUpload, UploadLimitError } from "./upload-body";
 const MAX_STREAMED_PDF_BYTES = 19_000_000;
+// Share slots across route entry points in the web process.
+const webProcess = globalThis as typeof globalThis & { inwitnessConversionSlots?: Map<string, number> };
+const conversionSlots = webProcess.inwitnessConversionSlots ??= new Map();
 export { DOCUMENT_BUCKET } from "@/lib/domain/library-files";
 export function proofWriteBucket(size: number) {
   return size > MAX_UPLOAD_BYTES ? PROOF_BUCKET : DOCUMENT_BUCKET;
@@ -104,6 +107,32 @@ export function readUploadGrant(auth: VerifiedMemberAuth, token: string) {
   return grant.data;
 }
 
+export class UploadBudgetError extends AgreementInputError {}
+
+const budgetMessages = {
+  daily_upload_limit: "b2.dailyUploadLimit",
+  document_storage_limit: "b2.documentStorageLimit",
+  word_conversion_limit: "b2.wordConversionLimit",
+} as const;
+
+export async function admitUpload(workspaceId: string, id: string, conversionSlot = 0) {
+  const { error } = await getSupabaseAdmin().rpc("admit_document_upload", {
+    p_workspace_id: workspaceId, p_upload_id: id, p_conversion_slot: conversionSlot,
+  });
+  if (error?.code === "PT429" && Object.hasOwn(budgetMessages, error.message)) {
+    throw new UploadBudgetError(t(budgetMessages[error.message as keyof typeof budgetMessages]));
+  }
+  checkDb(error);
+}
+
+export async function startDocumentUpload(auth: VerifiedMemberAuth, rawName: string) {
+  const { fileName, ext } = uploadFile(rawName);
+  if (ext !== "pdf" && !getServerEnv().GOTENBERG_URL) throw new AgreementInputError(t("b2.wordUnavailable"));
+  const id = randomUUID();
+  await admitUpload(auth.workspaceId, id);
+  return { id, fileName, ext };
+}
+
 export async function issueDocumentUpload(
   auth: VerifiedMemberAuth, rawName: string, size: unknown, library?: z.infer<typeof libraryUploadTarget>,
 ) {
@@ -111,9 +140,7 @@ export async function issueDocumentUpload(
     throw new AgreementInputError(t("wizard.people.pdfReadError"));
   }
   if (size > MAX_UPLOAD_BYTES) throw new UploadLimitError();
-  const { fileName, ext } = uploadFile(rawName);
-  if (ext !== "pdf" && !getServerEnv().GOTENBERG_URL) throw new AgreementInputError(t("b2.wordUnavailable"));
-  const id = randomUUID();
+  const { id, fileName, ext } = await startDocumentUpload(auth, rawName);
   // The app ticket expires before the provider's independent upload URL.
   const grant = Buffer.from(JSON.stringify({ id, fileName, library, expiresAt: Date.now() + 15 * 60_000 })).toString("base64url");
   const { data, error } = await getSupabaseAdmin().storage.from(DOCUMENT_BUCKET)
@@ -142,10 +169,11 @@ export async function finalizeDocumentUpload(auth: VerifiedMemberAuth, ticket: s
   }
   try {
     const staged = await fetchDocumentObject(path, t("b2.uploadFailed"));
-    const result = await saveUploadedDocument(auth, fileName, await readUpload(staged), id);
+    const result = await saveUploadedDocument(auth, fileName, await readUpload(staged), { id, staged: true });
     if (ext === "pdf") await removeStaged();
     return result;
   } catch (error) {
+    if (error instanceof UploadBudgetError) throw error;
     if (error instanceof AgreementInputError) {
       await removeStaged();
     } else {
@@ -157,7 +185,7 @@ export async function finalizeDocumentUpload(auth: VerifiedMemberAuth, ticket: s
   }
 }
 
-export async function prepareDocument(rawName: string, bytes: Uint8Array<ArrayBuffer>) {
+export async function prepareDocument(workspaceId: string, id: string, rawName: string, bytes: Uint8Array<ArrayBuffer>) {
   const { fileName, ext } = uploadFile(rawName);
   if (bytes.byteLength > MAX_UPLOAD_BYTES) throw new UploadLimitError();
   const isWord = ext !== "pdf";
@@ -165,11 +193,18 @@ export async function prepareDocument(rawName: string, bytes: Uint8Array<ArrayBu
   if (isWord) {
     const { GOTENBERG_URL: url, GOTENBERG_USERNAME: username, GOTENBERG_PASSWORD: password } = getServerEnv();
     if (!url || !username || !password) throw new AgreementInputError(t("b2.wordUnavailable"));
+    const concurrent = (conversionSlots.get(workspaceId) ?? 0) + 1;
+    conversionSlots.set(workspaceId, concurrent);
     try {
+      await admitUpload(workspaceId, id, concurrent);
       rawPdf = await gotenbergConverter(url, username, password).toPdf(bytes, fileName, types[ext]);
     } catch (error) {
-      if (error instanceof UploadLimitError) throw error;
+      if (error instanceof UploadLimitError || error instanceof UploadBudgetError) throw error;
       throw new AgreementInputError(t("b2.wordConversionFailed"));
+    } finally {
+      const remaining = (conversionSlots.get(workspaceId) ?? 1) - 1;
+      if (remaining) conversionSlots.set(workspaceId, remaining);
+      else conversionSlots.delete(workspaceId);
     }
   }
   const pdf = await freezePdfDocument(rawPdf, sha256).catch((error: unknown) => {
@@ -183,12 +218,13 @@ export async function prepareDocument(rawName: string, bytes: Uint8Array<ArrayBu
 }
 
 export async function saveUploadedDocument(
-  auth: VerifiedMemberAuth, rawName: string, bytes: Uint8Array<ArrayBuffer>, issuedId?: string,
+  auth: VerifiedMemberAuth, rawName: string, bytes: Uint8Array<ArrayBuffer>, upload?: { id: string; staged: boolean },
 ) {
-  const { fileName, ext, pdf: prepared } = await prepareDocument(rawName, bytes);
+  const id = upload?.id ?? randomUUID();
+  const issuedId = upload?.staged ? id : undefined;
+  const { fileName, ext, pdf: prepared } = await prepareDocument(auth.workspaceId, id, rawName, bytes);
   let pdf = prepared;
   const isWord = ext !== "pdf";
-  const id = issuedId ?? randomUUID();
   const db = getSupabaseAdmin();
   const bucket = db.storage.from(DOCUMENT_BUCKET);
   const prefix = documentPrefix(auth.workspaceId, id);
@@ -365,7 +401,7 @@ export async function storedPdfResponse({
 
 export function uploadErrorResponse(error: unknown) {
   const status = error instanceof AuthzError ? error.status : error instanceof UploadLimitError ? 413 :
-    error instanceof AgreementInputError ? 400 : 500;
+    error instanceof UploadBudgetError ? 429 : error instanceof AgreementInputError ? 400 : 500;
   const message = error instanceof AuthzError || error instanceof AgreementInputError
     ? error.message : t("b2.uploadFailed");
   return Response.json({ error: message }, { status });

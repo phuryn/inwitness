@@ -185,11 +185,16 @@ describe("B2 development database", () => {
       await db.query("update public.email_outbox set next_at = now() where id = $1", [first.id]);
       const secondClaim = (await claim(agreement)).rows[0];
       expect(secondClaim).toMatchObject({ attempts: 2, unanswered: false });
+      await db.query("select public.admit_external_email($1,$2,$3,$4,null)",
+        [workspace, agreement, first.id, secondClaim.claim_token]);
       await db.query("update public.email_outbox set claimed_at = now() - interval '6 minutes' where id = $1", [first.id]);
       const recovered = (await claim(agreement)).rows[0];
       expect(recovered).toMatchObject({ attempts: 3, unanswered: true });
       expect((await finish(agreement, first.id, secondClaim.claim_token, "mailbox")).rows).toEqual([{ finished: false }]);
-      expect((await finish(agreement, first.id, recovered.claim_token, "mailbox")).rows).toEqual([{ finished: true }]);
+      await db.query("update public.email_outbox set claimed_at = now() - interval '6 minutes' where id = $1", [first.id]);
+      const recoveredAgain = (await claim(agreement)).rows[0];
+      expect(recoveredAgain).toMatchObject({ attempts: 4, unanswered: true });
+      expect((await finish(agreement, first.id, recoveredAgain.claim_token, "mailbox")).rows).toEqual([{ finished: true }]);
       expect((await claim(agreement)).rows).toEqual([]);
       expect((await db.query(`select status, message, mailbox_message from public.email_outbox where id = $1`, [first.id])).rows)
         .toEqual([{ status: "sent", message: null, mailbox_message: message }]);

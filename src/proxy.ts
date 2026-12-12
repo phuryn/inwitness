@@ -3,6 +3,7 @@ import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server
 import { previewRequestOrigin } from "@/lib/development-preview";
 import { getSupabaseOrigin } from "@/lib/env";
 import { isProductionSite } from "@/lib/public-metadata";
+import { publicLinkKind } from "@/lib/auth/csp";
 
 /**
  * Bare Clerk proxy: attaches session metadata and writes the per-request strict
@@ -26,20 +27,20 @@ const clerkOptions = {
 
 const withClerk = clerkMiddleware(clerkOptions);
 
-function demoResponse(request: NextRequest) {
+function publicResponse(request: NextRequest, kind: "demo" | "sign" | "download" | "report") {
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const evalSource = process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : "";
   const policy = [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${evalSource}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data:",
-    "connect-src 'self'",
+    kind === "demo" ? "img-src 'self' data:" : "img-src 'self' data: https://img.clerk.com",
+    kind === "sign" && storageOrigin ? `connect-src 'self' ${storageOrigin}` : "connect-src 'self'",
     "worker-src 'self'",
     "frame-ancestors 'none'",
     "object-src 'none'",
     "base-uri 'self'",
-    "form-action 'none'",
+    kind === "report" ? "form-action 'self'" : "form-action 'none'",
   ].join("; ");
   const headers = new Headers(request.headers);
   headers.set("Content-Security-Policy", policy);
@@ -50,8 +51,9 @@ function demoResponse(request: NextRequest) {
 
 export default async function proxy(request: NextRequest, event: NextFetchEvent) {
   const preview = previewRequestOrigin(request.headers);
+  const link = publicLinkKind(request.nextUrl.pathname);
   const response = (preview === null ? new Response("Not found.", { status: 404 })
-    : /^\/try\/?$/u.test(request.nextUrl.pathname) ? demoResponse(request)
+    : link ? publicResponse(request, link)
     : preview === undefined ? await withClerk(request, event)
     : await clerkMiddleware({ ...clerkOptions, authorizedParties: [preview] })(request, event)) ?? NextResponse.next();
   if (!isProductionSite()) response.headers.set("X-Robots-Tag", "noindex, nofollow");

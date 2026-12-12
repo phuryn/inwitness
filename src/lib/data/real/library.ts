@@ -11,8 +11,8 @@ import { agreementFileCopies, libraryFilePaths } from "@/lib/domain/library-file
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { LibraryDocumentRow } from "@/lib/supabase/types";
 import {
-  DOCUMENT_BUCKET, fetchDocumentObject, issueDocumentUpload,
-  prepareDocument, readUpload, readUploadGrant, sha256, stagedPath, storedPdfResponse, uploadFile,
+  admitUpload, DOCUMENT_BUCKET, fetchDocumentObject, issueDocumentUpload,
+  prepareDocument, readUpload, readUploadGrant, sha256, stagedPath, storedPdfResponse, uploadFile, UploadBudgetError,
 } from "./documents";
 import { AgreementInputError, checkDb } from "./request";
 
@@ -179,9 +179,10 @@ export async function finalizeLibraryUpload(auth: VerifiedMemberAuth, ticket: st
   const staged = stagedPath(auth.workspaceId, version, ext, true);
   const files = libraryFilePaths(auth.workspaceId, version, ext);
   const failed = t("b2.uploadFailed");
+  let removeStaged = true;
   try {
     const incoming = await fetchDocumentObject(staged, failed);
-    let { pdf } = await prepareDocument(fileName, await readUpload(incoming));
+    let { pdf } = await prepareDocument(auth.workspaceId, version, fileName, await readUpload(incoming));
     const frozen = await bucket.upload(files.frozen, pdf.bytes, { contentType: "application/pdf", upsert: false });
     if (frozen.error) {
       const canonical = new Uint8Array(await (await fetchDocumentObject(files.frozen, failed)).arrayBuffer());
@@ -211,14 +212,19 @@ export async function finalizeLibraryUpload(auth: VerifiedMemberAuth, ticket: st
     if (before) await removeVersion(before);
     return documentId;
   } catch (error) {
+    if (error instanceof UploadBudgetError) {
+      removeStaged = false;
+      throw error;
+    }
     if (replayed(await findDocument(auth, documentId))) return documentId;
     throw error;
   } finally {
-    await bucket.remove([staged]).catch(() => undefined);
+    if (removeStaged) await bucket.remove([staged]).catch(() => undefined);
   }
 }
 
 export async function copyLibraryFile(document: LibraryDocumentRow, target: string) {
+  await admitUpload(document.workspace_id, target);
   const bucket = getSupabaseAdmin().storage.from(DOCUMENT_BUCKET);
   const copies = agreementFileCopies(document.workspace_id, document.version_id, target, document.extension);
   const paths = copies.map(({ target }) => target);

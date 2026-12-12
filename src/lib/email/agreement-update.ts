@@ -10,6 +10,7 @@ import { fileSizeLabel } from "@/lib/data/real/documents";
 import { checkDb } from "@/lib/data/real/request";
 import { publicSignerColumns, signerView } from "@/lib/data/real/signing-projection";
 import { legacySignerProfile } from "@/lib/data/real/signer-profiles";
+import type { AgreementSigner } from "@/lib/data/types";
 import { normalizeEmail } from "@/lib/domain/rules";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { AgreementRow, ClaimedAgreementUpdate } from "@/lib/supabase/types";
@@ -32,8 +33,14 @@ export async function loadAgreementEmailContext(row: AgreementRow) {
   if (!document.data) throw new Error("Missing agreement document.");
   return {
     profile, document: document.data, copies: copies.data ?? [],
-    signers: await Promise.all((signers.data ?? []).map(async (signer) =>
-      signerView(signer, await legacySignerProfile(signer, profile.member, true)))),
+    signers: await Promise.all((signers.data ?? []).map(async (signer): Promise<AgreementSigner & { deliveryEmail?: string }> => {
+      const { signed_member_identity, ...assignment } = signer;
+      const member = await legacySignerProfile(assignment, profile.member, true);
+      return {
+        ...signerView(signer, member),
+        ...(signed_member_identity && { deliveryEmail: assignment.display_email ?? assignment.email ?? member?.email ?? "" }),
+      };
+    })),
   };
 }
 
@@ -42,8 +49,11 @@ type MailContext = Awaited<ReturnType<typeof loadAgreementEmailContext>>;
 export function updateRecipient(claimed: ClaimedAgreementUpdate, context: MailContext) {
   const sender = context.profile.member;
   if (claimed.member_id === sender.id) return { name: sender.name, email: sender.email };
-  const recipient = claimed.signer_id
+  const signer = claimed.signer_id
     ? context.signers.find((s) => s.id === claimed.signer_id)
+    : undefined;
+  const recipient = claimed.signer_id
+    ? signer && { ...signer, email: signer.deliveryEmail ?? signer.email }
     : context.copies.find((c) => c.id === claimed.copy_recipient_id);
   if (!recipient) return null;
   if (claimed.kind === "agreement_voided" || claimed.kind === "signing_reminder") {
@@ -202,7 +212,8 @@ export async function prepareUpdate(
     return toSender
       ? renderCompletedSenderEmail({
           ...completed, deliveryMode, senderEmail: member.email, agreementUrl,
-          otherRecipients: [...signers.filter((s) => s.memberId !== member.id), ...copies.filter((copy) => !copy.requested_by_member_id)]
+          otherRecipients: [...signers.filter((s) => s.memberId !== member.id)
+            .map((s) => ({ name: s.name, email: s.deliveryEmail ?? s.email })), ...copies.filter((copy) => !copy.requested_by_member_id)]
             .filter((person) => normalizeEmail(person.email) !== normalizeEmail(member.email))
             .map((person) => person.name || person.email),
         })

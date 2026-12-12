@@ -32,8 +32,8 @@ export function reminderTiming(
   const days = agreement.reminderDays ?? defaultSigningSchedule.reminderDays;
   const automaticAt = days > 0 && signer.invitedAt ? new Date(Math.max(Date.parse(signer.invitedAt),
     Date.parse(signer.lastReminderAt ?? signer.invitedAt)) + days * DAY_MS).toISOString() : undefined;
-  const manualAt = signer.lastManualReminderAt
-    ? new Date(Date.parse(signer.lastManualReminderAt) + DAY_MS).toISOString() : undefined;
+  const latestManual = Math.max(Date.parse(signer.lastManualReminderAt ?? "") || 0, Date.parse(signer.invitedAt ?? "") || 0);
+  const manualAt = latestManual ? new Date(latestManual + DAY_MS).toISOString() : undefined;
   return { automaticAt, manualAt, canRemind: !manualAt || Date.parse(manualAt) <= now };
 }
 

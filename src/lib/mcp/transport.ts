@@ -162,16 +162,14 @@ export async function handleMcp(request: Request) {
     status: 500, outcome: "ok", duration_ms: 0,
   };
   let response: Response;
-  let tokenVerified = false;
+  let admitted = false;
   let refusal: string | undefined;
   try {
+    const claims = await verifyMcpBearer(authorization);
+    log.client = clientLabel(claims.client_id);
     if (!["POST", "GET", "OPTIONS"].includes(request.method)) {
       throw new McpError(405, "method_not_allowed", "Use POST for MCP requests.");
     }
-    const claims = await verifyMcpBearer(authorization);
-    tokenVerified = true;
-    log.client = clientLabel(claims.client_id);
-    const auth = await admitMcpCaller(claims, opaqueKey("admission", claims.sub));
     if (request.headers.has("origin") || request.headers.has("sec-fetch-site")) {
       try {
         requireMutationOrigin(request.headers);
@@ -188,6 +186,7 @@ export async function handleMcp(request: Request) {
     if (!acceptsJsonAndEvents(request.headers)) {
       throw new McpError(406, "not_acceptable", "Accept application/json and text/event-stream.");
     }
+    const auth = await admitMcpCaller(claims, opaqueKey("admission", claims.sub), () => { admitted = true; });
     response = await rpc(request, auth, log);
   } catch (error) {
     const failure = error instanceof McpError ? error : authorizationUnavailable();
@@ -197,7 +196,7 @@ export async function handleMcp(request: Request) {
   }
   log.status = response.status;
   log.duration_ms = Math.round(performance.now() - started);
-  if (tokenVerified) recordCall(log);
+  if (admitted && log.outcome !== "rate_limited") recordCall(log);
   else console.info(JSON.stringify(refusal ? { ...log, reason: refusal } : log));
   return response;
 }

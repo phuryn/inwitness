@@ -219,7 +219,7 @@ export const guides: readonly Guide[] = [
     slug: "download-and-check-the-signed-pdf",
     title: "guides.download.title",
     summary: "guides.download.summary",
-    lastModified: "2026-12-09",
+    lastModified: "2026-12-12",
     atGlance: ["guides.download.need", "guides.download.actions", "guides.download.result"],
     pictures: [
       picture("download-files", "guides.download.agreement", 358, "guides.picture.download-files", stackedColumns, 486),
@@ -231,7 +231,7 @@ export const guides: readonly Guide[] = [
       { title: "guides.download.email", paragraphs: ["guides.download.recipients"] },
       {
         title: "guides.download.check",
-        paragraphs: ["guides.download.verify"],
+        paragraphs: ["guides.download.verify", "guides.download.signerIdentity"],
         note: { tone: "tip", text: "guides.download.saveBoth" },
       },
     ],

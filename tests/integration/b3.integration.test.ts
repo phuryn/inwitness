@@ -196,7 +196,7 @@ async function withAgreement(test: (fixture: {
 }
 
 function fixtureProfiles(owner: VerifiedMemberAuth, session: () => SessionResult, verified = () => true,
-  senderName = () => "Alex Sender",
+  senderName = () => "Alex Sender", senderEmail = () => "sender@example.test",
 ) {
   setSessionVerifierForTesting({
     verifySession: async () => session(),
@@ -205,7 +205,7 @@ function fixtureProfiles(owner: VerifiedMemberAuth, session: () => SessionResult
       return {
         member: { id: auth.memberId, orgId: auth.workspaceId, name: isSender ? senderName() : "Ada Example",
           firstName: isSender ? "Alex" : "Ada", initials: isSender ? "AS" : "AE",
-          email: isSender ? "sender@example.test" : "Ada@Example.Test", emailVerified: isSender || verified(),
+          email: isSender ? senderEmail() : "Ada@Example.Test", emailVerified: isSender || verified(),
           savedSignatureStyle: null, savedSignaturePickedAt: null, addSelfAsSignerByDefault: true },
         organization: { id: auth.workspaceId, name: "Fixture", initials: "F", logoKind: "monogram", timezone: "UTC" },
       };
@@ -213,23 +213,34 @@ function fixtureProfiles(owner: VerifiedMemberAuth, session: () => SessionResult
   });
 }
 
-it("[security migration] keeps the self-signer's drawn signature name from Finish after a profile rename", () =>
+it.each(["typed", "drawn"])("keeps the self-signer's identity from a %s Finish after a profile change", (adoption) =>
   withAgreement(async ({ db, workspace, agreement, owner }) => {
     let name = "Alex Before";
-    fixtureProfiles(owner, () => owner, () => true, () => name);
+    let email = "before@example.test";
+    fixtureProfiles(owner, () => owner, () => true, () => name, () => email);
     await expect(openMemberSigningAction(agreement)).resolves.toMatchObject({ ok: true, data: { state: "active" } });
     await expect(updateMemberSigningAction(agreement, { kind: "consent" })).resolves.toMatchObject({ ok: true });
     const signature = { strokes: [[[16, 20], [220, 100], [810, 250]]], pointerType: "pen" };
-    await expect(updateMemberSigningAction(agreement, { kind: "drawn", revision: 0, signature }))
+    await expect(updateMemberSigningAction(agreement, adoption === "drawn"
+      ? { kind: "drawn", revision: 0, signature } : { kind: "style", revision: 0, style: "script" }))
       .resolves.toMatchObject({ ok: true, data: { revision: 1 } });
     await expect(updateMemberSigningAction(agreement, { kind: "finish", revision: 1 }))
       .resolves.toMatchObject({ ok: true, data: { signer: { status: "signed" } } });
     name = "Alex After";
-    const { rows } = await db.query(`select signer_name from public.agreement_events
-      where workspace_id = $1 and agreement_id = $2 and signer_id = 'sender' and kind = 'signed'`, [workspace, agreement]);
-    expect(rows).toEqual([{ signer_name: "Alex Before" }]);
+    email = "after@example.test";
+    const { rows } = await db.query(`select signed_member_identity, display_email from public.agreement_signers
+      where workspace_id = $1 and agreement_id = $2 and id = 'sender'`, [workspace, agreement]);
+    expect(rows).toEqual([{
+      signed_member_identity: { id: owner.memberId, name: "Alex Before", email: "before@example.test" },
+      display_email: null,
+    }]);
+    if (adoption === "drawn") {
+      const { rows } = await db.query(`select signer_name from public.agreement_events
+        where workspace_id = $1 and agreement_id = $2 and signer_id = 'sender' and kind = 'signed'`, [workspace, agreement]);
+      expect(rows).toEqual([{ signer_name: "Alex Before" }]);
+    }
     expect((await readAgreementEvidence(await readAgreementRow(workspace, agreement))).signers)
-      .toContainEqual(expect.objectContaining({ id: "sender", name: "Alex Before" }));
+      .toContainEqual(expect.objectContaining({ id: "sender", name: "Alex Before", email: "before@example.test" }));
   }));
 
 it("keeps a held colleague out of the list, detail and PDF until handover, and cuts access at expiry", () =>
@@ -954,7 +965,7 @@ it("closes every ordered link on decline, including the held ones, and delivers 
     await expect(readAgreement(agreement, colleague!, await getMemberProfile(colleague!))).rejects.toMatchObject({ status: 404 });
   }, false, { ordered: true, bindColleague: true }), 60_000);
 
-it("voids once mid-sequence, preserves signed values, stops downloads, and only emails invited signers and copy recipients", () =>
+it("voids once mid-sequence and emails invited signers without contacting a copy recipient for the first time", () =>
   withAgreement(async ({ db, workspace, agreement, member, owner, invitation, laterInvitation }) => {
     fixtureProfiles(owner, () => owner);
     await deliverNextInvitation(db, workspace, member, agreement);
@@ -974,14 +985,13 @@ it("voids once mid-sequence, preserves signed values, stops downloads, and only 
     expect((await db.query("select status, message from public.email_outbox where agreement_id = $1 and signer_id = 'sender' and kind = 'signing_request'", [agreement])).rows)
       .toEqual([{ status: "failed", message: null }]);
     const notices = (await updateReceipts(db, workspace, agreement)).filter(({ kind }) => kind === "agreement_voided");
-    expect(notices).toHaveLength(3);
+    expect(notices).toHaveLength(2);
     expect(notices).toEqual(expect.arrayContaining([
       expect.objectContaining({ signer_id: "first" }), expect.objectContaining({ signer_id: "last" }),
-      expect.objectContaining({ copy_recipient_id: "copy" }),
     ]));
     for (const job of afterJobs.splice(0)) await job();
-    const mail = await expectMailboxReceipts(db, owner, agreement, "agreement_voided", 3);
-    expect(mail).toHaveLength(3);
+    const mail = await expectMailboxReceipts(db, owner, agreement, "agreement_voided", 2);
+    expect(mail).toHaveLength(2);
     expect(mail.find((receipt) => receipt.signer_id === "first")?.mailbox_message).toMatchObject({
       text: expect.stringContaining("Your signature stays in the agreement’s record."),
     });
@@ -1409,17 +1419,35 @@ it("queues a completed copy, records the acting member and admits one of many co
     expect(foreign.error?.code).toBe("PT404");
   }), 60_000);
 
-function correction(workspace: string, member: string, agreement: string, version: number) {
+function correction(workspace: string, member: string, agreement: string, version: number, email = "ada@example.test") {
   const token = generateSignerToken();
   return createAdminSupabaseForTest().rpc("correct_agreement_signer", {
     p_workspace_id: workspace, p_member_id: member, p_agreement_id: agreement, p_signer_id: "first",
     p_identity_version: version, p_name: `Ada Corrected ${version + 1}`,
-    p_email: "ada@example.test", p_display_email: "ada@example.test",
+    p_email: email.toLowerCase(), p_display_email: email,
     p_old_name: "Ada Example", p_old_email: "ada@example.test", p_new_member_id: null,
     p_token_hash: hashSignerToken(token), p_link_seed: null, p_ip: null, p_user_agent: null,
     p_message: { subject: "Fixture", text: "Fixture", html: "<p>Fixture</p>", signing_url: `http://localhost:3000/sign/${token}` },
   });
 }
+
+it("deduplicates corrected external addresses with Send and refuses new addresses at the daily limit", () =>
+  withAgreement(async ({ db, workspace, agreement, member }) => {
+    await db.query("reset role");
+    const usage = () => db.query(`select count(*)::int as count from public.agreement_recipient_usage
+      where workspace_id = $1 and utc_day = (clock_timestamp() at time zone 'UTC')::date`, [workspace]);
+    const existing = (await usage()).rows[0].count;
+    await db.query("insert into public.workspace_agreement_limits (workspace_id,daily_recipient_limit) values ($1,$2)",
+      [workspace, existing + 1]);
+    expect((await correction(workspace, member, agreement, 0, "fresh@example.test")).error).toBeNull();
+    expect((await correction(workspace, member, agreement, 1, "Fresh@example.test")).error).toBeNull();
+    expect((await correction(workspace, member, agreement, 2, "another@example.test")).error)
+      .toMatchObject({ code: "PT429", message: "daily_recipient_limit" });
+    expect((await usage()).rows).toEqual([{ count: existing + 1 }]);
+    await db.query("update public.workspace_agreement_limits set daily_recipient_limit = 0 where workspace_id = $1", [workspace]);
+    expect((await correction(workspace, member, agreement, 2, "fresh@example.test")).error)
+      .toMatchObject({ code: "PT429", message: "daily_recipient_limit" });
+  }));
 
 it("[security migration] blocks a paused correction and counts only three name corrections over the signer's lifetime", () =>
   withAgreement(async ({ db, workspace, agreement, member }) => {

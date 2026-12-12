@@ -306,16 +306,16 @@ it.each(["http://localhost:3000", "https://preview-test.trycloudflare.com"])(
   expect(mailbox.message.agreement_url).toBe(app + "/agreements/agreement");
   expect(mailbox.message.html).toContain(mailbox.message.download_url!);
 
-  const formerSender: AgreementSigner = {
+  const formerSender = {
     ...signer, id: "original-sender-signature", memberId: "original-sender", isOrgMember: true,
-    status: "signed", signedAt: row.completed_at!, colorSlot: 1,
-  };
+    status: "signed", signedAt: row.completed_at!, colorSlot: 1, deliveryEmail: "current@example.test",
+  } satisfies AgreementSigner & { deliveryEmail: string };
   const signerReceipt = { ...receipt, member_id: null, signer_id: formerSender.id };
   const takeoverContext = { ...context, signers: [formerSender] };
   const signerRecipient = updateRecipient(signerReceipt, takeoverContext);
-  expect(signerRecipient).toMatchObject({ name: signer.name, email: signer.email });
+  expect(signerRecipient).toMatchObject({ name: signer.name, email: formerSender.deliveryEmail });
   const signerMailbox = await prepareUpdate(row, signerReceipt, takeoverContext, signerRecipient!, app);
-  expect(signerMailbox.message.recipient_email).toBe(signer.email);
+  expect(signerMailbox.message.recipient_email).toBe(formerSender.deliveryEmail);
 
   const large = await prepareUpdate({ ...row, signed_pdf_byte_size: 10_000_001 }, receipt, context, recipient, app);
   const encoded = await prepareUpdate(row, receipt, context, recipient, app, "");

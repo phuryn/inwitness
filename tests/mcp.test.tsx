@@ -140,8 +140,9 @@ it("logs missing, malformed and invalid credentials and disallowed methods only 
     expect(response.headers.get("www-authenticate")).toBe('Bearer resource_metadata="' + metadata + '"');
     expect(response.headers.get("access-control-allow-origin")).toBeNull();
   }
-  expect((await DELETE(request("DELETE"))).status).toBe(405);
+  expect((await DELETE(request("DELETE", undefined, null))).status).toBe(401);
   expect(mocks.jwks).not.toHaveBeenCalled();
+  expect((await DELETE(request("DELETE"))).status).toBe(405);
   for (const bearer of ["malformed", token({ exp: 1 })]) {
     expect((await POST(request("POST", rpc("ping"), bearer, { "mcp-method": "caller-provided" }))).status).toBe(401);
   }
@@ -151,6 +152,7 @@ it("logs missing, malformed and invalid credentials and disallowed methods only 
     ["POST", 401, "authentication_required", null, null],
     ["GET", 401, "authentication_required", null, null],
     ["OPTIONS", 401, "authentication_required", null, null],
+    ["DELETE", 401, "authentication_required", null, null],
     ["DELETE", 405, "method_not_allowed", null, null],
     ["POST", 401, "invalid_token", "other", "format"],
     ["POST", 401, "invalid_token", "other", "expired"],
@@ -158,7 +160,7 @@ it("logs missing, malformed and invalid credentials and disallowed methods only 
   expect(vi.mocked(console.info).mock.calls.map(([line, ...extra]) => [JSON.parse(line), ...extra])).toEqual(
     expected.map(([http_method, status, outcome, method_header, reason]) => [{
       http_method, status, outcome, method_header, rpc_method: null, protocol_version: null,
-      tool: null, client: null, duration_ms: expect.any(Number), ...(reason ? { reason } : {}),
+      tool: null, client: status === 405 ? "OAuth client" : null, duration_ms: expect.any(Number), ...(reason ? { reason } : {}),
     }]),
   );
 });
@@ -273,6 +275,40 @@ it("never provisions a missing workspace, and limits admission before membership
   expect(mocks.budget.mock.calls.map(([name, args]) => [name, args.p_scope])).toEqual([
     ["spend_mcp_budget", "admission"], ["spend_mcp_budget", "admission"],
   ]);
+});
+
+it.each(["admission", "actor", "workspace"])("logs the %s rate refusal without inserting a call log", async (scope) => {
+  mocks.budget.mockImplementation(async (_name, args) => ({ data: args.p_scope === scope ? 12 : 0, error: null }));
+  expect((await POST(request("POST", rpc("ping")))).status).toBe(429);
+  await Promise.all(mocks.after.map((work) => work()));
+  expect(mocks.log).not.toHaveBeenCalled();
+  expect(vi.mocked(console.info).mock.calls.map(([line]) => JSON.parse(line)))
+    .toContainEqual(expect.objectContaining({ status: 429, outcome: "rate_limited" }));
+});
+
+it("verifies the bearer and rejects invalid transport requests before admission", async () => {
+  for (const [handle, req, status] of [
+    [GET, request("GET"), 405],
+    [POST, request("POST", rpc("ping"), token(), { origin: "https://foreign.example.test" }), 403],
+    [POST, request("POST", rpc("ping"), token(), { "sec-fetch-site": "cross-site" }), 403],
+    [POST, request("POST", rpc("ping"), token(), { "content-type": "text/plain" }), 415],
+    [POST, request("POST", rpc("ping"), token(), { accept: "application/json" }), 406],
+  ] as const) expect((await handle(req)).status).toBe(status);
+  expect(mocks.jwks).toHaveBeenCalledOnce();
+  expect(mocks.budget).not.toHaveBeenCalled();
+  expect(mocks.after).toHaveLength(0);
+});
+
+it("uses fixed labels for unverified token headers", async () => {
+  const examples = [
+    [token({}, { typ: "caller-label", alg: "caller-algorithm" }), "header:other,alg:other"],
+    [token({}, { typ: "JWT" }), "header:jwt,alg:rs256"],
+    [token({}, { kid: "" }), "header:at+jwt,alg:rs256"],
+    ["eA.e30.eA", "header:unreadable,alg:unreadable"],
+  ];
+  for (const [bearer] of examples) expect((await POST(request("POST", rpc("ping"), bearer))).status).toBe(401);
+  expect(vi.mocked(console.info).mock.calls.map(([line]) => JSON.parse(line).reason))
+    .toEqual(examples.map(([, reason]) => reason));
 });
 
 it("negotiates the transport, bounds streamed bodies, and keeps JSON-RPC errors distinct", async () => {

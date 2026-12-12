@@ -1,11 +1,23 @@
 import { fireEvent, render, within } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { expect, it, vi } from "vitest";
+import DownloadPage from "@/app/download/[token]/files/page";
+import ReportEmailPage from "@/app/report/[token]/page";
 import { PublicShell } from "@/components/shell/PublicShell";
 import { SiteFooter } from "@/components/shell/SiteFooter";
 import { publicNavigation } from "@/components/shell/public-destinations";
 import { t } from "@/i18n";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/pricing" }));
+const { usePathname } = vi.hoisted(() => ({ usePathname: vi.fn(() => "/pricing") }));
+vi.mock("next/navigation", () => ({ usePathname }));
+vi.mock("next/link", () => ({
+  default: ({ href, children, className, download, "aria-current": current }: ComponentProps<"a">) =>
+    <a href={href} className={className} download={download} aria-current={current} data-next-link="true">{children}</a>,
+}));
+vi.mock("@/lib/data/real/abuse", () => ({ resolveReportLink: async () => "agreement" }));
+vi.mock("@/lib/data/real/download-grant", () => ({
+  resolveDownloadGrant: async () => ({ row: { title: "Agreement", certificate_required: true } }),
+}));
 
 const expectedPaths = ["/try", "/how-signing-works", "/for-signers", "/the-law", "/guides", "/pricing"];
 const expectedLabels = ["Try it", "How it works", "For signers", "The law", "Guides", "Pricing"];
@@ -48,5 +60,29 @@ it("uses the activity cookie to render one primary member link per surface", () 
     }
   } finally {
     document.cookie = "__client_uat=; max-age=0; path=/";
+  }
+});
+
+it.each([
+  ["/download/fixture/files", DownloadPage],
+  ["/report/fixture", ReportEmailPage],
+] as const)("loads a new document from links on %s", async (pathname, Page) => {
+  usePathname.mockReturnValue(pathname);
+  try {
+    for (const [activity, accountHrefs] of [["0", ["/sign-in", "/sign-up"]], ["1", ["/agreements"]]] as const) {
+      document.cookie = `__client_uat=${activity}; path=/`;
+      const { container, unmount } = render(await Page({ params: Promise.resolve({ token: "fixture" }) }));
+      const header = container.querySelector("header")!;
+      for (const selector of [".hb-site-actions", ".hb-site-menu-account"]) {
+        const links = header.querySelectorAll(`${selector} a`);
+        expect([...links].map((link) => link.getAttribute("href"))).toEqual(accountHrefs);
+      }
+      expect(container.querySelector("footer a[href='/privacy']")).toBeInTheDocument();
+      expect([...container.querySelectorAll("a[data-next-link]")].map((link) => link.getAttribute("href"))).toEqual([]);
+      unmount();
+    }
+  } finally {
+    document.cookie = "__client_uat=; max-age=0; path=/";
+    usePathname.mockReturnValue("/pricing");
   }
 });

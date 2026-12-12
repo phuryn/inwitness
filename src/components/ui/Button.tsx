@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { PageLink } from "./PageLink";
 import type {
   AnchorHTMLAttributes,
   ButtonHTMLAttributes,
@@ -74,13 +74,13 @@ export function ButtonLink({
   ...rest
 }: ButtonLinkProps) {
   return (
-    <Link
+    <PageLink
       href={href}
       prefetch={prefetch}
       className={buildButtonClasses(variant, block, className)}
       {...rest}
     >
       {children}
-    </Link>
+    </PageLink>
   );
 }

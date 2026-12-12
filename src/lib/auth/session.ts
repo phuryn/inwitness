@@ -308,7 +308,7 @@ export const getMemberProfile = cache((verified: VerifiedMemberAuth) => activeVe
 export const getInvitationSenderProfile = cache((verified: VerifiedMemberAuth) =>
   activeVerifier.getMemberProfile(verified, { freshClerkUser: true, freshClerkOrganization: true }));
 
-export async function findWorkspaceMembersByEmail(auth: VerifiedMemberAuth, emails: string[]) {
+export async function findWorkspaceMembersByEmail(auth: Pick<VerifiedMemberAuth, "clerkOrgId">, emails: string[]) {
   const matches = new Map<string, string>();
   if (!emails.length) return matches;
   const clerk = await clerkClient();

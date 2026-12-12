@@ -4,6 +4,7 @@ import { PDFDocument } from "pdf-lib";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { POST as issue } from "@/app/api/documents/route";
 import { POST as finalize } from "@/app/api/documents/finalize/route";
+import { POST as library } from "@/app/api/library/route";
 import type { VerifiedMemberAuth } from "@/lib/auth/session";
 import { sweepAbandonedUploads } from "@/lib/data/real/erasure";
 
@@ -35,7 +36,7 @@ const memberId = "member-a";
 const request = vi.fn<typeof fetch>();
 let saved: object | null;
 const success = <T,>(data: T) => ({ data, error: null });
-const actor = (workspace: string) => ({ workspaceId: workspace, memberId } as VerifiedMemberAuth);
+const actor = (workspace: string) => ({ kind: "active", workspaceId: workspace, memberId, orgRole: "org:member" } as VerifiedMemberAuth);
 
 function control(payload: object, workspace = workspaceId, fileName = "agreement.pdf") {
   return new Request(site + "/api/documents", {
@@ -56,6 +57,7 @@ async function issued(size = 1024, fileName?: string) {
 }
 
 beforeEach(() => {
+  rpc.mockResolvedValue(success(null));
   storage.createSignedUploadUrl.mockResolvedValue(success({ signedUrl: "https://storage.example.test/upload" }));
   storage.createSignedUrl.mockResolvedValue(success({ signedUrl: "https://storage.example.test/read" }));
   storage.upload.mockResolvedValue(success({}));
@@ -87,6 +89,28 @@ it("removes only the stale upload paths returned by the database through the Sto
   expect(storage.remove).toHaveBeenCalledExactlyOnceWith(paths);
 });
 
+it.each([
+  ["daily_upload_limit", "Your organization reached its daily upload limit. It resets at 00:00 UTC."],
+  ["document_storage_limit", "Your organization reached its document storage limit. Contact contact@inwitness.app."],
+])("refuses document grants, direct uploads and library grants at the %s limit", async (code, message) => {
+  rpc.mockResolvedValue({ data: null, error: { code: "PT429", message: code } });
+  const direct = new Request(site + "/api/documents", {
+    method: "POST", headers: { origin: site, "x-inwitness-workspace": workspaceId, "x-inwitness-filename": "agreement.pdf" },
+    body: "PDF",
+  });
+  const responses = [
+    await issue(control({ size: 1024 })),
+    await issue(direct),
+    await library(control({ size: 1024, fileName: "agreement.pdf", target: { operation: "upload", folderId: null } })),
+  ];
+  for (const response of responses) {
+    expect(response.status).toBe(429);
+    expect(await response.json()).toEqual({ error: message });
+  }
+  expect(storage.createSignedUploadUrl).not.toHaveBeenCalled();
+  expect(storage.upload).not.toHaveBeenCalled();
+});
+
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -110,6 +134,47 @@ async function stageWord() {
   expect(sourcePath).toMatch(/\/original\.docx$/);
   return { ticket, original, sourcePath, contentType };
 }
+
+it("holds a Word conversion at the workspace limit and leaves the staged file for retry", async () => {
+  const { ticket } = await stageWord();
+  rpc.mockResolvedValue({ data: null, error: { code: "PT429", message: "word_conversion_limit" } });
+  const result = await finalize(control({ ticket }));
+  expect(result.status).toBe(429);
+  expect(await result.json()).toEqual({ error: "Your organization has Word conversions in progress. Try again shortly." });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(storage.remove).not.toHaveBeenCalled();
+  expect(storage.upload).not.toHaveBeenCalled();
+});
+
+it("shares the two Word conversion slots across concurrent finalizations", async () => {
+  vi.stubEnv("GOTENBERG_URL", converterUrl);
+  vi.stubEnv("GOTENBERG_USERNAME", "fixture-user");
+  vi.stubEnv("GOTENBERG_PASSWORD", "fixture-password");
+  const original = new Uint8Array(await readFile(new URL("./fixtures/" + wordName, import.meta.url)));
+  const pdf = await PDFDocument.create();
+  pdf.addPage();
+  const converted = new Uint8Array(await pdf.save());
+  const release = Promise.withResolvers<void>();
+  const converter = vi.fn(async () => {
+    await release.promise;
+    return new Response(converted);
+  });
+  request.mockImplementation(async (url) => String(url).startsWith(converterUrl) ? converter() : new Response(original));
+  rpc.mockImplementation(async (_name, args) => args.p_conversion_slot > 2
+    ? { data: null, error: { code: "PT429", message: "word_conversion_limit" } } : success(null));
+  const grants = await Promise.all(Array.from({ length: 3 }, () => issued(original.byteLength, wordName)));
+  const inFlight = grants.slice(0, 2).map(({ ticket }) => finalize(control({ ticket })));
+  try {
+    await vi.waitFor(() => expect(converter).toHaveBeenCalledTimes(2));
+    const third = finalize(control({ ticket: grants[2].ticket }));
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(5));
+    release.resolve();
+    expect((await third).status).toBe(429);
+  } finally {
+    release.resolve();
+    expect((await Promise.all(inFlight)).map(({ status }) => status)).toEqual([201, 201]);
+  }
+});
 
 function assertConverterRequest() {
   expect(request).toHaveBeenCalledTimes(2);

@@ -6,9 +6,9 @@ import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { AgreementRow } from "@/lib/supabase/types";
 import { completionFileName } from "../completion-files";
 import { documentView, signedPdfName } from "./documents";
-import { projectAgreementEvidence } from "./evidence-projection";
+import { projectAgreementEvidence, signedMemberForEvent } from "./evidence-projection";
 import { checkDb } from "./request";
-import { publicSignerColumns } from "./signing-projection";
+import { publicSignerColumns, signerIdentityMemberId } from "./signing-projection";
 
 /** Call with a member-authorized row or the row scoped to a system completion. */
 export async function readAgreementEvidence(row: AgreementRow, knownSender?: Promise<MemberProfile>, asOf?: string) {
@@ -25,8 +25,17 @@ export async function readAgreementEvidence(row: AgreementRow, knownSender?: Pro
   if (!document.data || !history.data) throw createNotFoundAuthzError();
   const events = asOf ? history.data.events.filter((event) =>
     Date.parse(event.at) <= Date.parse(asOf) && event.kind !== "copy_requested") : history.data.events;
+  const people = signers.data ?? [];
+  const signerRows = new Map(people.map((signer) => [signer.id, signer]));
+  const memberIds = new Set(people.map(signerIdentityMemberId));
+  for (const event of events) {
+    const signer = event.signer_id ? signerRows.get(event.signer_id) : undefined;
+    if (!signedMemberForEvent(event, signer)) memberIds.add(event.actor_member_id);
+    if (event.previous_sender_member_id) memberIds.add(event.previous_sender_member_id);
+    memberIds.add(event.email_member_id);
+  }
   const members = await Promise.all(Object.entries(history.data.member_keys)
-    .filter(([id]) => id !== sender.member.id)
+    .filter(([id]) => id !== sender.member.id && memberIds.has(id))
     .map(async ([id, clerkId]) => {
       try {
         return [id, { id, ...await getClerkMemberIdentity(clerkId) }] as const;
@@ -49,7 +58,7 @@ export async function readAgreementEvidence(row: AgreementRow, knownSender?: Pro
         sha256: row.signed_pdf_sha256, byteSize: row.signed_pdf_byte_size,
       } : null,
     },
-    signers: signers.data ?? [], copies: (copies.data ?? []).filter((copy) => !asOf || !copy.requested_by_member_id), events,
+    signers: people, copies: (copies.data ?? []).filter((copy) => !asOf || !copy.requested_by_member_id), events,
     members: new Map(members.filter((member) => member !== null)),
   });
 }

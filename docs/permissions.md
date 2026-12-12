@@ -42,6 +42,8 @@ Copy recipients cannot open or act on the agreement by being copied. Their compl
 
 New colleague assignments require a verified address and a membership in the sender's active Clerk organization at Send. They sign through their bound member ID with an active session in that workspace. Both signing routes verify turn eligibility before exposing the signing PDF, and the database checks it again under the agreement lock on signing mutations.
 
+The member signing action supplies the resolved signing name and email to the server-only Finish function. The stored identity remains part of the agreement evidence after membership ends. Current access still requires the applicable member permission or download grant.
+
 Every `public` table has RLS with zero policies. The browser roles and PUBLIC have no grants on the app's tables or functions. The server credential bypasses RLS, so app guards, SQL predicates and composite keys enforce tenant scope. The catalog integration suite checks grants, RLS, the private bucket and actual Data API refusals.
 
 Functions are security invoker apart from the four security definer functions below. The app server holds no direct `DELETE` grant on agreements or documents. The two erasure RPCs are the app's delete paths for those records and enforce their rules inside the database transaction.
@@ -49,13 +51,15 @@ Functions are security invoker apart from the four security definer functions be
 | Security definer function | Why it runs with the owner's privileges |
 |---|---|
 | `erase_agreement` | Deletes the agreement and its unshared documents, records retained usage and inserts a cleanup job. It checks workspace membership, sender or admin authority, agreement state and confirmation before deleting. |
-| `begin_workspace_erasure` | Deletes workspace records and queues Storage and Clerk cleanup. It verifies the admin role supplied by the app, confirms the member and Clerk organization match the workspace, and checks for a current final export and any completion already in progress. |
+| `begin_workspace_erasure` | Deletes workspace records and queues Storage and Clerk cleanup. It verifies the admin role supplied by the app, confirms the member and Clerk organization match the workspace, and checks for a current final export and any completion already in progress. It preserves the review timestamp on retained reports while clearing their agreement title, sender and send time. |
 | `record_workspace_final_export` | Writes the export record without granting the app server direct write access to the export table. It checks that the export fingerprint matches the workspace's completed agreements. The app calls it for the verified admin when the export stream finishes. |
 | `record_abuse_report` | Inserts a report and its outbox receipt in one transaction without granting the app server direct write access to the reports table. It resolves the sent agreement inside the function and queues only the first report of each reason for that agreement. The app verifies the report link before calling it. |
 
 The catalog integration suite pins the exact four function signatures and checks that browser roles cannot call them.
 
 Folders and library documents are shared with workspace members. Opening a folder uses the agreement read capability and the caller's sender and signer scope. An admin can see all filed sent agreements. Members see their personal selection, and drafts belong to their sender. Library upload tickets bind the workspace, member, file and requested destination or replacement version. The browser can upload only to that staging path. Library file downloads recheck the active workspace and document on every request.
+
+After checking source access, a member operation that creates a document copy uses the same workspace upload and storage admission as a fresh upload. This covers Library and template drafts, copies of closed agreements, new template files and new PDFs populated with sender values at Send. Finalizing an admitted upload uses the existing admission.
 
 Takeover checks the admin capability in the active Clerk session and passes that verified role to the server-only RPC. The RPC checks the member and agreement workspace, the sender shown in the confirmation, and the signing state under the agreement lock. Sender rights follow the current sender. The previous sender retains access through any independent signer or copy recipient assignment and through their active Clerk role. A document uploaded by the previous sender follows the agreement's read check. Clerk membership removal leaves the app member row as an identity reference for agreements, uploads, templates and evidence.
 
@@ -78,6 +82,6 @@ Personal account erasure is handled manually under D13. Workspace admins use the
 |---|---|---|
 | Delete an unsent draft | The sender | The current workspace and draft. An admin needs to be the sender. |
 | Delete a closed agreement | Its sender or a workspace admin | Completed, declined, voided or expired. The server requires confirmation. A waiting agreement must be voided first. |
-| Export all completed agreements and close the organization | An admin of the active Clerk organization | The download requires same-origin Fetch Metadata. The server verifies a final export for that admin and workspace before committing closure. Both actions reject a different workspace. Clerk's built-in organization and account deletion stay off under D13. |
-| Report a signing email | Whoever holds its report link | A report credential authorizes a reason for the one agreement. It cannot open the agreement or sign it. |
-| Review reports, pause or restore sending | Database operator | The operator uses the private SQL in [Integrations](integrations.md#operator-abuse-queue). New sends, corrections and copy requests stop during the pause. Existing invitations, reminders, signing and completion deliveries continue. |
+| Export all completed agreements and close the organization | An admin of the active Clerk organization | The download requires same-origin Fetch Metadata. The server verifies a final export for that admin and workspace before committing closure. A sending pause prevents closure. Both actions reject a different workspace. Clerk's built-in organization and account deletion stay off under D13. |
+| Report a signing email | Whoever holds its report link | A report credential authorizes a reason for one agreement, including for 90 days after workspace closure. It grants no access to the agreement or signing. |
+| Review reports, pause or restore sending | Database operator | Reports from closed workspaces remain available with their review timestamps for 90 days. The pause blocks new sends, corrections, reminders, void notices, schedule extensions, invitation retries, new copy requests and workspace closure. Queued invitations and copy-recipient completion mail wait for sending to resume. Signing and completion mail to signers can continue. [Integrations](integrations.md#operator-abuse-queue) |

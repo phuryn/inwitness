@@ -7,7 +7,7 @@ import type { AgreementRow } from "@/lib/supabase/types";
 import { postmarkFixtureSecrets } from "./fixtures/postmark-env";
 
 type CacheDispatcher = { getCacheForType<T>(factory: () => T): T };
-const { reactServer, auth, from, rpc, getUser, getOrganization, eq, lookup } = await vi.hoisted(async () => {
+const { reactServer, auth, from, rpc, getUser, getUserList, getOrganization, eq, lookup } = await vi.hoisted(async () => {
   const { createRequire } = await import("node:module");
   const { dirname, join } = await import("node:path");
   const require = createRequire(import.meta.url);
@@ -18,12 +18,13 @@ const { reactServer, auth, from, rpc, getUser, getOrganization, eq, lookup } = a
   const eq = vi.fn().mockReturnThis();
   const lookup = vi.fn();
   const from = vi.fn<(table: string) => unknown>(() => ({ select: vi.fn().mockReturnThis(), eq, maybeSingle: lookup }));
-  return { reactServer, eq, lookup, from, auth: vi.fn(), rpc: vi.fn(), getUser: vi.fn(), getOrganization: vi.fn() };
+  return { reactServer, eq, lookup, from, auth: vi.fn(), rpc: vi.fn(), getUser: vi.fn(),
+    getUserList: vi.fn(), getOrganization: vi.fn() };
 });
 
 vi.mock("react", async (original) => ({ ...await original<typeof import("react")>(), cache: reactServer.cache }));
 vi.mock("@clerk/nextjs/server", () => ({
-  auth, clerkClient: async () => ({ users: { getUser }, organizations: { getOrganization } }),
+  auth, clerkClient: async () => ({ users: { getUser, getUserList }, organizations: { getOrganization } }),
 }));
 vi.mock("@/lib/supabase/server", () => ({ getSupabaseAdmin: () => ({ from, rpc }) }));
 
@@ -189,6 +190,7 @@ it("delivers a queued completion to the current Clerk primary address with a war
   const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ MessageID: "test-message" }));
   vi.stubGlobal("fetch", request);
   const rows: Record<string, unknown> = {
+    workspaces: workspace,
     workspace_members: { ...member, clerk_user_id: "user_delivery", workspaces: workspace },
     documents: { file_name: "agreement.pdf", page_count: 1 },
     agreement_signers: [],
@@ -196,8 +198,9 @@ it("delivers a queued completion to the current Clerk primary address with a war
   };
   from.mockImplementation((table?: string) => {
     const result = () => ({ data: rows[table ?? ""], error: null });
-    return { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), single: result, order: result };
+    return { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), single: result, maybeSingle: result, order: result };
   });
+  getUserList.mockResolvedValue({ data: [{ ...clerkMember(currentEmail), id: "user_delivery" }], totalCount: 1 });
   try {
     const receipt = {
       id: "receipt", claim_token: "lease", claimed_at: new Date().toISOString(), kind: "completion", member_id: member.id,
@@ -207,7 +210,8 @@ it("delivers a queued completion to the current Clerk primary address with a war
           certificate_url: "https://app.example.test/download/token?file=certificate",
         },
     };
-    rpc.mockResolvedValueOnce({ data: [receipt] }).mockResolvedValueOnce({}).mockResolvedValueOnce({ data: [] });
+    rpc.mockResolvedValueOnce({ data: [receipt] }).mockResolvedValueOnce({ data: "allowed" })
+      .mockResolvedValueOnce({}).mockResolvedValueOnce({ data: [] });
     const agreement = {
       id: "agreement", workspace_id: workspace.id, document_id: "document", sender_id: member.id, status: "completed",
       certificate_required: true, certificate_sha256: "a".repeat(64), certificate_byte_size: 100_000,
@@ -216,6 +220,7 @@ it("delivers a queued completion to the current Clerk primary address with a war
     expect(request).toHaveBeenCalledTimes(1);
     expect(JSON.parse(String(request.mock.calls[0][1]?.body)).To).toBe(currentEmail);
     expect(getUser).toHaveBeenCalledTimes(2);
+    expect(rpc).toHaveBeenCalledWith("admit_external_email", expect.objectContaining({ p_address_hash: null }));
   } finally {
     from.mockImplementation(() => ({ select: vi.fn().mockReturnThis(), eq, maybeSingle: lookup }));
   }

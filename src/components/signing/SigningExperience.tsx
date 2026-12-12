@@ -1,7 +1,6 @@
 "use client";
 
 import { completionFileHref, completionFileName } from "@/lib/data/completion-files";
-import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent } from "react";
 import {
@@ -11,6 +10,7 @@ import {
 import { useSharedPdfDocument } from "@/components/pdf/useSharedPdfDocument";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Icon, type IconName } from "@/components/ui/Icon";
+import { PageLink } from "@/components/ui/PageLink";
 import {
   Avatar,
   Banner,
@@ -169,8 +169,7 @@ function DemoDone() {
       <a className="hb-link hb-tap-link" href="/samples/completed/website-redesign-fernhill-certificate.pdf" download>{t("demo.done.certificate")}</a>
       <p className="hb-meta">{t("demo.done.sealNote")}</p>
     </div>
-    {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- A document navigation applies the sign-up page's CSP. */}
-    <a className="hb-btn hb-btn-primary" href="/sign-up">{t("landing.hero.primaryCta")}</a>
+    <ButtonLink variant="primary" href="/sign-up">{t("landing.hero.primaryCta")}</ButtonLink>
     <SignerFooter />
   </main>;
 }
@@ -734,7 +733,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
 
   if (lookupStatus === "closed") return <SigningClosedNotice closure={closure} />;
   if (lookupStatus === "waiting-turn" && turnNotice) {
-    return <SigningTurnNotice {...turnNotice} member={accessKind === "member"} fullPage={demo} />;
+    return <SigningTurnNotice {...turnNotice} member={accessKind === "member"} />;
   }
 
   // Completed sample link preview.
@@ -769,18 +768,10 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
     return (
       <div className="hb-sign-shell">
         <header className="hb-appbar">
-          {demo ? (
-            /* eslint-disable-next-line @next/next/no-html-link-for-pages -- A document navigation applies the destination page's CSP. */
-            <a href="/" className="hb-product">
-              <Icon name="brand" />
-              <span>{t("app.name")}</span>
-            </a>
-          ) : (
-            <Link href="/" className="hb-product">
-              <Icon name="brand" />
-              <span>{t("app.name")}</span>
-            </Link>
-          )}
+          <PageLink href="/" className="hb-product">
+            <Icon name="brand" />
+            <span>{t("app.name")}</span>
+          </PageLink>
           <div className="hb-topbar-end">
             {store.isSampleData ? (
               <span className="hb-tag">{t("app.sampleDataTag")}</span>
@@ -793,16 +784,9 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
             title={t("sign.notFoundTitle")}
             body={t("sign.notFoundBody")}
             action={
-              demo ? (
-                /* eslint-disable-next-line @next/next/no-html-link-for-pages -- A document navigation applies the destination page's CSP. */
-                <a href="/agreements" className="hb-btn hb-btn-primary">
-                  {t("sign.backToAgreements")}
-                </a>
-              ) : (
-                <ButtonLink href="/agreements" variant="primary">
-                  {t("sign.backToAgreements")}
-                </ButtonLink>
-              )
+              <ButtonLink href="/agreements" variant="primary">
+                {t("sign.backToAgreements")}
+              </ButtonLink>
             }
           />
         </main>

@@ -89,6 +89,7 @@ export function checkDb(error: { code?: string; message: string; details?: strin
       void_before_delete: "erase.voidFirst",
       delete_confirmation_required: "erase.confirmRequired",
       workspace_export_required: "erase.exportRequired",
+      workspace_closure_paused: "erase.sendingPaused",
     } as const;
     throw new AgreementInputError(t(conflicts[error.message as keyof typeof conflicts] ?? "b2.sentDraft"));
   }

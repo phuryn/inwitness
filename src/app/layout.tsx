@@ -10,7 +10,7 @@ import { fontVariableClasses } from "./fonts";
 
 /**
  * Every HTML route renders per request so Next.js attaches the per-request CSP
- * nonce from Clerk's middleware to all framework, chunk, and inline scripts,
+ * nonce from the proxy to all framework, chunk, and inline scripts,
  * and server reads are never statically cached.
  */
 export const dynamic = "force-dynamic";

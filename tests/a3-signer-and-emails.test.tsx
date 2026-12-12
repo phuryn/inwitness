@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { ComponentProps } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
@@ -18,6 +19,15 @@ import { buildSampleP1Emails } from "@/lib/email/sample-data";
 import { DEFAULT_APP_BASE_URL, toAbsoluteAppUrl } from "@/lib/email/templates";
 import { DRAWN_FIELD_VALUE, drawingPath, type DrawingStrokes } from "@/lib/domain/drawn-signature";
 import type { PdfStampFontFace } from "@/lib/pdf/fonts";
+
+vi.mock("next/navigation", async (original) => ({
+  ...await original<typeof import("next/navigation")>(),
+  usePathname: () => "/sign/fixture",
+}));
+vi.mock("next/link", () => ({
+  default: ({ href, children, className, target, rel, download }: ComponentProps<"a">) =>
+    <a href={href} className={className} target={target} rel={rel} download={download} data-next-link="true">{children}</a>,
+}));
 
 vi.mock("@/lib/pdf/fonts", async (original) => ({
   ...await original<typeof import("@/lib/pdf/fonts")>(),
@@ -92,6 +102,7 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
     expect(footer.getByRole("link", { name: "Privacy policy" })).toHaveAttribute("href", "/privacy");
     expect(footer.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
     expect(screen.getByRole("link", { name: "Back to agreements" })).toHaveAttribute("href", "/agreements");
+    expect([...document.querySelectorAll("a[data-next-link]")].map((link) => link.getAttribute("href"))).toEqual([]);
   });
 
   beforeEach(() => {
@@ -345,11 +356,14 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
     const emailHelp = "Lost this page? Open your completion email for a copy.";
     const completed = show("token", false, "completed");
     expect.soft(screen.queryByRole("link", { name: promotion })).toHaveAttribute("href", "/sign-up");
+    await screen.findByRole("link", { name: /^Signed PDF$/ });
+    expect.soft([...completed.container.querySelectorAll("a[data-next-link]")].map((link) => link.getAttribute("href"))).toEqual([]);
     expect.soft(screen.queryByText(emailHelp)).toBeVisible();
     expect.soft(screen.queryByRole("link", { name: "Send your own documents with Inwitness" })).not.toBeInTheDocument();
     completed.unmount();
     const waiting = show("token", false, "waiting");
     expect.soft(screen.queryByRole("link", { name: promotion })).toHaveAttribute("href", "/sign-up");
+    expect.soft([...waiting.container.querySelectorAll("a[data-next-link]")].map((link) => link.getAttribute("href"))).toEqual([]);
     expect(screen.queryByText(emailHelp)).not.toBeInTheDocument();
     waiting.unmount();
     for (const [kind, member, state] of [

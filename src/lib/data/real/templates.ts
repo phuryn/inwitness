@@ -16,7 +16,7 @@ import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { DocumentRow, LibraryDocumentRow, TemplateRow } from "@/lib/supabase/types";
 import { SenderValueError, writeSenderValues } from "@/lib/pdf/sender-values";
 import {
-  DOCUMENT_BUCKET, fetchDocumentObject, requireMemberDocument, storedPdfResponse, uploadFile, verifyDocumentFingerprint,
+  admitUpload, DOCUMENT_BUCKET, fetchDocumentObject, requireMemberDocument, storedPdfResponse, uploadFile, verifyDocumentFingerprint,
 } from "./documents";
 import { checkedId, requireFolder } from "./library";
 import { AgreementInputError, checkDb } from "./request";
@@ -162,7 +162,8 @@ async function copySource(file: SourceFile, prefix: string) {
   return targets;
 }
 
-export function copyTemplateFile(row: TemplateRow, targetId: string) {
+export async function copyTemplateFile(row: TemplateRow, targetId: string) {
+  await admitUpload(row.workspace_id, targetId);
   return copySource(storedTemplate(row), agreementFilePrefix(row.workspace_id, targetId));
 }
 
@@ -193,6 +194,7 @@ export async function createTemplate(auth: VerifiedMemberAuth, author: string, f
   requireWorkspaceAccess(auth.workspaceId, auth, "documents:write");
   const settings = await validateSettings(auth, file, input);
   const id = randomUUID();
+  await admitUpload(auth.workspaceId, id);
   const paths = await copySource(file, templatePaths(auth.workspaceId, id));
   const { error } = await getSupabaseAdmin().from("templates").insert({
     ...settingsPatch(settings), id, workspace_id: auth.workspaceId, author_id: auth.memberId, author_name: author,
@@ -245,6 +247,7 @@ export async function stagePdfWithSenderValues(
   const sourceFile = fromAgreementDocument(source);
   const prefix = agreementFilePrefix(source.workspace_id, id);
   const paths = objectPaths(sourceFile, prefix);
+  await admitUpload(source.workspace_id, id);
   const bucket = getSupabaseAdmin().storage.from(DOCUMENT_BUCKET);
   const result = await bucket.upload(paths[0], pdf.bytes, { contentType: "application/pdf", upsert: false });
   if (result.error) throw new Error(t("b2.uploadFailed"));

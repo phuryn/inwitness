@@ -99,15 +99,6 @@ function escapeHtml(value: string): string {
     .replaceAll("'", "&#39;");
 }
 
-export function appendReportDeletionDetails<T extends { text: string; html: string }>(
-  message: T, workspaceName: string, deletedAt: string | null,
-): T {
-  const details = deletedAt
-    ? t("abuse.mailDeleted", { workspaceName, deletedAt: formatDateTime(deletedAt) })
-    : t("abuse.mailDeletedTimeUnknown", { workspaceName });
-  return { ...message, text: `${message.text}\n\n${details}`, html: `${message.html}<p>${escapeHtml(details)}</p>` };
-}
-
 function privacyFooter(appBaseUrl: string) {
   const href = toAbsoluteAppUrl(appBaseUrl, "/privacy");
   const label = t("emails.footer.privacy");

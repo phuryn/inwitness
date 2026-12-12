@@ -895,7 +895,8 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
                           </div>
                         )}
                         {reminderAfter && <span className="hb-meta" id={reminderHelp}>
-                          {t("schedule.remindAfter", { dateTime: shortDateTime(reminderAfter) })}
+                          {t(signer.lastManualReminderAt ? "schedule.remindAfter" : "schedule.firstReminderAfter",
+                            { dateTime: shortDateTime(reminderAfter) })}
                         </span>}
                         {signer.status !== "signed" &&
                         ((isMe && canSign) ||

@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { t } from "@/i18n";
 import { Icon } from "@/components/ui/Icon";
+import { PageLink } from "@/components/ui/PageLink";
 import { compactFooterLinks, publicFooterGroups, statusDestination, type Destination } from "./public-destinations";
 
 function FooterLink({ destination: { href, label, external, fullPage: destinationFullPage }, newTab, fullPage, className }: {
@@ -12,10 +12,7 @@ function FooterLink({ destination: { href, label, external, fullPage: destinatio
   if (external || newTab) {
     return <a href={href} className={className} target="_blank" rel="noopener noreferrer">{t(label)}</a>;
   }
-  // The signing demo uses a different CSP, so entering or leaving it loads a new document.
-  return fullPage || destinationFullPage
-    ? <a href={href} className={className}>{t(label)}</a>
-    : <Link href={href} className={className}>{t(label)}</Link>;
+  return <PageLink href={href} className={className} fullPage={fullPage || destinationFullPage}>{t(label)}</PageLink>;
 }
 
 export function StatusLink() {

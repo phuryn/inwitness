@@ -8,7 +8,9 @@ import {
 } from "./db-client";
 
 const PINNED_SECURITY_DEFINER_FUNCTIONS = [
+  "admit_document_upload(uuid,uuid,integer)", "admit_external_email(uuid,uuid,uuid,uuid,text)",
   "begin_workspace_erasure(uuid,uuid,text,text)", "erase_agreement(uuid,uuid,uuid,text,boolean)",
+  "prune_closed_workspace_reports(timestamp with time zone)",
   "record_abuse_report(uuid,text,jsonb)", "record_workspace_final_export(uuid,uuid,text)",
   "retain_agreement_for_abuse_reports()", "stale_upload_objects()",
 ];
@@ -20,6 +22,7 @@ const PRODUCT_TABLES = [
   "abuse_reports", "agreement_retired_documents", "erased_agreement_usage", "erasure_jobs",
   "workspace_final_exports", "workspace_usage_milestones", "workspace_sample_sends", "workspace_correction_usage",
   "agreement_recipient_usage", "completed_copy_usage", "workspace_creation_usage", "abuse_report_tombstones",
+  "document_upload_usage", "external_message_usage",
   "mcp_send_requests", "mcp_budgets", "mcp_call_log",
 ];
 
@@ -43,6 +46,46 @@ describe("Schema catalog posture and deny-all backstop", () => {
     );
     const names = rows.map((r) => r.tablename);
     expect(names).toEqual(expect.arrayContaining(PRODUCT_TABLES));
+  });
+
+  it("allows up to 1,000 stale objects per scheduled sweep", async () => {
+    const { rows: [{ definition }] } = await db.query(
+      "select pg_get_functiondef('public.stale_upload_objects()'::regprocedure) as definition");
+    expect(definition).toMatch(/\blimit 1000\s*;/i);
+  });
+
+  it("sweeps old files from deleted library documents and keeps live, recent and template files", async () => {
+    const [workspace, member, deleted, live, recent, template] = Array.from({ length: 6 }, randomUUID);
+    await db.query("begin");
+    try {
+      await db.query("insert into public.workspaces (id, clerk_org_id) values ($1, $2)",
+        [workspace, "org_" + workspace.replaceAll("-", "")]);
+      await db.query("insert into public.workspace_members (id, workspace_id, clerk_user_id) values ($1, $2, $3)",
+        [member, workspace, "user_" + member.replaceAll("-", "")]);
+      await db.query(`insert into public.library_documents
+          (id, workspace_id, version_id, name, original_name, extension, page_count, byte_size, sha256, deleted_at)
+        select gen_random_uuid(), $1, v.version_id, 'Terms.pdf', 'Terms.pdf', 'pdf', 1, 512, repeat('0', 64),
+               case when v.version_id <> $2 then now() end
+          from unnest($3::uuid[]) as v(version_id)`, [workspace, live, [deleted, live, recent, template]]);
+      await db.query(`insert into public.templates
+          (id, workspace_id, author_id, author_name, editor_name, name, language, file_name, page_count, byte_size, sha256, definition)
+        values ($1, $2, $3, 'Member', 'Member', 'Terms', 'English', 'Terms.pdf', 1, 512, repeat('0', 64), '{}')`,
+      [template, workspace, member]);
+      await db.query(`insert into storage.objects (bucket_id, name, created_at)
+        select 'agreement-documents', $1::text || '/library/' || v.version_id || '/' || f.file_name,
+               now() - case when v.version_id = $2::uuid then interval '23 hours' else interval '25 hours' end
+          from unnest($3::uuid[]) as v(version_id)
+          cross join unnest(array['frozen.pdf', 'original.pdf']) as f(file_name)`, [workspace, recent, [deleted, live, recent, template]]);
+
+      await db.query("set local role service_role");
+      const { rows } = await db.query<{ name: string }>(`select name from public.stale_upload_objects() as sweep(name)
+        where name like $1 order by name`, [workspace + "/%"]);
+      expect(rows.map(({ name }) => name)).toEqual([
+        `${workspace}/library/${deleted}/frozen.pdf`, `${workspace}/library/${deleted}/original.pdf`,
+      ]);
+    } finally {
+      await db.query("rollback");
+    }
   });
 
   it("accepts a member signer without email and an invitee with a display email", async () => {

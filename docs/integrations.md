@@ -39,13 +39,16 @@ For production deployments serving EU organizations, provision the Supabase proj
 
 ### Operator SQL for sending limits
 
-Use a database operator connection for the intended environment. A limit change applies to the next Send or completed-copy request. Lowering a limit preserves the existing count and leaves already-sent agreements active.
+Use a database operator connection for the intended environment. A limit change applies at the next relevant operation. Lowering a limit preserves the existing count and leaves already-sent agreements active.
 
 ```sql
 -- Change the shared defaults.
 update public.agreement_limit_defaults
    set daily_limit = 50, monthly_limit = 500,
-       daily_recipient_limit = 250, daily_completed_copy_limit = 20
+       daily_recipient_limit = 250, daily_completed_copy_limit = 20,
+       daily_upload_limit = 200, word_conversion_limit = 2,
+       document_storage_limit_bytes = 5000000000,
+       daily_messages_per_recipient_limit = 20, daily_external_message_limit = 1000
  where singleton;
 
 -- Set limits for one workspace. Use NULL to inherit a limit.
@@ -62,7 +65,11 @@ delete from public.workspace_agreement_limits
    and pause_reason is null;
 ```
 
-Defaults and overrides are read together in Postgres. A cleared override inherits the default. Zero is an explicit setting. The recipient and completed-copy budgets reset at midnight UTC. An address counts once in the recipient budget across all sends that day. Completed-copy requests are also limited to one per agreement and address per rolling 24 hours. Agreement counts reset in the current `workspaces.timezone`, and the milestone emails remain fixed at 400 and 500 real sends.
+Defaults and overrides are read together in Postgres. Each column shown has a matching workspace override. A cleared override inherits its default. Zero is an explicit setting. Upload, external message, recipient and completed-copy budgets reset at midnight UTC. An external address counts once across sends and corrections that day. A zero recipient override also blocks corrections to external addresses already counted that day. Completed-copy requests are limited to one per agreement and address per rolling 24 hours. Agreement counts reset in the current `workspaces.timezone`, and the milestone emails remain fixed at 400 and 500 real sends.
+
+Direct uploads, signed upload grants and member document copies share 200 starts per workspace per UTC day. Each copy uses one start, including drafts from Library or templates, template creation, **Copy and edit** and preparation of a new PDF with sender values at Send. Finalizing an admitted upload uses its existing start. The first Word conversion on the upload's UTC day uses its start, and a repeated or next-day conversion uses a start from the current day. The default conversion concurrency is two per workspace. The 5 GB storage allowance checks existing object sizes under the workspace prefix in `agreement-documents` and `agreement-proofs`, including originals, staged uploads, prepared files and generated proofs. Both new and existing objects count through Storage's size metadata. Objects without a numeric size contribute zero. An admitted operation can finish after the workspace reaches the threshold.
+
+The outbox limits Postmark handoff attempts to 20 per external address and 1,000 across all external addresses per workspace per UTC day. A receipt deferred by either cap stays pending until midnight UTC.
 
 ## Deployment settings
 
@@ -221,19 +228,19 @@ Existing operators updating from a checkout before target pins became fail-close
 
 ## Operator abuse queue
 
-Use an operator database connection to the intended environment. Report reasons are fixed categories. Never copy document contents, participant identities or tokens into the pause reason.
+Use an operator database connection to the intended environment. The queue puts open reports first and shows the review timestamp on reviewed reports. Pause or restore sending for a live workspace. Report reasons are fixed categories. Never copy document contents, participant identities or tokens into the pause reason.
 
 ```sql
--- Open reports, oldest first.
-select r.id, r.created_at, r.workspace_id, r.agreement_id, r.reason,
-       w.clerk_org_id, r.title, r.sender_id, r.sent_at,
-       t.agreement_id is not null as agreement_deleted, t.deleted_at, l.pause_reason
+-- List reports with open reports first, oldest first within each review state.
+select r.id, r.created_at, r.reviewed_at, r.workspace_id, r.agreement_id, r.reason,
+       coalesce(w.clerk_org_id, t.clerk_org_id) as clerk_org_id, r.title, r.sender_id, r.sent_at,
+       t.agreement_id is not null as agreement_deleted, t.deleted_at, t.closed_at,
+       encode(t.creator_hash, 'hex') as creator_hash, l.pause_reason
 from public.abuse_reports r
-join public.workspaces w on w.id = r.workspace_id
+left join public.workspaces w on w.id = r.workspace_id
 left join public.abuse_report_tombstones t on t.workspace_id = r.workspace_id and t.agreement_id = r.agreement_id
 left join public.workspace_agreement_limits l on l.workspace_id = r.workspace_id
-where r.reviewed_at is null
-order by r.created_at, r.id;
+order by (r.reviewed_at is not null), r.created_at, r.id;
 
 -- Pause by workspace ID from the queue. This saves the previous daily override.
 select public.pause_workspace_sending('<workspace-uuid>', 'Verified abusive signing mail');
@@ -243,18 +250,18 @@ update public.abuse_reports set reviewed_at = now() where id = '<report-uuid>' a
 select public.unpause_workspace_sending('<workspace-uuid>');
 ```
 
-A pause writes a zero daily override and reason under the workspace Send lock. Re-pausing changes the reason and keeps the original override saved. Restore returns to that override, or inherits the shared default when it was null. Agreements already sent remain in progress. While paused, reminders, schedule extensions, invitation deliveries and retries, void notices, and new completed-copy requests are blocked. Existing report links and queued operator alerts survive agreement erasure. Operator notifications go through the outbox to `ABUSE_REPORT_EMAIL` (defaulting to `abuse@<APP_BASE_URL host>`).
+A pause writes a zero daily override and reason under the workspace Send lock. Re-pausing changes the reason and keeps the original override saved. Restore returns to that override, or inherits the shared default when it was null. Agreements already sent remain available to their eligible signers. A pause blocks reminders, schedule extensions, invitation deliveries and retries, void notices, completion mail to copy recipients, new completed-copy requests and workspace closure. Signers' completion delivery continues. Report links and queued operator alerts survive agreement erasure and remain active for 90 days after workspace closure. At closure the agreement title, sender and send time are cleared from the report and its review timestamp stays. The subject keeps the Clerk organization ID and a hash of the recorded creator's Clerk user ID when available. Operators can review the retained reports with that organization ID after the workspace row is gone. Operator notifications go through the outbox to `ABUSE_REPORT_EMAIL` (defaulting to `abuse@<APP_BASE_URL host>`).
 
 ## Production data and operations
 
-The privacy policy, including its Sub-processors section, and the DPA follow the processing inventory. Account names, verified email addresses, membership roles and logos are held in Clerk. Workspace and member rows keep Clerk IDs, the time zone, optional business details and signature preferences. The production database and private storage run in AWS eu-west-1 (Ireland). The database holds agreement and template content, default people, recipients, field values, draft and evidence events, link verification hashes, delivery receipts and abuse categories. Private Storage holds original and prepared documents, signed PDFs and certificates. Word uploads reach the private Railway Gotenberg service. The browser's CSP covers Clerk, including its authentication and image endpoints, and the Supabase origin for signed file URLs. The server delivers through Postmark and sends digests of the seal signature to DigiCert or FreeTSA. Optional Google sign-in is configured through Clerk.
+The privacy policy, including its Sub-processors section, and the DPA follow the processing inventory. Clerk holds account profiles, verified email addresses, membership roles and logos. Workspace and member rows keep Clerk IDs, the time zone, optional business details and signature preferences. The production database and private storage run in AWS eu-west-1 (Ireland). The database holds agreement and template content, default people, recipients, field values, drafts and evidence, link verification hashes, delivery receipts and abuse categories. Agreement evidence includes the signing names and email addresses recorded at member Finish. Private Storage holds original and prepared documents, signed PDFs and certificates. Word uploads reach the private Railway Gotenberg service. The browser's CSP covers Clerk, including its authentication and image endpoints, and the Supabase origin for signed file URLs. The server delivers through Postmark and sends digests of the seal signature to DigiCert or FreeTSA. Optional Google sign-in is configured through Clerk.
 
 The passive public browser checks read cookies, localStorage, sessionStorage and IndexedDB. Clerk development handshakes may set essential cookies. The Clerk sign-in and sign-up widget also stores its own configuration and bot-protection state. During sign-up, Clerk may run Cloudflare Turnstile to distinguish people from bots using IP addresses and browser signals. Cloudflare sets no cookies for inwitness.app. The app theme cookie saves an explicit light or dark choice for one year. There is no browser analytics or advertising tag.
 
 The owner confirmed Railway's signed DPA and the application of its standard contractual clauses on 8 Dec 2026. Email workspace admins at least 30 days before a material terms or privacy change takes effect or a new or replacement sub-processor we appoint starts processing. Pass on a provider's notice about additions or replacements to its own sub-processors as soon as it arrives. Accept objections to sub-processor changes during the notice period. If an objection remains unresolved, a workspace admin can use the existing export and closure flow before the change takes effect.
 
 - Provision production on **Supabase Pro in the EU** with daily backups and no longer-retention option unless the policy is updated. Supabase documents access to the last seven daily backups on Pro. Deleted database rows remain in those backups until they age out. Database backups include Storage metadata and exclude object bytes. Confirm the production plan and any separate backup policy before opening the site. [Supabase database backups](https://supabase.com/docs/guides/platform/backups)
-- The private agreement scheduler uses the Storage API to remove abandoned upload objects older than 24 hours. It also processes deletion jobs. It first clears removed object paths, and removes the Clerk organization after successful workspace file cleanup. It sweeps again after the two-hour lifetime of already-issued signed upload URLs, plus five minutes. Check for overdue rows with `select id, next_at from public.erasure_jobs where next_at < now() - interval '15 minutes' order by next_at`. [Supabase signed upload expiry](https://supabase.com/docs/guides/storage/uploads/faq)
+- The private agreement scheduler uses the Storage API to remove up to 1,000 stale upload objects older than 24 hours per run. These include leftover files from soft-deleted library documents when no live library document or template references that version. It prunes expired report records and alerts and processes deletion jobs. It first clears removed object paths and removes the Clerk organization after successful workspace file cleanup. It sweeps again after the two-hour lifetime of already-issued signed upload URLs, plus five minutes. Check for overdue rows with `select id, next_at from public.erasure_jobs where next_at < now() - interval '15 minutes' order by next_at`. [Supabase signed upload expiry](https://supabase.com/docs/guides/storage/uploads/faq)
 - Verify the remaining provider DPAs and cross-border transfer terms for Clerk, Postmark and Cloudflare. Identity, mail and hosting logs can involve processing outside the EU. Check Postmark activity retention and the separate suppression list. Verify the default timestamp authorities before replacing them. [Clerk DPA](https://clerk.com/legal/dpa) · [Postmark data protection](https://postmarkapp.com/eu-privacy)
 - Set up the contact and abuse mailboxes. For the hosted service, set `ABUSE_REPORT_EMAIL=security@inwitness.app`. In Clerk, set Privacy and Terms URLs to `https://inwitness.app/privacy` and `https://inwitness.app/terms`, enable **Require express consent to legal documents**, and verify the consent checkbox on a phone. Keep account self-deletion and Clerk's built-in admin organization deletion disabled under D13.
 - Test the sign-up cap in Clerk. When using an edge proxy, verify its edge limits against normal and excess sign-up attempts and update the privacy policy to reflect the new processing.

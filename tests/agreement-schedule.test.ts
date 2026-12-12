@@ -55,7 +55,9 @@ it("excludes held, signed, bounced, completed and expired cases and can turn aut
   expect(reminderTiming({ ...agreement, completionPending: true }, first, now)).toBeNull();
   expect(reminderTiming({ ...agreement, status: "voided" }, first, now)).toBeNull();
   expect(reminderTiming({ ...agreement, expiresAt: new Date(now).toISOString() }, first, now)).toBeNull();
-  expect(reminderTiming({ ...agreement, reminderDays: 0 }, first, now)).toEqual({ automaticAt: undefined, manualAt: undefined, canRemind: true });
+  expect(reminderTiming({ ...agreement, reminderDays: 0 }, first, now)).toEqual({
+    automaticAt: undefined, manualAt: "2026-12-02T10:00:00.000Z", canRemind: true,
+  });
 });
 
 it("allows a manual reminder again exactly 24 hours after the last one", async () => {
@@ -65,6 +67,15 @@ it("allows a manual reminder again exactly 24 hours after the last one", async (
     manualAt: "2026-12-04T10:00:00.000Z", canRemind: false,
   });
   expect(reminderTiming(agreement, reminded, now)?.canRemind).toBe(true);
+});
+
+it("waits 24 hours from the invitation before allowing the first manual reminder", async () => {
+  const { reminderTiming } = await import("@/lib/domain/agreement-schedule");
+  const firstReminderAt = Date.parse("2026-12-02T10:00:00Z");
+  expect(reminderTiming(agreement, first, firstReminderAt - 1)).toMatchObject({
+    manualAt: "2026-12-02T10:00:00.000Z", canRemind: false,
+  });
+  expect(reminderTiming(agreement, first, firstReminderAt)?.canRemind).toBe(true);
 });
 
 it("offers only a manual retry for an unconfirmed invitation on the current ordered turn", async () => {

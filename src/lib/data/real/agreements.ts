@@ -26,12 +26,12 @@ import { MAX_PDF_PAGES } from "@/lib/pdf/freeze";
 import { validateFieldTextForPdf } from "@/lib/pdf/fit";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { AgreementRow, EventRow, LibraryDocumentRow, TemplateRow } from "@/lib/supabase/types";
-import { copyFrozenDocument, DOCUMENT_BUCKET, documentView, fetchFrozenDocument, requireMemberDocument, saveUploadedDocument, verifyDocumentFingerprint } from "./documents";
+import { admitUpload, copyFrozenDocument, DOCUMENT_BUCKET, documentView, fetchFrozenDocument, requireMemberDocument, saveUploadedDocument, verifyDocumentFingerprint } from "./documents";
 import { draftSchema, signerCorrectionInput, signerIdentityFieldFits, validateSend, type ParsedDraft } from "./draft-validation";
 import { AgreementInputError, checkDb, eventContext, SampleLimitError } from "./request";
 import { invitedAgreementRows, waitingAgreementAssignments } from "./visibility";
 import { completeAgreement } from "./completion";
-import { copyRecipientView, fieldView, publicSignerColumns, signerIdentityMemberId, signerView } from "./signing-projection";
+import { copyRecipientView, fieldView, publicSignerColumns, signerAssignmentColumns, signerIdentityMemberId, signerView } from "./signing-projection";
 import { legacySignerProfile } from "./signer-profiles";
 import { readAgreementEvidence } from "./agreement-evidence";
 import { createWithAgreementReference } from "./agreement-reference";
@@ -162,7 +162,7 @@ async function hydrateAgreement(row: AgreementRow, sender: Member) {
   const id = row.id;
   const [document, signers, copies, fields, events] = await Promise.all([
     db.from("documents").select().eq("workspace_id", workspace).eq("id", row.document_id).single(),
-    db.from("agreement_signers").select(publicSignerColumns).eq("workspace_id", workspace).eq("agreement_id", id).order("position"),
+    db.from("agreement_signers").select(signerAssignmentColumns).eq("workspace_id", workspace).eq("agreement_id", id).order("position"),
     db.from("agreement_copy_recipients").select().eq("workspace_id", workspace).eq("agreement_id", id).order("position"),
     db.from("agreement_fields").select().eq("workspace_id", workspace).eq("agreement_id", id).order("position"),
     db.from("agreement_events").select("id, workspace_id, agreement_id, kind, signer_id, at, identity_version")
@@ -587,6 +587,8 @@ export async function copyMemberAgreement(auth: VerifiedMemberAuth, id: string, 
   const source = await visibleAgreementRow(id, auth, "agreements:write");
   const state = currentStatus(source);
   if (!copyableAgreementStatuses.includes(state)) throw createNotFoundAuthzError();
+  const documentId = randomUUID();
+  await admitUpload(source.workspace_id, documentId);
   const db = getSupabaseAdmin();
   if (state === "expired" && source.status === "waiting") {
     const { error } = await db.rpc("expire_due_agreement", { p_workspace_id: source.workspace_id, p_agreement_id: source.id });
@@ -601,7 +603,6 @@ export async function copyMemberAgreement(auth: VerifiedMemberAuth, id: string, 
     if (!member) throw createNotFoundAuthzError();
     return { signer_id: signer.id, name: member.name, email: member.email };
   }));
-  const documentId = randomUUID();
   const sourceDocumentId = source.template_base_document_id ?? source.document_id;
   const path = await copyFrozenDocument(source.workspace_id, sourceDocumentId, documentId);
   const { data, error } = await createWithAgreementReference((reference) => db.rpc("copy_agreement_draft", {

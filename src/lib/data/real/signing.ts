@@ -371,8 +371,12 @@ export async function finishSigning(actor: Signer, revision: number, evidence: E
     ...scope(actor), ...eventContext(evidence), p_revision: revision, p_values: values,
     p_finish_download_token_hash: hashSignerToken(grant), p_actor_member_id: actor.memberId ?? null,
   };
-  const { error, data } = draft?.drawn_adoption
-    ? await db.rpc("finish_signing_with_identity", { ...args, p_drawn_signer_name: signer.name })
+  const { error, data } = actor.memberId || draft?.drawn_adoption
+    ? await db.rpc("finish_signing_with_identity", {
+      ...args,
+      p_drawn_signer_name: draft?.drawn_adoption ? signer.name : null,
+      ...(actor.memberId && { p_signed_member_name: signer.name, p_signed_member_email: signer.email }),
+    })
     : await db.rpc("finish_signing", args);
   checkSigningDb(error);
   const result = data?.[0];

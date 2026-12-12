@@ -11,18 +11,26 @@ export class UploadLimitError extends AgreementInputError {
   }
 }
 
+export function checkDeclaredUploadSize(request: Pick<Request, "headers" | "body">) {
+  return checkDeclaredBodySize(request, MAX_UPLOAD_BYTES, () => new UploadLimitError());
+}
+
 export async function readUpload(request: Pick<Request, "headers" | "body">) {
   return readBoundedBody(request, MAX_UPLOAD_BYTES, () => new UploadLimitError(),
     () => new AgreementInputError(t("wizard.people.pdfReadError")));
 }
 
-export async function readBoundedBody(
-  request: Pick<Request, "headers" | "body">, limit: number, tooLarge: () => Error, missingBody?: () => Error,
-) {
+async function checkDeclaredBodySize(request: Pick<Request, "headers" | "body">, limit: number, tooLarge: () => Error) {
   if (Number(request.headers.get("content-length")) > limit) {
     await request.body?.cancel().catch(() => undefined);
     throw tooLarge();
   }
+}
+
+export async function readBoundedBody(
+  request: Pick<Request, "headers" | "body">, limit: number, tooLarge: () => Error, missingBody?: () => Error,
+) {
+  await checkDeclaredBodySize(request, limit, tooLarge);
   const reader = request.body?.getReader();
   if (!reader) {
     if (missingBody) throw missingBody();

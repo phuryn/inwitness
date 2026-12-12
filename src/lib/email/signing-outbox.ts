@@ -1,11 +1,14 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
 import { after } from "next/server";
+import { findWorkspaceMembersByEmail } from "@/lib/auth/session";
 import { developmentMailboxEnabled } from "@/lib/development-preview";
 import { getServerEnv, postmarkTransportSettings, type ServerEnv } from "@/lib/env";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { AgreementRow, ClaimedAgreementUpdate, ClaimedEmail, Database } from "@/lib/supabase/types";
 import { checkDb } from "@/lib/data/real/request";
+import { normalizeEmail } from "@/lib/domain/rules";
 import { drainDueAgreementCompletions, readAgreementRow, readFinalObject } from "@/lib/data/real/completion";
 import { drainDueCompletionCertificates, ensureCompletionCertificate, readProofObject } from "@/lib/data/real/completion-proof";
 import { postmark } from "./postmark";
@@ -13,7 +16,7 @@ import { agreementUpdateMessageSchema, outboundMessageSchema, signingMessageSche
 import { expandAgreementUsageNotice } from "./usage-notice";
 import { loadAgreementEmailContext, prepareUpdate, updateRecipient } from "./agreement-update";
 import { emailLeaseMs } from "./outbox-timing";
-import { abuseAddress, abuseLinkSecret, prepareDeletedAgreementReport } from "@/lib/data/real/abuse";
+import { abuseAddress, abuseLinkSecret, prepareReportAlert } from "@/lib/data/real/abuse";
 import { reportEmailLink, withReportEmailLink } from "./abuse-links";
 
 const freshMs = 2 * 60_000;
@@ -23,10 +26,13 @@ type Completion = Pick<Database["public"]["Functions"]["finish_signing_email"]["
   "p_result" | "p_provider_message_id" | "p_failure">;
 type Receipt = Pick<Database["public"]["Functions"]["finish_signing_email"]["Args"], "p_receipt_id" | "p_claim_token">;
 
-async function releaseUnattemptedClaim(actor: Actor, claimed: Pick<ClaimedEmail, "id" | "claim_token" | "attempts" | "unanswered">) {
+async function releaseUnattemptedClaim(
+  actor: Actor, claimed: Pick<ClaimedEmail, "id" | "claim_token" | "attempts" | "unanswered">, nextAt?: string,
+) {
   if (claimed.unanswered) return;
   const { error } = await getSupabaseAdmin().from("email_outbox").update({
     status: "pending", claim_token: null, claimed_at: null, attempts: claimed.attempts - 1,
+    ...(nextAt && { next_at: nextAt }),
   }).match({
     workspace_id: actor.p_workspace_id, agreement_id: actor.p_agreement_id,
     id: claimed.id, status: "sending", claim_token: claimed.claim_token,
@@ -65,7 +71,40 @@ export function signingEmailAvailable(env: ServerEnv) {
   return transport(env) !== null;
 }
 
-async function deliver(claimed: ClaimedEmail, adapter: NonNullable<ReturnType<typeof transport>>, reportUrl: string): Promise<Completion | null> {
+function agreementMailAdmission(actor: Actor) {
+  const db = getSupabaseAdmin();
+  let organization: Promise<string | undefined> | undefined;
+  return async (claimed: Pick<ClaimedEmail, "id" | "claim_token" | "claimed_at" | "attempts" | "unanswered">, recipient: string) => {
+    const email = normalizeEmail(recipient);
+    let addressHash: string | null;
+    try {
+      const clerkOrgId = await (organization ??= (async () => {
+        const { data, error } = await db.from("workspaces").select("clerk_org_id").eq("id", actor.p_workspace_id).maybeSingle();
+        checkDb(error);
+        return data?.clerk_org_id;
+      })());
+      if (!clerkOrgId) return false;
+      const members = await findWorkspaceMembersByEmail({ clerkOrgId }, [email]);
+      addressHash = members.has(email) ? null : createHash("sha256").update(email).digest("hex");
+    } catch {
+      await releaseUnattemptedClaim(actor, claimed, new Date(Date.now() + 30_000).toISOString());
+      return false;
+    }
+    if (Date.now() - Date.parse(claimed.claimed_at) >= freshMs) return false;
+    const { data, error } = await db.rpc("admit_external_email", {
+      p_workspace_id: actor.p_workspace_id, p_agreement_id: actor.p_agreement_id,
+      p_receipt_id: claimed.id, p_claim_token: claimed.claim_token, p_address_hash: addressHash,
+    });
+    checkDb(error);
+    if (data === "held") console.info("external_email_held", claimed.id);
+    return data === "allowed";
+  };
+}
+
+async function deliver(
+  claimed: ClaimedEmail, adapter: NonNullable<ReturnType<typeof transport>>, reportUrl: string,
+  admit: ReturnType<typeof agreementMailAdmission>,
+): Promise<Completion | null> {
   const complete = (result: Completion["p_result"], id: string | null = null, reason: string | null = null): Completion =>
     ({ p_result: result, p_provider_message_id: id, p_failure: reason });
   const fresh = () => Date.now() - Date.parse(claimed.claimed_at) < freshMs;
@@ -73,13 +112,14 @@ async function deliver(claimed: ClaimedEmail, adapter: NonNullable<ReturnType<ty
   if (adapter.kind === "mailbox") return complete("mailbox");
 
   const message = signingMessageSchema.safeParse(claimed.message);
-  if (!message.success) return complete("failed", null, "invalid_message");
+  if (!message.success || !claimed.recipient_email) return complete("failed", null, "invalid_message");
   if (claimed.unanswered) {
     const previous = await adapter.adapter.search(claimed.id);
     if (previous.kind === "found") return complete("sent", previous.messageId);
     if (previous.kind === "unavailable" || !fresh()) return null;
     if (message.data.ordered_turn) return complete("failed", null, "delivery_unconfirmed");
   }
+  if (!await admit(claimed, claimed.recipient_email)) return null;
   const result = await adapter.adapter.send(claimed.id, claimed.recipient_email, withReportEmailLink(message.data, reportUrl));
   if (result.kind === "sent") return complete("sent", result.messageId);
   if (result.kind === "unanswered") return null;
@@ -90,6 +130,7 @@ async function deliver(claimed: ClaimedEmail, adapter: NonNullable<ReturnType<ty
 async function drainAgreement(actor: Actor, adapter: NonNullable<ReturnType<typeof transport>>, env: ServerEnv, limit: number, deadline = Infinity) {
   const db = getSupabaseAdmin();
   const reportUrl = reportEmailLink(env.APP_BASE_URL, actor.p_agreement_id, abuseLinkSecret(env));
+  const admit = agreementMailAdmission(actor);
   let processed = 0;
   for (; processed < limit && Date.now() < deadline; processed += 1) {
     const { data, error } = await db.rpc("claim_signing_email", actor);
@@ -104,7 +145,7 @@ async function drainAgreement(actor: Actor, adapter: NonNullable<ReturnType<type
       await releaseUnattemptedClaim(actor, claimed);
       continue;
     }
-    const result = await deliver(claimed, adapter, reportUrl);
+    const result = await deliver(claimed, adapter, reportUrl, admit);
     if (result) {
       await finishClaim(actor, {
         p_receipt_id: claimed.id, p_claim_token: claimed.claim_token,
@@ -130,8 +171,9 @@ async function deliverNotice(
     if (previous.kind === "absent") return outcome("failed", null, "delivery_unconfirmed");
     return null;
   }
-  const message = outboundMessageSchema.safeParse(claimed.message).data;
-  const recipient = address ?? message?.recipient_email;
+  const stored = outboundMessageSchema.safeParse(claimed.message).data;
+  const message = (claimed.kind === "abuse_report" ? prepareReportAlert(claimed.message) : null) ?? stored;
+  const recipient = address ?? stored?.recipient_email;
   if (!message || !recipient) return outcome("failed", null, "invalid_message");
   if (adapter.kind === "mailbox") return outcome("mailbox");
   const result = await adapter.adapter.send(claimed.id, recipient, message);
@@ -161,23 +203,6 @@ async function drainAbuseReports(
         ...actor, ...receipt, ...result,
       })).error);
     }
-    if (!claimed.unanswered || adapter.kind === "mailbox") {
-      try {
-        const message = await prepareDeletedAgreementReport(workspaceId, claimed.message);
-        if (message) {
-          if (Date.now() - Date.parse(claimed.claimed_at) >= freshMs) continue;
-          const saved = await db.from("email_outbox").update({ message }).match({
-            workspace_id: workspaceId, id: claimed.id, status: "sending", claim_token: claimed.claim_token,
-          }).select("id").maybeSingle();
-          checkDb(saved.error);
-          if (!saved.data) continue;
-          claimed.message = message;
-        }
-      } catch {
-        await finish(outcome("retry", null, "message_preparation_failed"));
-        continue;
-      }
-    }
     const result = await deliverNotice(claimed, adapter, abuseAddress(env));
     if (result) await finish(result);
   }
@@ -190,6 +215,7 @@ async function drainAgreementUpdates(row: AgreementRow, env: ServerEnv, limit: n
   const db = getSupabaseAdmin();
   const reportUrl = reportEmailLink(env.APP_BASE_URL, row.id, abuseLinkSecret(env));
   const actor = { p_workspace_id: row.workspace_id, p_agreement_id: row.id, p_member_id: row.sender_id };
+  const admit = agreementMailAdmission(actor);
   let context: ReturnType<typeof loadAgreementEmailContext> | undefined;
   let attachments: Promise<[string, string]> | undefined;
   let processed = 0;
@@ -297,6 +323,7 @@ async function drainAgreementUpdates(row: AgreementRow, env: ServerEnv, limit: n
       await finish(outcome("mailbox"));
       continue;
     }
+    if (!await admit(claimed, recipientEmail)) continue;
     const result = await adapter.adapter.send(claimed.id, recipientEmail, withReportEmailLink(message, reportUrl), content);
     if (result.kind === "sent") await finish(outcome("sent", result.messageId));
     if (result.kind === "retry" && /^http_5\d{2}$/.test(result.reason)) continue;

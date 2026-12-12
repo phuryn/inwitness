@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { unzipSync } from "fflate";
 import type { Client } from "pg";
 import { PDFDocument } from "pdf-lib";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import type { VerifiedMemberAuth } from "@/lib/auth/session";
 import { completionFileName } from "@/lib/data/completion-files";
-import { abuseAddress, abuseLinkSecret, reportSigningEmail, resolveReportLink } from "@/lib/data/real/abuse";
+import { abuseLinkSecret, reportSigningEmail, resolveReportLink } from "@/lib/data/real/abuse";
 import { closeOrganization, deleteAgreement } from "@/lib/data/real/erasure";
 import { workspaceExport } from "@/lib/data/real/workspace-export";
 import { reportEmailLink } from "@/lib/email/abuse-links";
@@ -43,6 +44,8 @@ afterAll(async () => {
   try {
     if (uploaded.size) await bucket.remove([...uploaded]);
     await db.query("delete from public.agreements where workspace_id = any($1::uuid[])", [workspaceIds]);
+    await db.query("delete from public.abuse_reports where workspace_id = any($1::uuid[])", [workspaceIds]);
+    await db.query("delete from public.abuse_report_tombstones where workspace_id = any($1::uuid[])", [workspaceIds]);
     await db.query("delete from public.workspaces where id = any($1::uuid[])", [workspaceIds]);
     await db.query("delete from public.erasure_jobs where workspace_id = any($1::uuid[])", [workspaceIds]);
   } finally { await db.end(); }
@@ -237,7 +240,7 @@ it("keeps report links and queued operator alerts working after void and erasure
   await expect(reportSigningEmail(token, "phishing")).resolves.toBe(true);
   await db.query("select public.erase_agreement($1,$3,$2,'org:admin',true)", scope);
   const { rows: [tombstone] } = await db.query("select * from public.abuse_report_tombstones where agreement_id = $1", [target.id]);
-  expect(tombstone).toEqual({ agreement_id: target.id, workspace_id: owner.workspaceId, deleted_at: expect.any(Date) });
+  expect(tombstone).toMatchObject({ agreement_id: target.id, workspace_id: owner.workspaceId, deleted_at: expect.any(Date) });
   await expect(resolveReportLink(token)).resolves.toBe(target.id);
   await expect(reportSigningEmail(token, "phishing")).resolves.toBe(true);
   await expect(reportSigningEmail(token, "other")).resolves.toBe(true);
@@ -254,17 +257,175 @@ it("keeps report links and queued operator alerts working after void and erasure
     from public.email_outbox m join public.abuse_reports r on r.id = m.abuse_report_id
     where m.workspace_id = $1 and m.kind = 'abuse_report' order by r.reason`, [owner.workspaceId]);
   expect(alerts.rows).toMatchObject([
-    { agreement_id: null, status: "pending", reason: "other", message: { deleted_agreement: { deleted_at: expect.any(String) } } },
-    { agreement_id: null, status: "pending", reason: "phishing" },
+    { agreement_id: null, status: "pending", reason: "other", message: { agreement_id: target.id, reason: "other" } },
+    { agreement_id: null, status: "pending", reason: "phishing", message: { agreement_id: target.id, reason: "phishing" } },
   ]);
-  expect(Date.parse(alerts.rows[0].message.deleted_agreement.deleted_at)).toBe(tombstone.deleted_at.getTime());
-  expect(alerts.rows[1].message).not.toHaveProperty("deleted_agreement");
   const { rows: [claimed] } = await db.query(
     "select * from public.claim_agreement_email($1,null,null,false,true,true,true,true)", [owner.workspaceId],
   );
-  expect(claimed).toMatchObject({ kind: "abuse_report", message: { recipient_email: abuseAddress(env), text: expect.stringContaining(target.id) } });
+  expect(claimed).toMatchObject({ kind: "abuse_report", message: { agreement_id: target.id, reason: expect.any(String) } });
   expect((await db.query("select public.finish_signing_email($1,null,null,$2,$3,'mailbox',null,null) as finished",
     [owner.workspaceId, claimed.id, claimed.claim_token])).rows).toEqual([{ finished: true }]);
+});
+
+it("keeps reports and operator receipts through workspace closure, then prunes them at 90 days", async () => {
+  await db.query("begin");
+  try {
+    const owner = await workspace();
+    const target = await draft(owner, "Report context", false);
+    await db.query("update public.workspaces set created_by_clerk_user_id = $2 where id = $1", [owner.workspaceId, owner.clerkUserId]);
+    await send(owner, target.id);
+    await db.query("select public.record_abuse_report($1,'phishing','{}')", [target.id]);
+    const reviewedAt = new Date();
+    await db.query("update public.abuse_reports set reviewed_at = $2 where agreement_id = $1", [target.id, reviewedAt]);
+    await db.query("select public.record_workspace_final_export($1,$2,public.workspace_export_fingerprint($1))",
+      [owner.workspaceId, owner.memberId]);
+    await db.query("select public.begin_workspace_erasure($1,$2,$3,'org:admin')",
+      [owner.workspaceId, owner.memberId, owner.clerkOrgId]);
+    expect((await db.query("select * from public.abuse_report_subjects where agreement_id = $1", [target.id])).rowCount).toBe(1);
+    expect((await db.query("select public.record_abuse_report($1,'other','{}') as recorded", [target.id])).rows)
+      .toEqual([{ recorded: true }]);
+    const retained = await db.query(`select r.reason, r.title, r.sender_id, r.sent_at, r.reviewed_at, t.clerk_org_id,
+      encode(t.creator_hash, 'hex') as creator_hash, t.deleted_at
+      from public.abuse_reports r join public.abuse_report_tombstones t using (workspace_id, agreement_id)
+      where r.agreement_id = $1 order by r.reason`, [target.id]);
+    const context = {
+      title: null, sender_id: null, sent_at: null, deleted_at: null,
+      clerk_org_id: owner.clerkOrgId, creator_hash: hash(owner.clerkUserId),
+    };
+    expect(retained.rows).toEqual([
+      { ...context, reason: "other", reviewed_at: null },
+      { ...context, reason: "phishing", reviewed_at: reviewedAt },
+    ]);
+    expect((await db.query("select 1 from public.workspaces where id = $1", [owner.workspaceId])).rowCount).toBe(0);
+    const guide = await readFile(new URL("../../docs/integrations.md", import.meta.url), "utf8");
+    const queueQuery = /## Operator abuse queue[\s\S]*?```sql\s*--[^\r\n]*\r?\n(select[\s\S]*?);/u.exec(guide)?.[1];
+    if (!queueQuery) throw new Error("Missing documented report query");
+    const queue = await db.query(`select * from (${queueQuery}) as report_queue where workspace_id = $1`, [owner.workspaceId]);
+    expect(queue.rows).toHaveLength(2);
+    expect(queue.rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ reason: "phishing", reviewed_at: reviewedAt, clerk_org_id: owner.clerkOrgId }),
+      expect.objectContaining({ reason: "other", reviewed_at: null, clerk_org_id: owner.clerkOrgId }),
+    ]));
+    const { rows: [receipt] } = await db.query(
+      "select * from public.claim_agreement_email($1,null,null,false,true,true,true,true)", [owner.workspaceId]);
+    expect(receipt).toMatchObject({ kind: "abuse_report", message: { agreement_id: target.id } });
+    expect((await db.query("select public.finish_signing_email($1,null,null,$2,$3,'mailbox',null,null) as finished",
+      [owner.workspaceId, receipt.id, receipt.claim_token])).rows).toEqual([{ finished: true }]);
+    await db.query("update public.abuse_report_tombstones set closed_at = now() - interval '90 days' where agreement_id = $1", [target.id]);
+    await db.query("select public.prune_closed_workspace_reports(clock_timestamp())");
+    for (const table of ["abuse_reports", "abuse_report_tombstones", "abuse_report_subjects", "email_outbox"]) {
+      expect((await db.query(`select 1 from public.${table} where workspace_id = $1`, [owner.workspaceId])).rowCount, table).toBe(0);
+    }
+  } finally { await db.query("rollback"); }
+});
+
+it("refuses closing an exported workspace while sending is paused", async () => {
+  const owner = await workspace();
+  await db.query("select public.record_workspace_final_export($1,$2,public.workspace_export_fingerprint($1))",
+    [owner.workspaceId, owner.memberId]);
+  await db.query("select public.pause_workspace_sending($1,'Under review')", [owner.workspaceId]);
+  const removeOrganization = vi.fn();
+  await expect(closeOrganization(owner, removeOrganization)).rejects.toThrow("cannot close while sending is paused");
+  expect(removeOrganization).not.toHaveBeenCalled();
+});
+
+it("holds copy completion receipts during a pause and allows signer completion receipts", async () => {
+  const owner = await workspace();
+  const target = await draft(owner, "Completion", false);
+  const scope = [owner.workspaceId, owner.memberId, target.id];
+  await send(owner, target.id);
+  await db.query("update public.agreements set certificate_required = false where id = $1", [target.id]);
+  await db.query(`insert into public.agreement_events (workspace_id, agreement_id, kind)
+    values ($1,$2,'completed')`, [owner.workspaceId, target.id]);
+  await db.query("select public.pause_workspace_sending($1,'Under review')", [owner.workspaceId]);
+  const claim = () => db.query("select * from public.claim_agreement_email($1,$2,$3,false,true,true,true,true)", scope);
+  const delivered: (string | null)[] = [];
+  for (;;) {
+    const { rows: [receipt] } = await claim();
+    if (!receipt) break;
+    expect(receipt.kind).toBe("completion");
+    delivered.push(receipt.copy_recipient_id);
+    await db.query("select public.finish_signing_email($1,$2,$3,$4,$5,'mailbox',null,null)",
+      [...scope, receipt.id, receipt.claim_token]);
+  }
+  expect(delivered).toHaveLength(2);
+  expect(delivered).toEqual([null, null]);
+  await db.query("select public.unpause_workspace_sending($1)", [owner.workspaceId]);
+  expect((await claim()).rows).toMatchObject([{ kind: "completion", copy_recipient_id: "copy" }]);
+});
+
+it("starts the first manual reminder cooldown at the invitation handover", async () => {
+  const owner = await workspace();
+  const target = await draft(owner, "Reminder", false);
+  const scope = [owner.workspaceId, owner.memberId, target.id];
+  await send(owner, target.id);
+  const inviteAt = (age: string) => db.query("update public.agreement_signers set invited_at = now() - $2::interval where agreement_id = $1",
+    [target.id, age]);
+  const remind = () => db.query("select public.queue_signer_reminder($1,$2,$3,'one',true) as queued", scope);
+  await inviteAt("2 hours");
+  expect((await remind()).rows).toEqual([{ queued: false }]);
+  await inviteAt("25 hours");
+  expect((await remind()).rows).toEqual([{ queued: true }]);
+});
+
+it("shares upload and conversion allowance and checks existing Storage bytes", async () => {
+  const owner = await workspace();
+  const id = randomUUID();
+  const admit = (uploadId: string, slot = 0) => db.query("select public.admit_document_upload($1,$2,$3)",
+    [owner.workspaceId, uploadId, slot]);
+  await put(owner.workspaceId + "/" + randomUUID() + "/frozen.pdf");
+  await db.query(`insert into public.workspace_agreement_limits
+    (workspace_id, daily_upload_limit, word_conversion_limit, document_storage_limit_bytes) values ($1,1,2,$2)`,
+  [owner.workspaceId, pdf.length]);
+  await expect(admit(id)).rejects.toMatchObject({ code: "PT429", message: "document_storage_limit" });
+  await db.query("update public.workspace_agreement_limits set document_storage_limit_bytes = null where workspace_id = $1",
+    [owner.workspaceId]);
+  await admit(id);
+  await expect(admit(id, 3)).rejects.toMatchObject({ code: "PT429", message: "word_conversion_limit" });
+  await admit(id, 2);
+  await expect(admit(id, 1)).rejects.toMatchObject({ code: "PT429", message: "daily_upload_limit" });
+  await expect(admit(randomUUID())).rejects.toMatchObject({ code: "PT429", message: "daily_upload_limit" });
+});
+
+it("holds capped handoffs until midnight UTC and exempts member mail", async () => {
+  await db.query("begin");
+  try {
+    const owner = await workspace();
+    const first = await draft(owner, "First", false);
+    const second = await draft(owner, "Second", false);
+    const third = await draft(owner, "Third", false);
+    await db.query(`insert into public.workspace_agreement_limits
+      (workspace_id,daily_messages_per_recipient_limit,daily_external_message_limit) values ($1,1,2)`, [owner.workspaceId]);
+    for (const { id } of [first, second, third]) await send(owner, id);
+    async function claim(id: string) {
+      const { rows: [receipt] } = await db.query("select * from public.claim_signing_email($1,$2,$3)",
+        [owner.workspaceId, owner.memberId, id]);
+      return receipt;
+    }
+    async function handoff(id: string, receipt: { id: string; claim_token: string }, email: string | null) {
+      const { rows: [result] } = await db.query("select public.admit_external_email($1,$2,$3,$4,$5) as result",
+        [owner.workspaceId, id, receipt.id, receipt.claim_token, email === null ? null : hash(email)]);
+      return result.result;
+    }
+    const address = "first@example.test";
+    const one = await claim(first.id);
+    const two = await claim(second.id);
+    expect(await handoff(first.id, one, address)).toBe("allowed");
+    expect(await handoff(first.id, one, address)).toBe("stale");
+    expect(await handoff(second.id, two, address)).toBe("held");
+    expect(await claim(second.id)).toBeUndefined();
+    expect((await db.query(`select status, attempts, claim_token, next_at =
+        (((clock_timestamp() at time zone 'UTC')::date + 1)::timestamp at time zone 'UTC') as at_reset
+      from public.email_outbox where id = $1`, [two.id])).rows)
+      .toEqual([{ status: "pending", attempts: 0, claim_token: null, at_reset: true }]);
+    await db.query("update public.email_outbox set next_at = now() where id = $1", [two.id]);
+    expect(await handoff(second.id, await claim(second.id), "second@example.test")).toBe("allowed");
+    const three = await claim(third.id);
+    expect(await handoff(third.id, three, "third@example.test")).toBe("held");
+    await db.query("update public.email_outbox set next_at = now() where id = $1", [three.id]);
+    expect(await handoff(third.id, await claim(third.id), null)).toBe("allowed");
+  } finally { await db.query("rollback"); }
 });
 
 it("blocks manual and due reminders, extensions, retries and void notices during a pause", async () => {

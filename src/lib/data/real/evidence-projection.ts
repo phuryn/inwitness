@@ -15,6 +15,14 @@ function newestFirst(left: EventRow, right: EventRow) {
 
 const signerActs = new Set<EventRow["kind"]>(["opened", "consented", "copy_requested", "declined", "field_filled", "signed"]);
 
+export function signedMemberForEvent(
+  event: EventRow, signer: Pick<SignerRow, "signed_member_identity" | "identity_version"> | undefined,
+) {
+  const member = signer?.signed_member_identity;
+  return member && event.actor_method === "member" && event.actor_member_id === member.id &&
+    (event.identity_version ?? 0) === (signer?.identity_version ?? 0) && signerActs.has(event.kind) ? member : undefined;
+}
+
 export function projectAgreementEvidence({
   row, files, organization, sender, signers, copies, events, members,
 }: {
@@ -52,7 +60,8 @@ export function projectAgreementEvidence({
     const context = signed ?? consent ?? opened;
     return {
       ...signerView(signer, signer.member_id ? memberById(signer.member_id) : undefined, history),
-      ...(signed?.signature_adoption?.kind === "drawn" && signed.signer_name ? { name: signed.signer_name } : {}),
+      ...(!signer.signed_member_identity && signed?.signature_adoption?.kind === "drawn" && signed.signer_name
+        ? { name: signed.signer_name } : {}),
       identification: context?.actor_method === "member" || (!context && signer.member_id) ? "member" as const : "email_link" as const,
       sentAt: signer.invited_at ?? (signer.member_id && !signer.email && !row.sign_in_order
         ? row.sent_at ?? undefined : invitations.get(JSON.stringify([signer.id, signer.identity_version ?? 0]))),
@@ -65,13 +74,14 @@ export function projectAgreementEvidence({
   const finishNames = new Map(signers.flatMap((signer) => {
     const signed = (signerEvents.get(signer.id) ?? []).find((event) => event.kind === "signed" &&
       (event.identity_version ?? 0) === (signer.identity_version ?? 0));
-    return signer.member_id && signed?.signature_adoption?.kind === "drawn" && signed.signer_name
+    return !signer.signed_member_identity && signer.member_id && signed?.signature_adoption?.kind === "drawn" && signed.signer_name
       ? [[signer.id, { memberId: signer.member_id, identityVersion: signer.identity_version ?? 0, name: signed.signer_name }] as const]
       : [];
   }));
   const copyRecipients = [...copies].sort((a, b) => a.position - b.position)
     .map((copy) => copyRecipientView(copy, copySent.get(copy.id)));
   const signerById = new Map(people.map((person) => [person.id, person]));
+  const signerRows = new Map(signers.map((signer) => [signer.id, signer]));
   const copyById = new Map(copyRecipients.map((person) => [person.id, person]));
   const previousIdentities = new Map(sortedEvents.filter((event) => event.kind === "corrected").map((event) =>
     [JSON.stringify([event.signer_id, (event.identity_version ?? 1) - 1]), event]));
@@ -86,12 +96,13 @@ export function projectAgreementEvidence({
     const copy = event.email_copy_recipient_id ? copyById.get(event.email_copy_recipient_id) : undefined;
     const requested = event.requested_copy_recipient_id ? copyById.get(event.requested_copy_recipient_id) : undefined;
     const member = event.actor_member_id ? memberById(event.actor_member_id) : undefined;
-    // The member who drew at Finish is named by the recorded name in their own signing acts for that identity.
+    // Older drawn signatures recorded the name in the event.
     const finish = event.signer_id ? finishNames.get(event.signer_id) : undefined;
     const asSigner = member && finish && finish.memberId === member.id && signerActs.has(event.kind) &&
       (event.identity_version ?? 0) === finish.identityVersion;
-    const person = member ? (asSigner ? { ...member, name: finish.name } : member)
-      : event.actor_method === "email_link" ? signer : undefined;
+    const snapshot = event.signer_id ? signedMemberForEvent(event, signerRows.get(event.signer_id)) : undefined;
+    const person = snapshot ?? (member ? (asSigner ? { ...member, name: finish.name } : member)
+      : event.actor_method === "email_link" ? signer : undefined);
     const previousSender = event.previous_sender_member_id ? memberById(event.previous_sender_member_id) : undefined;
     const recipient = copy ? { ...copy, name: copy.name ?? copy.email, role: "copy_recipient" as const }
       : event.email_member_id ? { ...memberById(event.email_member_id), role: "member" as const }

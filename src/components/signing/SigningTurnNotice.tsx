@@ -1,11 +1,11 @@
-import Link from "next/link";
 import { Icon } from "@/components/ui/Icon";
+import { PageLink } from "@/components/ui/PageLink";
 import { joinNames, t } from "@/i18n";
 import type { SigningTurnDetails } from "@/lib/data/types";
 import { SignerFooter, SignerFrame } from "./SignerFrame";
 
-export function SigningTurnNotice({ predecessors, member, fullPage = false, ...header }: SigningTurnDetails & {
-  member?: boolean; fullPage?: boolean;
+export function SigningTurnNotice({ predecessors, member, ...header }: SigningTurnDetails & {
+  member?: boolean;
 }) {
   return (
     <SignerFrame {...header}>
@@ -20,10 +20,7 @@ export function SigningTurnNotice({ predecessors, member, fullPage = false, ...h
           })}</p>
         )}
         <p className="hb-meta">{t("order.emailWhenReady")}</p>
-        {member && <p>{fullPage
-          // eslint-disable-next-line @next/next/no-html-link-for-pages -- A document navigation applies the destination page's CSP.
-          ? <a href="/agreements" className="hb-link hb-tap-link">{t("sign.backToAgreements")}</a>
-          : <Link href="/agreements" className="hb-link hb-tap-link">{t("sign.backToAgreements")}</Link>}</p>}
+        {member && <p><PageLink href="/agreements" className="hb-link hb-tap-link">{t("sign.backToAgreements")}</PageLink></p>}
       </main>
       <SignerFooter />
     </SignerFrame>

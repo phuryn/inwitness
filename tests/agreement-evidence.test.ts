@@ -2,12 +2,50 @@ import { describe, expect, it, vi } from "vitest";
 import { collapseEvidenceActivity, evidenceEventText, evidenceTimezoneLabel } from "@/lib/data/agreement-evidence";
 import { createWithAgreementReference, generateAgreementReference } from "@/lib/data/real/agreement-reference";
 import { evidenceDevice } from "@/lib/data/real/evidence-device";
+import { certificateContent } from "@/lib/pdf/certificate-content";
+
+it("uses plain Safari when the major version exceeds four digits", () => {
+  const agent = (version: string) => `Mozilla/5.0 (Macintosh) Version/${version} Safari/605.1.15`;
+  expect(evidenceDevice(agent("1234.1"))).toBe("Safari 1234 on macOS");
+  expect(evidenceDevice(agent("12345.1"))).toBe("Safari on macOS");
+});
 import { projectAgreementEvidence } from "@/lib/data/real/evidence-projection";
 import { sealSignerList } from "@/lib/data/real/completion";
 import type { Member } from "@/lib/data/types";
 import type { AgreementRow, CopyRecipientRow, EventRow, SignerRow } from "@/lib/supabase/types";
 
 const referencePattern = /^AGR-[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{4}-[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{4}$/;
+
+it.each([
+  ["updates their profile", { id: "colleague", name: "Alex After", email: "after@example.test" }],
+  ["leaves the organization", undefined],
+])("keeps the signed identity in the evidence and certificate after a member %s", (_change, liveProfile) => {
+  const identity = { id: "colleague", name: "Alex Before", email: "before@example.test" };
+  const at = "2026-12-07T18:00:00Z";
+  const evidence = projectAgreementEvidence({
+    row: { id: "agreement", completed_at: "2026-12-08T10:00:00Z" } as AgreementRow,
+    files: {
+      original: { id: "doc", fileName: "agreement.pdf", pageCount: 1, fileSizeLabel: "1 KB", sha256: "a".repeat(64) },
+      signed: { fileName: "agreement_signed.pdf", byteSize: 1024, sha256: "b".repeat(64) },
+    },
+    organization: { id: "workspace", name: "Workspace" },
+    sender: { id: "sender", name: "Sender", email: "sender@example.test" } as Member,
+    signers: [{
+      id: "slot", position: 1, member_id: identity.id, name: null, display_email: null, email: null,
+      signed_at: at, adopted_style: "script", identity_version: 2, signed_member_identity: identity,
+    }] as SignerRow[],
+    copies: [], members: new Map(liveProfile ? [[liveProfile.id, liveProfile]] : []),
+    events: [{
+      id: "signed", signer_id: "slot", kind: "signed", at, identity_version: 2,
+      actor_method: "member", actor_member_id: identity.id,
+    }] as EventRow[],
+  });
+  expect.soft(evidence.signers[0]).toMatchObject({ name: identity.name, email: identity.email });
+  expect.soft(evidence.events[0].actor).toMatchObject(identity);
+  const certificate = certificateContent(evidence, "https://example.test");
+  expect.soft(certificate).toContainEqual({ kind: "heading", text: "Signer 1 of 1 · Alex Before" });
+  expect.soft(certificate).toContainEqual({ kind: "pair", label: "Email", text: "before@example.test" });
+});
 
 it("uses the name captured in the drawn Finish event for both completion PDFs", () => {
   const row = { id: "agreement" } as AgreementRow;

@@ -1152,6 +1152,17 @@ test("j-first-send and j-phone: sends, signs and serves one canonical PDF across
     await capture(page, "13-completed-list");
     await productLogo(page).click();
     await expect(page).toHaveURL((home) => home.pathname === "/agreements" && !home.search);
+
+    await Promise.all([
+      unauthenticated.waitForRequest((request) =>
+        request.isNavigationRequest() && request.resourceType() === "document" &&
+        new URL(request.url()).pathname === "/sign-up"),
+      unauthenticated.getByRole("link", { name: "Send a document free" }).click(),
+    ]);
+    await expect(unauthenticated).toHaveURL(/\/sign-up\/?$/u);
+    await expect(unauthenticated.locator(".cl-formFieldInput__firstName")).toBeVisible({ timeout: 30_000 });
+    await expect(unauthenticated.locator("input[name=emailAddress]")).toBeVisible();
+
     const reopened = await unauthenticated.goto(url!).catch(() => null);
     expect(reopened?.status()).toBe(200);
     await expect(unauthenticated.getByRole("heading", { name: "This agreement is complete." })).toBeVisible();
@@ -2274,6 +2285,11 @@ test("P3 sends a reminder, corrects a bounced signer and expires the agreement a
     const signer = page.getByRole("listitem").filter({ hasText: "Sofia Reader" }).filter({ hasText: "sofia@example.test" });
     await expect(page.getByText("Signing deadline", { exact: true })).toBeVisible();
     await expect(page.getByText(deadlineLabel, { exact: true })).toBeVisible();
+    await expect(signer.getByRole("button", { name: "Remind now" })).toBeDisabled();
+    expect((await database(`/agreement_signers?${scoped}&email=eq.sofia%40example.test`, "PATCH", {
+      invited_at: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString(),
+    })).status).toBe(204);
+    await page.reload();
     await expect(signer.getByRole("button", { name: "Remind now" })).toBeEnabled();
     await screenshot(page, "agreement-deadline-and-remind");
     await signer.getByRole("button", { name: "Remind now" }).click();
@@ -2494,9 +2510,8 @@ test("P3 void closes the next signer's link and sends no email to the held signe
     await voided.getByRole("link", { name: "View email" }).click();
     await expect(page.frameLocator("iframe[title^='Voided:']").getByText(reason, { exact: true })).toBeVisible();
     await captureClosure(page, "voided-email");
-    await mailboxReceipt(page, `Voided: ${agreementTitle}`, "copy@example.test");
     await mailboxReceipt(page, `Voided: ${agreementTitle}`, "tomasz@example.test");
-    await expect(page.getByRole("region", { name: `Voided: ${agreementTitle}`, exact: true })).toHaveCount(3);
+    await expect(page.getByRole("region", { name: `Voided: ${agreementTitle}`, exact: true })).toHaveCount(2);
     await expect(page.getByText("To natalia@example.test", { exact: true })).toHaveCount(0);
     const heldResponse = await database(`/email_outbox?agreement_id=eq.${agreementId}&signer_id=eq.${heldId}&select=kind,status,last_failure`);
     expect(heldResponse.status).toBe(200);
@@ -2831,6 +2846,7 @@ test("P5 stage 3 reports signing mail, deletes a completed agreement, pauses Sen
     const report = page.frameLocator(".hb-mail-preview").getByRole("link", { name: "Report this email" });
     const reportUrl = await report.getAttribute("href");
     expect(reportUrl).toContain("/report/");
+    await guest.addCookies([{ name: "__client_uat", value: "1", url: "http://localhost:3000" }]);
     await guestPage.goto(reportUrl!);
     await expect(guestPage.getByRole("heading", { name: "Report this email" })).toBeVisible();
     expect(await guestPage.evaluate(async () => [localStorage.length, sessionStorage.length, (await indexedDB.databases()).length]))
@@ -2887,6 +2903,10 @@ test("P5 stage 3 reports signing mail, deletes a completed agreement, pauses Sen
     await expect(page).toHaveURL((url) => url.pathname === "/");
     expect((await clerk(`/organizations/${organization}`)).status).toBe(404);
     expect(await workspaces(organization)).toEqual([]);
+    await guestPage.goto(reportUrl!);
+    await guestPage.getByLabel("Why are you reporting this email?").selectOption("other");
+    await guestPage.getByRole("button", { name: "Send report" }).click();
+    await expect(guestPage.getByRole("status")).toHaveText("We received your report.");
   } finally {
     await guest.close();
     if (workspaceId) {
