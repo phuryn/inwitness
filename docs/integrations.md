@@ -16,7 +16,7 @@ Configure these settings on your Clerk development and production instances:
 | Create organization control | Clerk's default control stays visible | Clerk enforces the configured limit |
 | Organization deletion by admin | Off | Workspace closure goes through the app's final export and erasure flow |
 | Account self-deletion | Off, `delete_self: false` | Prevents orphaned signed evidence while personal erasure is handled separately |
-| Bot and email protection | Bot protection, block disposable email addresses and block email subaddresses | Enable for public sign-up. |
+| Bot and email protection | Challenge suspicious sign-ups, minimum ClerkJS version and Device Intelligence checks; block disposable email addresses and email subaddresses | Enable for public sign-up. Production read back 12 Dec 2026 (dashboard Protections tab and `clerk config pull`): all on. The older `captcha_enabled` flag reads false and is not the setting in use. |
 | Test mode | On (development only) | Enables `+clerk_test` addresses for automated browser suites |
 | Roles and permissions | `org:admin`, `org:member`, app-owned capabilities | Mapped in `src/lib/auth/permissions.ts` |
 | Sign-in methods | Email with password, Google | Google sign-in is optional |
