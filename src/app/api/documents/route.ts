@@ -1,7 +1,7 @@
 import { t } from "@/i18n";
-import { issueDocumentUpload, readUpload, saveUploadedDocument, startDocumentUpload, uploadErrorResponse } from "@/lib/data/real/documents";
+import { issueDocumentUpload, saveUploadedDocument, startDocumentUpload, uploadErrorResponse } from "@/lib/data/real/documents";
 import { requireCurrentWorkspace, requireMutationOrigin } from "@/lib/data/real/request";
-import { checkDeclaredUploadSize } from "@/lib/data/real/upload-body";
+import { checkDeclaredUploadSize, readUpload } from "@/lib/data/real/upload-body";
 
 export const runtime = "nodejs";
 
@@ -24,7 +24,7 @@ export async function POST(request: Request) {
     }
     await checkDeclaredUploadSize(request);
     const upload = await startDocumentUpload(auth, fileName);
-    const document = await saveUploadedDocument(auth, fileName, await readUpload(request), { id: upload.id, staged: false });
+    const document = await saveUploadedDocument(auth, fileName, () => readUpload(request), { id: upload.id, staged: false });
     return Response.json(document, { status: 201 });
   } catch (error) {
     return uploadErrorResponse(error);

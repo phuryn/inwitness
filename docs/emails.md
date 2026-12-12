@@ -1,10 +1,10 @@
 # Transactional email
 
-Current implementation, 4 Dec 2026.
+Current implementation, 12 Dec 2026.
 
 | Trigger | Recipient and template data | Delivery contents |
 |---|---|---|
-| Agreement sent | Order off invites all external and colleague signers at once. Order on invites only the first signer and holds later receipts. A practice send invites its sole signer at their verified address. | Outside signers get a personal URL. Members get a signed-in URL and a link to Needs my signature. Replacements for declined, voided or expired agreements name the source title and reference. |
+| Agreement sent | Order off queues invitations for all external and colleague signers. Order on makes the first invitation eligible and holds later receipts. A practice send invites its sole signer at their verified address. | Outside signers get a personal URL. Members get a signed-in URL and a link to Needs my signature. Replacements for declined, voided or expired agreements name the source title and reference. |
 | Organization sends its 400th or 500th real agreement in a local calendar month | Each current Clerk organization admin with a verified primary address, resolved when the worker expands the milestone. | Shared count, current allowance at the milestone and next reset. The Send transaction queues one milestone per workspace, local month and threshold. The worker atomically creates one separately addressed receipt per admin. Usage notices only appear in the recipient admin's development mailbox. |
 | Ordered signature | The next signer, including the sender when applicable. The signature transaction releases the existing invitation receipt. | “Your turn to sign” identifies the preceding signer and the recipient's position. |
 | Intermediate invited signature | Sender only. Signer, title, agreement URL and remaining signers. Sender's own signature and final signature bypass this message. | Progress update. For ordered agreements it names who signs next. |
@@ -26,6 +26,10 @@ Signing invitations and signing reminders refresh the organization's Clerk name 
 `src/lib/email/templates.ts` renders HTML and plain text. Postgres triggers write initial receipts in the evidence transaction. Held invitations become pending in the transaction that logs the previous signature. The worker and queue health consider them due only after that release. The receipt is unique to the send event and signer. Send a copy writes its receipt and member request event together. The worker claims proof-enabled completion receipts only after the certificate has been stored and its SHA-256 recorded. Older agreements with no certificate keep their previously issued grants. Pending receipts are claimed for five minutes and attempts start only in the first two minutes of a claim. Finalization checks the workspace, agreement, receipt and claim token. Delivery attempts use the development mailbox or the Postmark adapter. Both Postmark tracking settings are disabled per message.
 
 Closing an agreement cancels held, pending and leased invitations and reminders and clears their payloads. A message already in transit to the provider may arrive with a closed link. The worker includes a leased current invitation when queuing a void notice because the provider may already have sent it. Sender alerts use the existing immediate outbox delivery policy. Per-event preferences are tracked in the backlog.
+
+Send returns after the agreement and its receipts commit. Both browser and MCP sends schedule invitation delivery with Next.js `after()`. The cron drain recovers pending receipts and expired claims if that attempt is interrupted.
+
+The drain and queue health use `deliverable_email_outbox`. It excludes receipts held by a workspace pause and completion receipts whose agreement requires a certificate and is still waiting for its SHA-256. The drain skips in-loop certificate recovery when less than 11 seconds remain. Its separate certificate recovery pass can publish missing certificates independently of email delivery.
 
 Before handing agreement mail to Postmark, the worker checks whether the destination is a verified address of a current workspace member. External addresses share a workspace limit of 1,000 handoff attempts per UTC day and have a separate limit of 20 each. The database stores counts by address hash. A capped receipt returns to pending with its attempt count restored and is due at midnight UTC if the agreement still permits delivery. The hosting log records its receipt ID. Reconciliation of a prior handoff, the development mailbox, usage notices and operator alerts use their existing paths.
 

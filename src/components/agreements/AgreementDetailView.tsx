@@ -338,6 +338,38 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
     setRenderScale((prev) => (prev === metrics.scale ? prev : metrics.scale));
   }, []);
 
+  const summary = agreement && member ? summarizeAgreementState(agreement, member.email, member.id) : null;
+  const otherSigners = agreement && member
+    ? agreement.signers.filter((signer) => normalizeEmail(signer.email) !== normalizeEmail(member.email)) : [];
+  const evidence = agreement?.evidence;
+  const justSentAndWaiting = justSent && agreement?.status === "waiting";
+  const showJustSentBanner = justSentAndWaiting && !bannerDismissed;
+  const invitationsPending = agreement && (agreement.signInOrder
+    ? Boolean(summary?.currentTurn && !evidence?.signers.find((signer) => signer.id === summary.currentTurn?.id)?.sentAt)
+    : evidence ? evidence.signers.some((signer) => signer.memberId !== agreement.senderId && !signer.sentAt)
+    : !store.isSampleData && otherSigners.length > agreement.events.filter((event) => event.kind === "emailed").length);
+  const refreshInvitations = justSentAndWaiting && !store.isSampleData && agreement?.senderId === member?.id && invitationsPending;
+
+  useEffect(() => {
+    if (!refreshInvitations) return;
+    let active = true;
+    let reading = false;
+    let checks = 0;
+    const timer = window.setInterval(() => {
+      checks += 1;
+      if (checks === 4) window.clearInterval(timer);
+      if (reading) return;
+      reading = true;
+      void agreementsRepo.getAgreement(agreementId).then((found) => {
+        if (active && found) setAgreement(found);
+      }).catch(() => undefined).finally(() => { reading = false; });
+    }, 1_500);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [agreementId, agreementsRepo, refreshInvitations]);
+
   if (!loaded) {
     return (
       <AppShell activeView="all">
@@ -350,7 +382,7 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
     return <AppShell activeView="all"><Banner tone="bad">{t("auth.actionFailed")}</Banner></AppShell>;
   }
 
-  if (!agreement || !member) {
+  if (!agreement || !member || !summary) {
     return (
       <AppShell activeView="all">
         <EmptyState
@@ -367,8 +399,6 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
     );
   }
 
-  const summary = summarizeAgreementState(agreement, member.email, member.id);
-  const { evidence } = agreement;
   const seal = evidence?.events.find((event) => event.kind === "completed")?.seal;
   const decline = evidence?.events.find((event) => event.kind === "declined");
   const timezone = evidence ? EVIDENCE_TIME_ZONE : workspaceTimezone;
@@ -389,9 +419,6 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
   const correctionSigner = canManage ? agreement.signers.find((signer) => signer.id === correctId && signer.status !== "signed") : undefined;
   const downloadBase = `/api/agreements/${encodeURIComponent(agreement.id)}/signed-pdf`;
   const onlySelf = isOnlySelfSigning(agreement.signers, member.email);
-  const otherSigners = agreement.signers.filter(
-    (s) => normalizeEmail(s.email) !== normalizeEmail(member.email)
-  );
   const signerMap = new Map(agreement.signers.map((s) => [s.id, s]));
   const currentPageSize = pageSizes[viewerPage] ?? A4_PAGE_SIZE_PT;
   const completedPageFields = agreement.fields.filter(
@@ -401,12 +428,6 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
       f.value !== "" &&
       f.value !== false
   );
-
-  const showJustSentBanner = justSent && agreement.status === "waiting" && !bannerDismissed;
-  const invitationsPending = agreement.signInOrder
-    ? Boolean(summary.currentTurn && !evidence?.signers.find((signer) => signer.id === summary.currentTurn?.id)?.sentAt)
-    : evidence ? evidence.signers.some((signer) => signer.memberId !== agreement.senderId && !signer.sentAt)
-    : !store.isSampleData && otherSigners.length > agreement.events.filter((event) => event.kind === "emailed").length;
 
   async function copyDraft() {
     if (!agreementsRepo.copyAgreementDraft || copyBusy) return;

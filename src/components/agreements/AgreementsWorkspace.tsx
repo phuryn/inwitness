@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
 import { MemberLoading } from "@/components/shell/MemberLoading";
 import { Button, ButtonLink } from "@/components/ui/Button";
@@ -20,6 +20,7 @@ import {
   type Organization,
   type SampleWorkspaceId,
 } from "@/lib/data";
+import { filterAgreements } from "@/lib/data/real/agreements-client";
 import { AgreementsList } from "./AgreementsList";
 import { FirstRunHome, type WorkspaceSetup } from "./FirstRunHome";
 import type { Folder } from "@/lib/domain/library";
@@ -90,7 +91,7 @@ export function AgreementsWorkspace({ folders, setup }: { folders?: readonly Fol
     async function load() {
       const [current, list, nextCounts] = await Promise.all([
         memberRepo.getCurrentMember(),
-        agreementsRepo.listAgreements({ view, query }),
+        agreementsRepo.listAgreements({ view }),
         agreementsRepo.getViewCounts(),
       ]);
       if (!active) return;
@@ -107,7 +108,10 @@ export function AgreementsWorkspace({ folders, setup }: { folders?: readonly Fol
     return () => {
       active = false;
     };
-  }, [memberRepo, agreementsRepo, view, query, version]);
+  }, [memberRepo, agreementsRepo, view, version]);
+
+  const filteredAgreements = useMemo(() => member ? filterAgreements(agreements, member, { query }) : agreements,
+    [agreements, member, query]);
 
   function handleSelectView(nextView: AgreementView) {
     const params = new URLSearchParams(searchParams.toString());
@@ -193,7 +197,7 @@ export function AgreementsWorkspace({ folders, setup }: { folders?: readonly Fol
             onSelectView={handleSelectView}
             query={query}
             onQueryChange={setQuery}
-            agreements={agreements}
+            agreements={filteredAgreements}
             counts={counts}
             topBanner={sampleSentBanner}
           />

@@ -786,17 +786,17 @@ test("j-first-send and j-phone: sends, signs and serves one canonical PDF across
     await ready(page);
     const agreementRoute = new URL(page.url()).pathname;
     await expect(page.getByRole("heading", { name: title })).toBeVisible();
-    await expect(page.getByText("Sent to Ada Reader", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Sent to Ada Reader", { exact: true }).first()).toBeVisible({ timeout: 10_000 });
     await capture(page, "04-sent");
     await page.getByRole("button", { name: "Dismiss" }).click();
     await capture(page, "05-agreement");
 
-    await page.goto("/dev/mailbox");
+    const invitation = await mailboxReceipt(page, t("b2.defaultSubject", { name: "Bea Tester", title }), recipient);
     await ready(page);
     await expect(page.getByRole("heading", { name: "Development mailbox" })).toBeVisible();
     await expect(page.getByText(`To ${recipient}`)).toHaveCount(1);
     await capture(page, "06-mailbox");
-    const url = await page.getByRole("link", { name: "Open signing link" }).getAttribute("href");
+    const url = await invitation.getByRole("link", { name: "Open signing link" }).getAttribute("href");
     const signingLink = url ? new URL(url) : null;
     const bearer = signingLink?.pathname.match(/^\/sign\/([\w-]+)$/)?.[1];
     expect(signingLink?.origin).toBe("http://localhost:3000");
@@ -1329,7 +1329,7 @@ test("j-send-order: a workspace colleague sees Needs my signature only on their 
     await expect(page.getByRole("heading", { name: title })).toBeVisible();
     await capture(page, "16-member-sent");
     const detailRoute = new URL(page.url()).pathname;
-    await page.goto("/dev/mailbox");
+    await mailboxReceipt(page, t("b2.defaultSubject", { name: "Bea Tester", title }), email);
     const invitations = page.getByRole("link", { name: "Open signing link" });
     await expect(invitations).toHaveCount(1);
     await expect(page.getByText(`To ${email}`, { exact: true })).toBeVisible();
@@ -2607,7 +2607,7 @@ test("P3 sends to the outside signer first and then to the sender for countersig
     await expect(page.getByRole("checkbox", { name: "I agree" })).toHaveCount(0);
     await captureSigningOrder(page, "not-your-turn");
 
-    await page.goto("/dev/mailbox");
+    await mailboxReceipt(page, t("b2.defaultSubject", { name: "Bea Tester", title }), "sofia@example.test");
     const links = page.getByRole("link", { name: "Open signing link" });
     await expect(links).toHaveCount(1);
     await expect(page.getByText("To sofia@example.test", { exact: true })).toBeVisible();

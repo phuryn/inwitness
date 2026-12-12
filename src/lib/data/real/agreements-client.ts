@@ -7,9 +7,9 @@ import { runClientAction, type ActionResult } from "@/lib/actions/client";
 import { summarizeAgreementState } from "@/lib/domain/rules";
 import type { AgreementsRepository } from "../interfaces";
 import type { Agreement, AgreementDocument, AgreementView, AgreementViewCounts, Member } from "../types";
-import { putUpload, uploadControl, type UploadGrant } from "./upload-client";
+import { finalizeUpload, putUpload, uploadControl, type UploadGrant } from "./upload-client";
 
-function filterAgreements(rows: Agreement[], member: Member, filter?: { view?: AgreementView; query?: string }) {
+export function filterAgreements(rows: Agreement[], member: Member, filter?: { view?: AgreementView; query?: string }) {
   const q = filter?.query?.trim().toLowerCase();
   return rows.filter((row) => (
     (!filter?.view || filter.view === "all" || filter.view === "everyone" || summarizeAgreementState(row, member.email, member.id).bucket === filter.view) &&
@@ -71,7 +71,7 @@ export function createAgreementsRepository(member: Member, notify: () => void): 
         { ...workspaceHeader, "x-inwitness-filename": encodeURIComponent(input.fileName) },
       );
       await putUpload(grant, body);
-      return uploadControl<AgreementDocument>("/api/documents/finalize", { ticket: grant.ticket }, workspaceHeader);
+      return finalizeUpload<AgreementDocument>("/api/documents/finalize", grant.ticket, workspaceHeader);
     },
     async getDocumentBytes(id) {
       const response = await fetch(`/api/documents/${encodeURIComponent(id)}`, { headers: workspaceHeader });

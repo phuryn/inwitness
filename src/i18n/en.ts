@@ -206,6 +206,7 @@ export const en = {
   "b2.documentReadFailed": "The document couldn't be loaded.",
   "b2.wordUnavailable": "Word conversion is unavailable. Upload a PDF instead.",
   "b2.wordConversionFailed": "This Word file couldn't be converted. Save it as a PDF and upload that instead.",
+  "b2.uploadBusy": "Document preparation is busy. Try again shortly.",
   "b2.fileMegabytes": "{size} MB",
   "b2.fileKilobytes": "{size} KB",
   "b2.uploadHelp": "PDF or Word, up to 18 MB.",
@@ -348,7 +349,7 @@ export const en = {
   "guides.send.uploadFile":
     "Choose {upload} to pick a PDF or Word file. When the file appears in your draft, check the agreement title.",
   "guides.send.fileLimits":
-    "You can upload a file up to {maxUploadMb} MB. The PDF that goes out for signature can have up to {maxPdfPages} pages. Uploads and document copies share your organization’s daily upload and storage limits.",
+    "You can upload a file up to {maxUploadMb} MB. The PDF that goes out for signature can have up to {maxPdfPages} pages. Uploads and document copies share your organization’s daily upload and storage limits. If preparation is busy, Inwitness retries before asking you to try again.",
   "guides.send.people": "Add the people who need to sign",
   "guides.send.addPeople":
     "Enter each signer’s name and email address, then choose {addSigner}. You’re included as a signer to start with. Choose {removeSelf} if you’re only sending.",
@@ -363,14 +364,14 @@ export const en = {
   "guides.send.checkAndSend":
     "Check the document, people, email message and signing schedule. Use the send button at the bottom. It shows the signer’s name or how many signers you’re sending to.",
   "guides.send.afterSending":
-    "The agreement page opens so you can follow who has signed. If you’re signing by yourself, choose {signNow} on the review screen to go straight to signing.",
+    "The agreement page opens while Inwitness sends the invitations. It may show that signing emails are queued until they’re sent. If you’re signing by yourself, choose {signNow} on the review screen to go straight to signing.",
   "guides.people.title": "How to add signers and set the signing order",
   "guides.people.summary": "Choose who signs, who gets a copy, and when each signer can act.",
   "guides.people.recipients": "Add signers and copy recipients",
   "guides.people.add": "Enter each signer’s name and email and choose {addSigner}. Use {addCopy} for anyone who only needs the signed PDF and certificate of completion.",
   "guides.people.self": "To sign yourself, keep your name in the list or choose {addSelf}. Choose {removeSelf} to take yourself off the list.",
   "guides.people.order": "Choose when people sign",
-  "guides.people.together": "Leave {order} off so the other signers get their invitations as soon as you send. If you’re signing too, open the agreement in Inwitness to sign.",
+  "guides.people.together": "Leave {order} off to invite all the other signers when you send. They can sign in any order. If you’re signing too, open the agreement in Inwitness to sign.",
   "guides.people.inOrder": "Turn it on to invite signers in the order shown. If you’re signing, you move to the end by default. Drag the handles or focus a handle and use the arrow keys to change the order. The next invitation goes out when the current signer finishes.",
   "guides.people.invitation": "How outside signers open the document",
   "guides.people.outside": "Outside signers open their personal link from the invitation email and sign in their browser. They don’t need an Inwitness account.",

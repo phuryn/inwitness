@@ -3,6 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { after } from "next/server";
 import { PDFDocument } from "pdf-lib";
 import { joinNames, t } from "@/i18n";
 import { AuthzError, createNotFoundAuthzError } from "@/lib/auth/errors";
@@ -739,7 +740,7 @@ export async function sendMemberDraft(
   checkDb(error);
   if (!data) throw new Error(t("auth.actionFailed"));
   // The committed outbox is authoritative even if this delivery attempt fails.
-  await deliverAgreementInvitations(scope, env).catch(() => undefined);
+  after(() => deliverAgreementInvitations(scope, env).catch(() => undefined));
   return hydrateAgreement(data, profile.member);
 }
 

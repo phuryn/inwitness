@@ -21,30 +21,39 @@ export async function readUpload(request: Pick<Request, "headers" | "body">) {
 }
 
 async function checkDeclaredBodySize(request: Pick<Request, "headers" | "body">, limit: number, tooLarge: () => Error) {
-  if (Number(request.headers.get("content-length")) > limit) {
+  const header = request.headers.get("content-length");
+  const declared = header !== null && /^\d+$/.test(header) ? Number(header) : undefined;
+  if (declared !== undefined && declared > limit) {
     await request.body?.cancel().catch(() => undefined);
     throw tooLarge();
   }
+  return declared;
 }
 
 export async function readBoundedBody(
   request: Pick<Request, "headers" | "body">, limit: number, tooLarge: () => Error, missingBody?: () => Error,
 ) {
-  await checkDeclaredBodySize(request, limit, tooLarge);
+  const declared = await checkDeclaredBodySize(request, limit, tooLarge);
   const reader = request.body?.getReader();
   if (!reader) {
     if (missingBody) throw missingBody();
     return new Uint8Array();
   }
-  const bytes = new Uint8Array(limit);
+  let bytes = new Uint8Array(declared ?? Math.min(64 * 1024, limit));
   let length = 0;
   try {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) return bytes.subarray(0, length);
-      if (length + value.byteLength > limit) throw tooLarge();
+      const nextLength = length + value.byteLength;
+      if (nextLength > limit) throw tooLarge();
+      if (nextLength > bytes.byteLength) {
+        const grown = new Uint8Array(Math.min(limit, Math.max(nextLength, bytes.byteLength * 2)));
+        grown.set(bytes.subarray(0, length));
+        bytes = grown;
+      }
       bytes.set(value, length);
-      length += value.byteLength;
+      length = nextLength;
     }
   } finally {
     await reader.cancel().catch(() => undefined);

@@ -12,9 +12,10 @@ import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { LibraryDocumentRow } from "@/lib/supabase/types";
 import {
   admitUpload, DOCUMENT_BUCKET, fetchDocumentObject, issueDocumentUpload,
-  prepareDocument, readUpload, readUploadGrant, sha256, stagedPath, storedPdfResponse, uploadFile, UploadBudgetError,
+  prepareDocument, readUploadGrant, sha256, stagedPath, storedPdfResponse, uploadFile, UploadBudgetError,
 } from "./documents";
 import { AgreementInputError, checkDb } from "./request";
+import { readUpload } from "./upload-body";
 
 const folderIdSchema = z.uuid().nullable();
 const documentIdSchema = z.uuid();
@@ -181,8 +182,8 @@ export async function finalizeLibraryUpload(auth: VerifiedMemberAuth, ticket: st
   const failed = t("b2.uploadFailed");
   let removeStaged = true;
   try {
-    const incoming = await fetchDocumentObject(staged, failed);
-    let { pdf } = await prepareDocument(auth.workspaceId, version, fileName, await readUpload(incoming));
+    let { pdf } = await prepareDocument(auth.workspaceId, version, fileName,
+      async () => readUpload(await fetchDocumentObject(staged, failed)));
     const frozen = await bucket.upload(files.frozen, pdf.bytes, { contentType: "application/pdf", upsert: false });
     if (frozen.error) {
       const canonical = new Uint8Array(await (await fetchDocumentObject(files.frozen, failed)).arrayBuffer());

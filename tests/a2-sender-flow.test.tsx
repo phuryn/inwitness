@@ -19,6 +19,12 @@ const pushMock = vi.fn();
 const replaceMock = vi.fn();
 let currentSearchParams = new URLSearchParams();
 
+vi.mock("@/components/shell/ClerkShellControls", () => ({
+  ClerkDesktopOrgControls: () => null,
+  ClerkDrawerOrgControls: () => null,
+  ClerkTopbarUserControl: () => null,
+}));
+
 const kit = parse(readFileSync("design/kit.css", "utf8"));
 
 function kitRule(selector: string) {
@@ -864,6 +870,42 @@ describe("Stage A2 sender flow", () => {
     const dialog = await screen.findByRole("dialog");
     await waitFor(() => expect(Array.from(dialog.querySelectorAll(".hb-drawn-stamp-ink"), (path) =>
       path.getAttribute("d"))).toEqual([drawingPath(strokes)]));
+  });
+
+  it.each(["sent", "still queued", "banner dismissed", "reopened"])("refreshes invitation handover on the just-sent page when %s", async (state) => {
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const { member, organization } = await store.member.getCurrentMember();
+    const sample = (await store.agreements.getAgreement("agr-nordhavn"))!;
+    const signer = { ...sample.signers.find(({ email }) => email !== member.email)!, name: "Ada Reader", status: "waiting" as const };
+    const agreement = {
+      ...sample, senderId: member.id, status: "waiting" as const, signInOrder: false, signers: [signer],
+      evidence: {
+        agreementId: sample.id, title: sample.title, reference: sample.code, organization, sender: member,
+        createdAt: sample.createdAt, sentAt: sample.sentAt ?? null, completedAt: null, events: [], copyRecipients: [],
+        files: { original: { ...sample.document, sha256: "fixture" }, signed: null },
+        signers: [{ ...signer, ip: null, device: "", identification: "email_link" as const }],
+      },
+    };
+    const delivered = {
+      ...agreement, evidence: { ...agreement.evidence, signers: [{ ...agreement.evidence.signers[0], sentAt: sample.sentAt ?? sample.createdAt }] },
+    };
+    const getAgreement = vi.fn().mockResolvedValue(state === "sent" ? delivered : agreement);
+    if (state !== "reopened") currentSearchParams = new URLSearchParams("justSent=1");
+    vi.useFakeTimers();
+    try {
+      render(<DataProvider store={{ ...store, isSampleData: false, agreements: { ...store.agreements, getAgreement } }}>
+        <AgreementDetailView agreementId={agreement.id} initial={{ agreement, member, timezone: "UTC" }} />
+      </DataProvider>);
+      if (state !== "reopened") expect(screen.getAllByText("Signing emails are queued").length).toBeGreaterThan(0);
+      if (state === "banner dismissed") fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      for (let elapsed = 0; elapsed < 9_000; elapsed += 1_500) {
+        await act(() => vi.advanceTimersByTimeAsync(1_500));
+      }
+      expect(getAgreement).toHaveBeenCalledTimes(state === "sent" ? 1 : state === "reopened" ? 0 : 4);
+      if (state === "sent") expect(screen.getAllByText("Sent to Ada Reader").length).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("renders agreement detail with identity Sign now link, single Download signed PDF, and sample Preview as shortcut", async () => {

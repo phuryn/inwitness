@@ -1,6 +1,6 @@
 # Flows
 
-Current implementation, 5 Dec 2026.
+Current implementation, 12 Dec 2026.
 
 ## Member sign-up and sign-in
 
@@ -21,10 +21,10 @@ An unauthenticated visitor follows the Clerk component. A visit to `/agreements`
 
 ## j-first-send · Send a PDF and receive completion
 
-1. The member opens the wizard. Upload binds the verified workspace before reading bytes, checks the shared upload and storage allowances, enforces 18 MB and freezes the signing PDF. Word conversion also has a workspace concurrency limit. A Word upload with no Gotenberg URL offers PDF instead. Storage keeps the PDF or Word file as uploaded beside the frozen PDF.
+1. The member opens the wizard. Upload binds the verified workspace before reading bytes, checks the shared upload and storage allowances, enforces 18 MB and freezes the signing PDF. The web process prepares up to three uploads at once. Word conversion also has a workspace concurrency limit. When preparation or the converter is temporarily busy, the browser retries with the same upload ticket before asking the member to try again. A Word upload with no Gotenberg URL offers PDF instead. Storage keeps the PDF or Word file as uploaded beside the frozen PDF.
 2. The sender saves people and PDF-point field geometry. **Place it** uses the signer’s name in the PDF when it finds an anchor. Otherwise it puts the signature in a free spot on the last page and shows the drag hint. If the last page has no room, the editor asks the sender to make space or choose another page. On template drafts, Fields shows sender values as labelled, read-only outlines, and new signer fields placed automatically look for free space. A signer field that would cover a sender value is refused with both labels in the message. The editor saves the latest placement after a 400 ms pause, with one save in flight. Revisions reject stale writes. The wizard saves pending edits before leaving. Foreign and missing draft URLs return the same 404.
 3. Send resolves the sender, validates the current revision, printable values, PDF hash and page bounds, then calls `send_agreement`. The transaction takes the workspace quota lock before reading current usage and claiming a slot. It freezes the draft, creates hashes, records evidence and queues invitations.
-4. The sender sees the agreement title in the first HTML with the Sent confirmation when applicable. Counts load independently. In development the sender opens the invitation in `/dev/mailbox`; it lists only their own receipts.
+4. The sender sees the agreement title in the first HTML. Invitation delivery starts after the Send response. The page shows **Signing emails are queued** while handover is pending and refreshes the agreement for up to six seconds to show **Sent to** once handover is recorded. In development the sender can open delivered invitations in their own `/dev/mailbox`.
 5. The signer completes the steps in **j-phone**. Each eligible recipient receives the Signed PDF and certificate as attachments, or separate 90-day links when the message would exceed 10 MB. The sender’s detail, signer’s Done screen and email grants offer identical bytes for each completed file.
 
 ## j-phone · Review and sign with a personal link
@@ -64,14 +64,14 @@ The certificate draws the signature and any initials committed at Finish in the 
 ## j-send-order · Sign in sequence or any order
 
 1. **Sign in order** starts off. Turn it on in Documents & people to number the signer rows and move yourself last. Drag a row by its handle or focus the handle and use the Up or Down arrow. Review shows the saved sequence. Copy recipients receive the completed files in either mode.
-2. With order on, only the first invitation can be delivered at Send. Every Finish releases the next invitation as part of the signature transaction. The agreement and list show whose turn it is. Later signers see earlier signers’ committed signatures and initials on the PDF. The sender can see these marks in the agreement’s **Preview** while signatures are still pending. With order off, the invited signers can act at once and the sender can sign in the app.
+2. With order on, only the first invitation is eligible for delivery when Send commits. Every Finish releases the next invitation as part of the signature transaction. The agreement and list show whose turn it is. Later signers see earlier signers’ committed signatures and initials on the PDF. The sender can see these marks in the agreement’s **Preview** while signatures are still pending. With order off, the invited signers can act at once and the sender can sign in the app.
 3. If an address matches a verified email on a member of the sender's organization, the member's email opens the signed-in signing page and links to **Needs my signature**. In an ordered agreement it enters that view on their turn. Outside signers use their personal email link.
 4. An invited signature before the last signature queues a progress email for the sender. The sender's own and final signatures skip progress mail. Completion happens when all signers finish. The order recorded at Send appears in activity and on the certificate.
 
 ## Authorization and delivery paths
 
 - Agreement pages check the active workspace and sender, signer or organization admin visibility. The API also checks the active workspace header for lists, detail and documents. A valid invitation remains scoped to its signer even when opened in a browser with a Clerk session.
-- The app attempts invitations after Send and delivers agreement updates after Finish. The event and receipt survive process interruption. See [Email](emails.md) for lease and retry rules and [Integrations](integrations.md) for the provider switches.
+- The app attempts invitations after the Send response and delivers agreement updates after Finish. The event and receipt survive process interruption. See [Email](emails.md) for lease and retry rules and [Integrations](integrations.md) for the provider switches.
 - A member with detail access can see the agreement reference, who signed or received a copy, the PDF fingerprints and the latest activity. The activity groups each signer's field edits while the evidence retains the individual field events.
 
 ## Send a copy of a completed agreement
@@ -81,7 +81,7 @@ From the agreement page, **Send a copy** takes an email address and optional nam
 ## Library, folders and Drafts
 
 1. Open Library from the rail or the phone menu. Create a folder from the current location. Open it and use New folder again to nest another folder. Each folder's actions include Rename, Move to another folder and Delete folder. To delete a folder, move out its child folders, documents and agreements first.
-2. Upload a PDF or Word file from the folder. It appears as a document. Open the prepared PDF from the row title, or open its actions for Download, Upload a new version, Rename, Move or Delete document. Sent counts and links show the agreements the member can read. The count excludes unsent drafts.
+2. Upload a PDF or Word file from the folder. Library uploads and replacements use the same preparation limits and automatic finalize retries as the wizard. Open the prepared PDF from the row title, or open its actions for Download, Upload a new version, Rename, Move or Delete document. Sent counts and links show the agreements the member can read. The count excludes unsent drafts.
 3. Use Send for signature on the document. Documents & people opens with an independent copy after the upload and storage allowance checks pass. Save the agreement in defaults to the document's folder. Change can pick another folder or the Library root. A fresh upload started from a folder defaults to that folder. Send verifies the fingerprint of the agreement's copy.
 4. The resulting agreement appears in its folder and in the applicable agreement views across folders. Its sender can change the folder with Move on the agreement detail. The library file is available to send again. Deleting it removes it from the library immediately and leaves the agreements and their independent files available. If immediate storage cleanup fails, the scheduler can remove the library files once they are more than 24 hours old.
 

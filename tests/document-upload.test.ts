@@ -6,7 +6,10 @@ import { POST as issue } from "@/app/api/documents/route";
 import { POST as finalize } from "@/app/api/documents/finalize/route";
 import { POST as library } from "@/app/api/library/route";
 import type { VerifiedMemberAuth } from "@/lib/auth/session";
+import { sha256 } from "@/lib/data/real/documents";
 import { sweepAbandonedUploads } from "@/lib/data/real/erasure";
+import { MAX_UPLOAD_BYTES, readUpload } from "@/lib/data/real/upload-body";
+import { freezePdfDocument } from "@/lib/pdf/freeze";
 
 const { storage, find, insert, requireWorkspace, rpc } = vi.hoisted(() => ({
   storage: {
@@ -122,6 +125,81 @@ const wordName = "railway-umowa.docx";
 const converterUrl = "http://gotenberg.railway.internal:3000";
 const wordUnavailable = "This Word file couldn't be converted. Save it as a PDF and upload that instead.";
 const basic = "Basic " + Buffer.from("fixture-user:fixture-password").toString("base64");
+const busyMessage = "Document preparation is busy. Try again shortly.";
+
+it.each(["exact", "short", "missing", "invalid"])("keeps frozen bytes and SHA-256 with content length %s", async (length) => {
+  const pdf = await PDFDocument.create();
+  pdf.addPage().drawText("Prepared agreement");
+  const input = new Uint8Array(await pdf.save());
+  const previous = new Uint8Array(MAX_UPLOAD_BYTES);
+  previous.set(input);
+  const header = { exact: String(input.length), short: "10", missing: undefined, invalid: "1.5" }[length];
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(input.subarray(0, 10));
+      controller.enqueue(input.subarray(10));
+      controller.close();
+    },
+  });
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const bytes = await readUpload(new Response(stream, { headers: header ? { "content-length": header } : {} }));
+    expect(bytes.buffer.byteLength).toBeLessThan(MAX_UPLOAD_BYTES);
+    if (length === "exact") expect(bytes.buffer.byteLength).toBe(input.length);
+    const before = await freezePdfDocument(previous.subarray(0, input.length), sha256);
+    const after = await freezePdfDocument(bytes, sha256);
+    expect(after.bytes).toEqual(before.bytes);
+    expect(after.sha256).toBe(before.sha256);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("shares three preparation slots across staged, Library and direct uploads", async () => {
+  const pdf = await PDFDocument.create();
+  pdf.addPage();
+  const bytes = new Uint8Array(await pdf.save());
+  const release = Promise.withResolvers<void>();
+  const readStarted = vi.fn();
+  const body = () => new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      readStarted();
+      await release.promise;
+      controller.enqueue(bytes);
+      controller.close();
+    },
+  }, { highWaterMark: 0 });
+  request.mockImplementation(async () => new Response(body()));
+  const { ticket } = await issued(bytes.length);
+  const libraryGrant = await library(control({
+    size: bytes.length, fileName: "agreement.pdf", target: { operation: "upload", folderId: null },
+  }, "workspace-b"));
+  expect(libraryGrant.status).toBe(201);
+  const libraryTicket = (await libraryGrant.json()).ticket;
+  const direct = (workspace: string) => issue(new Request(site + "/api/documents", {
+    method: "POST", headers: { origin: site, "x-inwitness-workspace": workspace, "x-inwitness-filename": "agreement.pdf" },
+    body: body(), duplex: "half",
+  } as RequestInit));
+
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const active = [finalize(control({ ticket })), library(control({ ticket: libraryTicket }, "workspace-b")), direct("workspace-c")];
+  let queued: Promise<Response> | undefined;
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    queued = direct("workspace-d");
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(readStarted).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1);
+    const busy = await queued;
+    expect(busy.status).toBe(429);
+    expect(await busy.json()).toMatchObject({ error: busyMessage });
+  } finally {
+    release.resolve();
+    await Promise.all([...active, queued]);
+    vi.useRealTimers();
+  }
+  expect((await direct("workspace-d")).status).toBe(201);
+});
 
 async function stageWord() {
   vi.stubEnv("GOTENBERG_URL", converterUrl);
@@ -180,7 +258,7 @@ function assertConverterRequest() {
   expect(request).toHaveBeenCalledTimes(2);
   const [url, options] = request.mock.calls[1];
   expect(String(url)).toBe(converterUrl + "/forms/libreoffice/convert");
-  expect(options).toMatchObject({ method: "POST", cache: "no-store", redirect: "error", signal: expect.any(AbortSignal) });
+  expect(options).toMatchObject({ method: "POST", cache: "no-store", redirect: "manual", signal: expect.any(AbortSignal) });
   expect(new Headers(options?.headers).get("authorization")).toBe(basic);
   return options?.body as FormData;
 }
@@ -258,9 +336,30 @@ it("aborts an unresponsive authenticated converter at its request deadline", asy
   assertConverterRequest();
   expect(deadline).toHaveBeenCalledWith(45_000);
   expect(aborted).toHaveBeenCalledTimes(1);
-  expect(result.status).toBe(400);
-  expect(await result.json()).toEqual({ error: wordUnavailable });
+  expect(result.status).toBe(429);
+  expect(await result.json()).toEqual({ error: busyMessage, code: "upload_busy" });
+  expect(storage.remove).not.toHaveBeenCalled();
   expect(storage.upload).not.toHaveBeenCalled();
+});
+
+it.each([429, 502, 503, 504, "network", "response stream"] as const)("keeps the staged Word file on converter %s and accepts the same ticket", async (failure) => {
+  const { ticket, original } = await stageWord();
+  if (failure === "network") request.mockRejectedValueOnce(new TypeError("fetch failed"));
+  else if (failure === "response stream") {
+    request.mockResolvedValueOnce(new Response(new ReadableStream({ start: (controller) => controller.error(new TypeError("terminated")) })));
+  } else request.mockResolvedValueOnce(new Response(null, { status: failure }));
+  const result = await finalize(control({ ticket }));
+  expect(result.status).toBe(429);
+  expect(await result.json()).toEqual({ error: busyMessage, code: "upload_busy" });
+  expect(storage.remove).not.toHaveBeenCalled();
+  expect(storage.upload).not.toHaveBeenCalled();
+
+  const pdf = await PDFDocument.create();
+  pdf.addPage();
+  request.mockResolvedValueOnce(new Response(original)).mockResolvedValueOnce(new Response(new Uint8Array(await pdf.save())));
+  expect((await finalize(control({ ticket }))).status).toBe(201);
+  expect(storage.createSignedUploadUrl).toHaveBeenCalledTimes(1);
+  expect(rpc.mock.calls.filter(([, args]) => args.p_conversion_slot === 0)).toHaveLength(1);
 });
 
 it("refuses a Word file over the cap before calling the converter", async () => {

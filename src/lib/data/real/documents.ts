@@ -18,8 +18,10 @@ import { gotenbergConverter } from "./converter";
 import { invitedAgreementRows } from "./visibility";
 import { AgreementInputError, checkDb } from "./request";
 import { MAX_UPLOAD_BYTES, readUpload, UploadLimitError } from "./upload-body";
+import { UploadBudgetError, UploadBusyError, withPreparationSlot } from "./upload-capacity";
 
 export { MAX_UPLOAD_BYTES, readUpload, UploadLimitError } from "./upload-body";
+export { UploadBudgetError } from "./upload-capacity";
 const MAX_STREAMED_PDF_BYTES = 19_000_000;
 // Share slots across route entry points in the web process.
 const webProcess = globalThis as typeof globalThis & { inwitnessConversionSlots?: Map<string, number> };
@@ -107,8 +109,6 @@ export function readUploadGrant(auth: VerifiedMemberAuth, token: string) {
   return grant.data;
 }
 
-export class UploadBudgetError extends AgreementInputError {}
-
 const budgetMessages = {
   daily_upload_limit: "b2.dailyUploadLimit",
   document_storage_limit: "b2.documentStorageLimit",
@@ -168,8 +168,8 @@ export async function finalizeDocumentUpload(auth: VerifiedMemberAuth, ticket: s
     await bucket.remove([path]).catch(() => undefined);
   }
   try {
-    const staged = await fetchDocumentObject(path, t("b2.uploadFailed"));
-    const result = await saveUploadedDocument(auth, fileName, await readUpload(staged), { id, staged: true });
+    const result = await saveUploadedDocument(auth, fileName,
+      async () => readUpload(await fetchDocumentObject(path, t("b2.uploadFailed"))), { id, staged: true });
     if (ext === "pdf") await removeStaged();
     return result;
   } catch (error) {
@@ -185,7 +185,16 @@ export async function finalizeDocumentUpload(auth: VerifiedMemberAuth, ticket: s
   }
 }
 
-export async function prepareDocument(workspaceId: string, id: string, rawName: string, bytes: Uint8Array<ArrayBuffer>) {
+type UploadSource = Uint8Array<ArrayBuffer> | (() => Promise<Uint8Array<ArrayBuffer>>);
+
+export function prepareDocument(workspaceId: string, id: string, rawName: string, source: UploadSource) {
+  return withPreparationSlot(async () => {
+    const bytes = typeof source === "function" ? await source() : source;
+    return { ...await freezeUpload(workspaceId, id, rawName, bytes), bytes };
+  });
+}
+
+async function freezeUpload(workspaceId: string, id: string, rawName: string, bytes: Uint8Array<ArrayBuffer>) {
   const { fileName, ext } = uploadFile(rawName);
   if (bytes.byteLength > MAX_UPLOAD_BYTES) throw new UploadLimitError();
   const isWord = ext !== "pdf";
@@ -218,11 +227,11 @@ export async function prepareDocument(workspaceId: string, id: string, rawName: 
 }
 
 export async function saveUploadedDocument(
-  auth: VerifiedMemberAuth, rawName: string, bytes: Uint8Array<ArrayBuffer>, upload?: { id: string; staged: boolean },
+  auth: VerifiedMemberAuth, rawName: string, source: UploadSource, upload?: { id: string; staged: boolean },
 ) {
   const id = upload?.id ?? randomUUID();
   const issuedId = upload?.staged ? id : undefined;
-  const { fileName, ext, pdf: prepared } = await prepareDocument(auth.workspaceId, id, rawName, bytes);
+  const { fileName, ext, pdf: prepared, bytes } = await prepareDocument(auth.workspaceId, id, rawName, source);
   let pdf = prepared;
   const isWord = ext !== "pdf";
   const db = getSupabaseAdmin();
@@ -404,5 +413,5 @@ export function uploadErrorResponse(error: unknown) {
     error instanceof UploadBudgetError ? 429 : error instanceof AgreementInputError ? 400 : 500;
   const message = error instanceof AuthzError || error instanceof AgreementInputError
     ? error.message : t("b2.uploadFailed");
-  return Response.json({ error: message }, { status });
+  return Response.json({ error: message, ...(error instanceof UploadBusyError && { code: "upload_busy" }) }, { status });
 }

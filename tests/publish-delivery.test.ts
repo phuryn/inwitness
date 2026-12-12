@@ -5,6 +5,7 @@ import { abuseLinkSecret, reportSigningEmail } from "@/lib/data/real/abuse";
 import { reportEmailLink } from "@/lib/email/abuse-links";
 import { getServerEnv } from "@/lib/env";
 import { drainDueAgreementCompletions } from "@/lib/data/real/completion";
+import { drainDueCompletionCertificates, ensureCompletionCertificate } from "@/lib/data/real/completion-proof";
 import type { loadAgreementEmailContext } from "@/lib/email/agreement-update";
 import { postmarkFixtureSecrets } from "./fixtures/postmark-env";
 import { makeSealTestIdentity } from "./fixtures/seal-test-ca.mjs";
@@ -28,7 +29,7 @@ vi.mock("@/lib/data/real/completion", async (importOriginal) => ({
 }));
 vi.mock("@/lib/data/real/completion-proof", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/data/real/completion-proof")>(),
-  readProofObject, drainDueCompletionCertificates: vi.fn(),
+  readProofObject, drainDueCompletionCertificates: vi.fn(), ensureCompletionCertificate: vi.fn(async (row) => row),
 }));
 vi.mock("@/lib/email/agreement-update", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/email/agreement-update")>(),
@@ -317,6 +318,22 @@ it("drains due email before stalled completion recovery spends the budget", asyn
   expect(await drainDueSigningEmail()).toBe(1);
   expect(request).toHaveBeenCalledTimes(1);
   expect(drainDueAgreementCompletions).toHaveBeenCalledTimes(1);
+});
+
+it("keeps draining email when too little time is left for in-loop certificate recovery", async () => {
+  queue(["signer_signed"]);
+  const claim = rpc.getMockImplementation()!;
+  rpc.mockImplementation((name: string, args: unknown) => {
+    if (name === "claim_signing_email") vi.mocked(Date.now).mockReturnValue(now + 4_001);
+    return claim(name, args);
+  });
+  vi.mocked(ensureCompletionCertificate).mockImplementationOnce(async (row) => {
+    vi.mocked(Date.now).mockReturnValue(now + 15_001);
+    return row;
+  });
+  expect(await drainDueSigningEmail()).toBe(1);
+  expect(ensureCompletionCertificate).not.toHaveBeenCalled();
+  expect(drainDueCompletionCertificates).toHaveBeenCalledWith(now + 15_000);
 });
 
 it.each([

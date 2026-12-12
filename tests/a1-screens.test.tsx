@@ -18,6 +18,7 @@ import { t } from "@/i18n";
 import { DataProvider } from "@/lib/data";
 import { getMemberCapabilities } from "@/lib/auth/permissions";
 import { createAgreementsRepository } from "@/lib/data/real/agreements-client";
+import { uploadLibraryFile } from "@/lib/data/real/upload-client";
 import { createSampleDataStore } from "@/lib/data/sample/store";
 import { providers } from "@/lib/legal/providers";
 
@@ -33,6 +34,59 @@ vi.mock("next/navigation", () => ({
 }));
 
 describe("Stage A1 screens", () => {
+  it("searches the loaded agreements without reloading the list or counts", async () => {
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const { member } = await store.member.getCurrentMember();
+    const [first, second] = await store.agreements.listAgreements({ view: "all" });
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (path) =>
+      Response.json(path === "/api/agreements?view=counts"
+        ? { all: 2, waiting: 0, "needs-signature": 0, completed: 0, drafts: 0 } : [first, second]));
+    const workspace = { ...store, agreements: createAgreementsRepository(member, vi.fn()) };
+    const screenTree = () => <DataProvider store={workspace}><AgreementsWorkspace setup={null} /></DataProvider>;
+    try {
+      const { rerender } = render(screenTree());
+      expect((await screen.findAllByRole("link", { name: first.title })).length).toBeGreaterThan(0);
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/agreements?view=counts", "/api/agreements"]);
+      fetch.mockClear();
+      const user = userEvent.setup();
+      await user.type(screen.getByRole("searchbox", { name: "Search agreements" }), first.title);
+      expect(screen.queryByRole("link", { name: second.title })).not.toBeInTheDocument();
+      expect(fetch).not.toHaveBeenCalled();
+
+      currentSearchParams = new URLSearchParams("view=drafts");
+      rerender(screenTree());
+      await screen.findByRole("heading", { name: /^Drafts$/ });
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/agreements", "/api/agreements?view=counts"]);
+    } finally {
+      currentSearchParams = new URLSearchParams();
+      fetch.mockRestore();
+    }
+  });
+
+  it.each(["wizard", "library"])("retries a busy %s finalize with the original ticket", async (entry) => {
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const { member } = await store.member.getCurrentMember();
+    const finalizePath = entry === "wizard" ? "/api/documents/finalize" : "/api/library";
+    const fetch = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ uploadUrl: "https://storage.example.test/upload", contentType: "application/pdf", ticket: "ticket" }))
+      .mockResolvedValueOnce(new Response(null, { status: 201 }))
+      .mockResolvedValueOnce(Response.json({ error: "Try again.", code: "upload_busy" }, { status: 429 }))
+      .mockResolvedValueOnce(Response.json({ id: "document" }));
+    try {
+      const file = new File(["PDF"], "agreement.pdf", { type: "application/pdf" });
+      const result = await (entry === "wizard"
+        ? createAgreementsRepository(member, vi.fn()).uploadDocument({ file, fileName: file.name })
+        : uploadLibraryFile(member.orgId, file, { operation: "upload", folderId: null }));
+      expect(result.id).toBe("document");
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+        entry === "wizard" ? "/api/documents" : "/api/library", "https://storage.example.test/upload", finalizePath, finalizePath,
+      ]);
+      for (const [, init] of fetch.mock.calls.slice(2)) expect(init?.body).toBe(JSON.stringify({ ticket: "ticket" }));
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
   it("offers Everyone in the admin rail and fetches its own server-authorized list", async () => {
     const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
     const { member } = await store.member.getCurrentMember();

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { Client } from "pg";
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { GET as templateFile } from "@/app/templates/[id]/file/route";
 import { en } from "@/i18n/en";
 import { setSessionVerifierForTesting, type MemberProfile, type VerifiedMemberAuth } from "@/lib/auth/session";
@@ -21,6 +21,13 @@ import type { TemplateSettings } from "@/lib/domain/templates";
 import { tools } from "@/lib/mcp/tools";
 import { makeSealTestIdentity, startSealTestTsa } from "../fixtures/seal-test-ca.mjs";
 import { connectDevDb, createAdminSupabaseForTest } from "./db-client";
+
+const { afterJobs } = vi.hoisted(() => ({ afterJobs: [] as Array<() => unknown> }));
+vi.mock("next/server", async (importOriginal) => ({
+  ...await importOriginal<typeof import("next/server")>(),
+  after: (job: () => unknown) => afterJobs.push(job),
+}));
+beforeEach(() => { afterJobs.length = 0; });
 
 let db: Client;
 let owner: VerifiedMemberAuth;
@@ -174,6 +181,7 @@ it("counts a committed Send once and keeps draft and sent copies after template 
   const filled = await updateMemberDraft(owner, profile(owner), first.id, first.revision!, {}, headers, { rate: "€4,200" });
   const sent = await sendMemberDraft(owner, profile(owner), filled.id, filled.revision!, headers);
   expect(sent.status).toBe("waiting");
+  expect(afterJobs).toHaveLength(1);
   expect(sent.document.sha256).not.toBe(first.document.sha256);
   const used = await requireTemplate(owner, id);
   expect(used.used_count).toBe(1);
@@ -230,10 +238,12 @@ it("sends an MCP template once, replays its receipt, and refuses changed or inco
     expect(sent.url).toBe(`https://example.test/agreements/${sent.agreement_id}`);
     const originalInvitations = (await invitations()).rows;
     expect(originalInvitations).toEqual([{ id: expect.any(String), agreement_id: sent.agreement_id }]);
+    expect(afterJobs).toHaveLength(1);
 
     expect(await send(values)).toEqual(sent);
     await expect(send({ rate: "EUR 600" })).rejects.toMatchObject({ status: 409, code: "request_conflict" });
     expect((await invitations()).rows).toEqual(originalInvitations);
+    expect(afterJobs).toHaveLength(1);
     expect((await agreements()).rows).toEqual([{ id: sent.agreement_id, status: "waiting" }]);
     expect((await receipts()).rows).toEqual([{
       request_id: input.request_id, agreement_id: sent.agreement_id, sent_at: new Date(sent.sent_at),

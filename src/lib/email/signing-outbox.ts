@@ -388,7 +388,8 @@ export async function drainDueSigningEmail() {
       p_workspace_id: candidate.workspace_id, p_agreement_id: candidate.agreement_id, p_member_id: agreement.sender_id,
     }, adapter, env, 50 - processed, deadline);
     if (processed < 50 && Date.now() < deadline) {
-      const ready = await ensureCompletionCertificate(agreement).catch(() => agreement);
+      const ready = deadline - Date.now() >= 11_000
+        ? await ensureCompletionCertificate(agreement).catch(() => agreement) : agreement;
       processed += await drainAgreementUpdates(ready, env, 50 - processed, deadline);
     }
     if (processed >= 50) break;

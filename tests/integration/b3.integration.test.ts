@@ -620,6 +620,38 @@ async function finishAll(db: Client, workspace: string, agreement: string, grant
   }
 }
 
+it("selects a later reminder while another workspace's completion is waiting for its certificate", () =>
+  withAgreement(async ({ db, workspace, agreement }) => {
+    await withAgreement(async ({ workspace: reminderWorkspace, member, agreement: waiting }) => {
+      await db.query("begin");
+      try {
+        await finishAll(db, workspace, agreement);
+        await db.query("select public.finalize_agreement($1,$2,$3,1,null,null,true)",
+          [workspace, agreement, sha("signed PDF fixture")]);
+        await db.query(`update public.agreement_signers set invited_at = now() - interval '2 days'
+          where workspace_id = $1 and agreement_id = $2 and id = 'first'`, [reminderWorkspace, waiting]);
+        expect((await db.query("select public.queue_signer_reminder($1,$2,$3,'first',true) as queued",
+          [reminderWorkspace, member, waiting])).rows).toEqual([{ queued: true }]);
+        await db.query(`update public.email_outbox set next_at = now() - interval '1 minute'
+          where workspace_id = $1 and agreement_id = $2 and kind = 'completion'`, [workspace, agreement]);
+        const receipts = await db.query<{ id: string; kind: string; next_at: Date }>(`select id, kind, next_at
+          from public.email_outbox
+          where (workspace_id = $1 and agreement_id = $2 and kind = 'completion')
+             or (workspace_id = $3 and agreement_id = $4 and kind = 'signing_reminder')
+          order by next_at`, [workspace, agreement, reminderWorkspace, waiting]);
+        expect(receipts.rows[0].kind).toBe("completion");
+        const reminder = receipts.rows.at(-1)!;
+        expect(reminder.kind).toBe("signing_reminder");
+        const due = await db.query(`select id, workspace_id from public.deliverable_email_outbox
+          where id = any($1::uuid[]) and status = 'pending' and next_at <= clock_timestamp()
+          order by next_at limit 50`, [receipts.rows.map(({ id }) => id)]);
+        expect(due.rows).toEqual([{ id: reminder.id, workspace_id: reminderWorkspace }]);
+      } finally {
+        await db.query("rollback");
+      }
+    }, false, { deliverFirstInvitation: true });
+  }), 45_000);
+
 it.each(["tsa", "clock"] as const)("publishes the canonical sealed bytes when the time source is %s", async (source) => {
   const pdf = await PDFDocument.create();
   pdf.addPage().drawText("Agreement to seal");
