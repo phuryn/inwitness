@@ -496,6 +496,42 @@ it("publishes four complete tool contracts and checks them against the real rout
   expect((await call("send_from_template", { ...inputs, people: { buyer: { ...inputs.people.buyer, admin: true } } })).error.code).toBe(-32602);
 });
 
+it("guides the agent to create a template when the first template page is empty", async () => {
+  mocks.templates.mockResolvedValue({ templates: [], nextOffset: null });
+  const list = await POST(request("POST", rpc("tools/list")));
+  const { result: { tools: listed } } = await list.json() as { result: { tools: ReturnType<typeof listTools> } };
+  const schema = listed.find(({ name }) => name === "list_templates")?.outputSchema;
+  expect(schema).toBeDefined();
+
+  const { response, result } = await call("list_templates");
+  expect(response.status).toBe(200);
+  expect(result.structuredContent).toEqual({ templates: [], next_offset: null });
+  expect(z.fromJSONSchema(schema!).safeParse(result.structuredContent).success).toBe(true);
+  expect(result.content).toHaveLength(2);
+  const [json, note] = result.content;
+  expect(json).toEqual({ type: "text", text: JSON.stringify(result.structuredContent) });
+  expect(note).toMatchObject({ type: "text", text: expect.stringContaining("This workspace has no templates yet.") });
+  expect(note.text).toContain("Sending starts from a template.");
+  expect(note.text).toContain(`${origin}/templates/new`);
+  expect(note.text).toContain(`[Create and use a template](${origin}/guides/create-and-use-a-template)`);
+  expect(note.text).toContain("List templates again after they save it.");
+});
+
+it("returns only the JSON text for a non-empty first template page", async () => {
+  seedToolResults();
+  const { result } = await call("list_templates", { offset: 0 });
+  expect(result.structuredContent).toMatchObject({ templates: [{ template_id: templateId }], next_offset: 10 });
+  expect(result.content).toEqual([{ type: "text", text: JSON.stringify(result.structuredContent) }]);
+});
+
+it("returns only the JSON text for an empty later template page", async () => {
+  mocks.templates.mockResolvedValue({ templates: [], nextOffset: null });
+  const { result } = await call("list_templates", { offset: 10 });
+  expect(mocks.templates).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: "workspace" }), 10, 10);
+  expect(result.structuredContent).toEqual({ templates: [], next_offset: null });
+  expect(result.content).toEqual([{ type: "text", text: JSON.stringify(result.structuredContent) }]);
+});
+
 it("pins the reviewed discovery snapshot and the documented tool hints", async () => {
   const init = await POST(request("POST", rpc("initialize", {
     protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "review", version: "1" },

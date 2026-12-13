@@ -2,6 +2,7 @@ import "server-only";
 
 import { after } from "next/server";
 import { z } from "zod";
+import { t } from "@/i18n";
 import { AuthzError } from "@/lib/auth/errors";
 import type { VerifiedMemberAuth } from "@/lib/auth/session";
 import { AgreementInputError, requireMutationOrigin } from "@/lib/data/real/request";
@@ -136,10 +137,20 @@ async function rpc(request: Request, auth: VerifiedMemberAuth, log: CallLog) {
       if (!knownTool(params?.name)) return rpcError(id, -32602, "Unknown tool", "unknown_tool");
       const tool = tools[params.name];
       const input = params.arguments === undefined ? {} : params.arguments;
-      if (!tool.input.safeParse(input).success) return rpcError(id, -32602, "Invalid tool arguments", "invalid_arguments");
+      const parsedInput = tool.input.safeParse(input);
+      if (!parsedInput.success) return rpcError(id, -32602, "Invalid tool arguments", "invalid_arguments");
       try {
         const output = await tool.run({ auth, headers: request.headers }, input);
-        return result({ content: [{ type: "text", text: JSON.stringify(output) }], structuredContent: output });
+        const content = [{ type: "text", text: JSON.stringify(output) }];
+        if (params.name === "list_templates" && "offset" in parsedInput.data && parsedInput.data.offset === 0 &&
+            "templates" in output && output.templates.length === 0) {
+          const base = mcpResource().url;
+          content.push({ type: "text", text: t("templates.mcpEmptyFirstPage", {
+            newTemplateUrl: new URL("/templates/new", base).href,
+            guideUrl: new URL("/guides/create-and-use-a-template", base).href,
+          }) });
+        }
+        return result({ content, structuredContent: output });
       } catch (error) {
         const failure = toolError(error);
         log.outcome = failure.code;
