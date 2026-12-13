@@ -25,6 +25,7 @@ const mockedMcpLimits = vi.hoisted(() => ({
   deadlineMin: 2,
   deadlineMax: 367,
   deadlineDefault: 31,
+  previewMinutes: 23,
 }));
 vi.mock("@/lib/data/real/upload-body", () => ({ MAX_UPLOAD_BYTES: mockedUploadLimits.maxUploadMb * 1_000_000 }));
 vi.mock("@/lib/domain/agreement-schedule", async (importOriginal) => ({

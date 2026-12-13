@@ -2,11 +2,13 @@ import "server-only";
 
 import { z } from "zod";
 import { mcpCapabilityRestrictions } from "@/i18n/en";
+import { AuthzError } from "@/lib/auth/errors";
 import { getInvitationSenderProfile, getMemberProfile, type MemberProfile, type VerifiedMemberAuth } from "@/lib/auth/session";
 import {
   assertSendingNotPaused, listRecentPersonalAgreements, readAgreementProgress, sendMemberDraft, startRenderedDraft, startTemplateDraft,
 } from "@/lib/data/real/agreements";
-import { AgreementInputError, checkDb, mcpSendLimitError, SendRequestExistsError } from "@/lib/data/real/request";
+import { checkDb, mcpSendLimitError, SendRequestExistsError } from "@/lib/data/real/request";
+import { duplicateEmailMessage, duplicateEmailRoles, roleAssignmentMessage } from "@/lib/data/real/draft-validation";
 import { listTemplateInputs } from "@/lib/data/real/templates";
 import { defaultSigningSchedule, MAX_SCHEDULE_DAYS } from "@/lib/domain/agreement-schedule";
 import { MAX_TEMPLATE_ROLES, MAX_TEMPLATE_SENDER_FIELDS } from "@/lib/domain/templates";
@@ -16,9 +18,10 @@ import { McpError, opaqueKey } from "./access";
 import { boundedRecord } from "./bounded-record";
 import { MCP_RENDER_LIMIT, readDocumentRender, renderDocument, renderInput, renderOutput, RENDER_LIFETIME_SECONDS } from "./document-render";
 import { mcpResource, workspaceScope } from "./metadata";
+import { renderReceiptPrefix } from "./render-preview";
 
 const authoringInstructions = "Write the agreement in Inwitness Markdown. When converting an existing agreement, keep every word, number and date unchanged. Give fields explicit ids and put the closing clause and signature table together in one :::keep-together block.";
-const previewInstructions = "Call render_document, review the report and preview pages, and edit the source to fix any issues. Request the remaining pages with preview_pages. Show the user the pages and recipients for confirmation before calling send_document.";
+const previewInstructions = 'Review the PNGs and fix issues. Give preview_url on request and with recipients before asking to confirm Send. Use sender for "me" and ask for everyone else. Never send bracket placeholders without the user\'s approval.';
 const MCP_SEND_LIMIT = 5;
 const MCP_SEND_WINDOW_MS = 10 * 60_000;
 const sendLimits = "The two MCP send tools share a limit of 5 sends per workspace in any 10 minutes. Leave web links out of message and people's names.";
@@ -43,6 +46,7 @@ export const mcpToolLimits = {
   deadlineMin: 1,
   deadlineMax: MAX_SCHEDULE_DAYS,
   deadlineDefault: defaultSigningSchedule.deadlineDays,
+  previewMinutes: RENDER_LIFETIME_SECONDS / 60,
 } as const;
 
 const agreementStatus = z.enum(["draft", "waiting", "completed", "declined", "voided", "expired"]);
@@ -113,21 +117,22 @@ async function assertMcpSendWindow(workspace: string) {
 
 async function sendWithReceipt(
   { auth, headers }: ToolContext, input: Pick<SendInput, "request_id" | "people" | "message" | "deadline_days">,
-  purpose: string, [sourceId, ...sourceValues]: [string, ...unknown[]], prepare: () => Promise<DraftStarter>,
+  purpose: "template-send" | "document-send", [sourceId, ...sourceValues]: [string, ...unknown[]], prepare: () => Promise<DraftStarter>,
 ) {
   const requestId = input.request_id.toLowerCase();
   const schedule = { ...defaultSigningSchedule, deadlineDays: input.deadline_days ?? mcpToolLimits.deadlineDefault };
   const message = input.message ?? "";
-  const intentHash = opaqueKey(purpose, JSON.stringify([
+  const hash = opaqueKey(purpose, JSON.stringify([
     sourceId, Object.keys(input.people).sort().map((id) => [id, input.people[id].name, input.people[id].email]),
     ...sourceValues, message, schedule,
   ]));
+  const intentHash = purpose === "document-send" ? renderReceiptPrefix(sourceId) + hash : hash;
   async function readReceipt() {
     const { data, error } = await getSupabaseAdmin().from("mcp_send_requests")
       .select("agreement_id, draft_revision, intent_hash, sent_at")
       .eq("workspace_id", auth.workspaceId).eq("member_id", auth.memberId).eq("request_id", requestId).maybeSingle();
     if (error) throw new Error("Could not read the send receipt.");
-    if (data && data.intent_hash !== intentHash) {
+    if (data && data.intent_hash !== intentHash && data.intent_hash !== hash) {
       throw new McpError(409, "request_conflict", "This request_id was used with different inputs. Use a new ID for a different send.");
     }
     return data;
@@ -135,9 +140,12 @@ async function sendWithReceipt(
 
   let receipt = await readReceipt();
   if (receipt?.sent_at) return sendReceipt(receipt.agreement_id, receipt.sent_at);
+  const duplicate = duplicateEmailRoles(Object.entries(input.people).map(([id, person]) => ({ id, email: person.email })));
+  if (duplicate) throw new McpError(400, "duplicate_email", duplicateEmailMessage(duplicate));
   if (webLink.test(message)) throw new McpError(400, "message_has_link", "Remove web links from message and try again.");
-  if (Object.values(input.people).some(({ name }) => webLink.test(name))) {
-    throw new McpError(400, "name_has_link", "Remove web links from people's names and try again.");
+  const linkedName = Object.entries(input.people).find(([, { name }]) => webLink.test(name));
+  if (linkedName) {
+    throw new McpError(400, "name_has_link", `Remove web links from the name for role "${linkedName[0]}".`);
   }
   try {
     await assertSendingNotPaused(auth.workspaceId);
@@ -162,7 +170,13 @@ async function sendWithReceipt(
   } catch (error) {
     const committed = await readReceipt();
     if (committed?.sent_at) return sendReceipt(committed.agreement_id, committed.sent_at);
-    if (error instanceof SendRequestExistsError) throw new AgreementInputError("Try the same send again.");
+    if (error instanceof SendRequestExistsError) {
+      throw new McpError(409, "send_in_progress", "This send is still being prepared. Retry with the same request_id.");
+    }
+    if (error instanceof AuthzError && error.status === 404) {
+      throw new McpError(404, "send_source_unavailable",
+        "The source or draft is unavailable. Get a fresh render_id from render_document or template_id from list_templates and use a new request_id.");
+    }
     throw error;
   }
 }
@@ -181,12 +195,10 @@ function sendDocument(context: ToolContext, input: z.infer<typeof sendDocumentIn
   const { auth, headers } = context;
   return sendWithReceipt(context, input, "document-send", [renderId], async () => {
     const render = await readDocumentRender(auth.workspaceId, renderId);
-    if (Object.keys(input.people).length !== render.roles.length ||
-        render.roles.some(({ id }) => !Object.hasOwn(input.people, id))) {
-      throw new McpError(400, "render_roles_mismatch", "Supply exactly one person for every signer and copy role id in the render.");
-    }
+    const roles = roleAssignmentMessage(render.roles, input.people);
+    if (roles) throw new McpError(400, "render_roles_mismatch", roles);
     return (profile, request) => startRenderedDraft(auth, profile, render, input.people, headers, request);
-  });
+  }).then((receipt) => ({ ...receipt, render_id: renderId }));
 }
 
 function tool<I extends z.ZodType, O extends z.ZodType>(
@@ -282,11 +294,11 @@ export const tools = {
     "Send a rendered agreement",
     [
       "Send the stored PDF and its fields from render_document, and queue invitations using your workspace's sending allowance. Supply one person for every signer and copy role.",
-      "Show the user the pages and recipients for confirmation first.",
+      "Give the user preview_url and the recipients before asking them to confirm.",
       "Use a live render from this workspace for a new send. Retry the same send with the same request_id and inputs.",
       sendLimits,
     ].join(" "),
-    sendDocumentInput, sendResult, sendDocument, true,
+    sendDocumentInput, sendResult.extend({ render_id: z.string() }), sendDocument, true,
   ),
 };
 

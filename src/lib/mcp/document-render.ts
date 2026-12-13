@@ -9,15 +9,16 @@ import { MAX_SOURCE_BYTES, parse } from "@/lib/agreement-markdown/parse";
 import { renderPreviews } from "@/lib/agreement-markdown/previews";
 import { renderAgreement } from "@/lib/agreement-markdown/render";
 import { MAX_MULTILINE_VALUE } from "@/lib/agreement-markdown/values";
-import type { VerifiedMemberAuth } from "@/lib/auth/session";
+import { getInvitationSenderProfile, type VerifiedMemberAuth } from "@/lib/auth/session";
 import { assertSendingNotPaused } from "@/lib/data/real/agreements";
-import { admitUpload, assertUploadAllowed, DOCUMENT_BUCKET, fetchDocumentObject, sha256, stagedPath, verifyDocumentFingerprint } from "@/lib/data/real/documents";
+import { admitUpload, assertUploadAllowed, DOCUMENT_BUCKET, sha256, stagedPath } from "@/lib/data/real/documents";
 import { checkDb } from "@/lib/data/real/request";
 import { reserveWorkspaceRender, UploadBudgetError, UploadBusyError, withRenderPreparationSlot } from "@/lib/data/real/upload-capacity";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { McpDocumentRenderRow } from "@/lib/supabase/types";
 import { McpError, opaqueKey } from "./access";
 import { boundedRecord } from "./bounded-record";
+import { documentPreviewUrl, readRenderPdf, renderWasSent } from "./render-preview";
 
 export const MCP_RENDER_LIMIT = 30;
 export const RENDER_LIFETIME_SECONDS = 30 * 60;
@@ -38,11 +39,13 @@ export const renderInput = z.strictObject({
 });
 
 const issue = z.object({
-  code: z.string(), severity: z.enum(["error", "warning"]), message: z.string(), line: z.number().optional(),
+  code: z.string(), severity: z.enum(["error", "warning"]), message: z.string(), line: z.number().optional(), text: z.string().optional(),
 });
 export const renderOutput = z.union([
   z.object({
     render_id: z.string(), expires_at: z.string(), title: z.string(), page_count: z.number(),
+    preview_url: z.url().describe("Give the sender this signed-in preview link."),
+    sender: z.object({ name: z.string(), email: z.string() }).describe('Use this person when the user says "me".'),
     roles: z.array(z.object({ id: z.string(), label: z.string(), kind: z.enum(["signer", "copy"]) })),
     fields: z.array(z.object({
       id: z.string(), type: z.string(), role: z.string(), label: z.string(), required: z.boolean(), page: z.number(),
@@ -75,14 +78,8 @@ export async function readDocumentRender(workspace: string, renderId: string) {
     .eq("workspace_id", workspace).eq("id", renderId).gt("expires_at", new Date().toISOString()).maybeSingle();
   checkDb(error);
   if (!data) throw new McpError(404, "render_not_found", "This render is unavailable or has expired in this workspace. Call render_document again.");
+  if (await renderWasSent(data)) throw new McpError(409, "render_already_sent", "This render was already sent. Call render_document again for a new send.");
   return data;
-}
-
-async function previewPdf(row: McpDocumentRenderRow) {
-  const response = await fetchDocumentObject(stagedPath(row.workspace_id, row.id, "pdf"), "Could not read the render.");
-  const pdf = new Uint8Array(await response.arrayBuffer());
-  verifyDocumentFingerprint(pdf, row.pdf_sha256);
-  return pdf;
 }
 
 const renderBusy = () => error("RENDER_BUSY", "The agreement renderer is busy. Try again shortly.");
@@ -121,17 +118,23 @@ async function renderForWorkspace(
   const model = resolved.model;
   const sourceHash = sha256(Buffer.from(input.source));
   const supplied = input.values ?? {};
-  const intentHash = opaqueKey("document-render", JSON.stringify([
-    PRINT_STYLESHEET_VERSION, sourceHash, Object.keys(supplied).sort().map((id) => [id, supplied[id]]),
+  let intentHash = opaqueKey("document-render", JSON.stringify([
+    auth.memberId, PRINT_STYLESHEET_VERSION, sourceHash, Object.keys(supplied).sort().map((id) => [id, supplied[id]]),
   ]));
   const pages = input.preview_pages ?? MAX_PREVIEWS;
-  const pageIssue = (pageCount: number): Issue | undefined => Array.isArray(pages) && pages.some((page) => page > pageCount)
-    ? error("PREVIEW_PAGE_OUT_OF_RANGE", `This agreement has ${pageCount} pages. Request preview_pages within that range.`)
-    : undefined;
-  const response = (row: McpDocumentRenderRow, previews: Awaited<ReturnType<typeof renderPreviews>>) => {
+  const pageIssue = (pageCount: number): Issue | undefined => {
+    const invalid = Array.isArray(pages) ? pages.find((page) => page > pageCount) : undefined;
+    return invalid === undefined ? undefined : error("PREVIEW_PAGE_OUT_OF_RANGE",
+      `preview_pages includes page ${invalid}. This agreement has ${pageCount} pages.`);
+  };
+  const response = async (row: McpDocumentRenderRow, previews: Awaited<ReturnType<typeof renderPreviews>>) => {
+    const { member: { name, email } } = await getInvitationSenderProfile(auth).catch(() => {
+      throw new McpError(503, "sender_profile_unavailable", "Could not read the sending member's name and email. Try again shortly.");
+    });
     for (const { png } of previews) addPreview?.(png);
     return {
       render_id: row.id, expires_at: row.expires_at, title: row.title, page_count: row.page_count, roles: row.roles,
+      preview_url: documentPreviewUrl(auth, row.id), sender: { name, email },
       fields: row.fields.map(({ id, type, signerId, label, required, rect }) => ({
         id, type, role: signerId, label, required, page: rect.page,
       })),
@@ -141,17 +144,23 @@ async function renderForWorkspace(
   const previewStored = async (row: McpDocumentRenderRow) => {
     const invalid = pageIssue(row.page_count);
     if (invalid) return { issues: [invalid] };
-    const pdf = await previewPdf(row);
+    const pdf = await readRenderPdf(row);
     const previews = await withRenderPreparationSlot(() => renderPreviews(pdf, { pages }));
     return response(row, previews);
   };
 
   try {
-    const cached = await db.from("mcp_document_renders").select().eq("workspace_id", auth.workspaceId)
-      .eq("intent_hash", intentHash).gt("expires_at", new Date().toISOString())
-      .order("expires_at", { ascending: false }).limit(1).maybeSingle();
-    checkDb(cached.error);
-    if (cached.data) return await previewStored(cached.data);
+    for (;;) {
+      const cached = await db.from("mcp_document_renders").select().eq("workspace_id", auth.workspaceId)
+        .eq("creator_id", auth.memberId).eq("intent_hash", intentHash).gt("expires_at", new Date().toISOString())
+        .order("expires_at", { ascending: false }).limit(1).maybeSingle();
+      checkDb(cached.error);
+      if (!cached.data) break;
+      if (!await renderWasSent(cached.data)) return await previewStored(cached.data);
+      // The registration RPC deduplicates live rows by intent. Advance to
+      // the same successor intent on every retry after this render is sent.
+      intentHash = opaqueKey("document-render-successor", cached.data.id);
+    }
 
     await assertUploadAllowed(auth.workspaceId);
     const prepared = await withRenderPreparationSlot(async () => {

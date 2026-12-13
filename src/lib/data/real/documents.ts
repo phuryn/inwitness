@@ -128,7 +128,7 @@ async function checkUploadBudget(workspaceId: string, id: string | null, convers
     p_workspace_id: workspaceId, p_upload_id: id, p_conversion_slot: conversionSlot,
   });
   if (error?.code === "PT429" && Object.hasOwn(budgetMessages, error.message)) {
-    throw new UploadBudgetError(t(budgetMessages[error.message as keyof typeof budgetMessages]));
+    throw new UploadBudgetError(t(budgetMessages[error.message as keyof typeof budgetMessages]), error.message);
   }
   checkDb(error);
 }

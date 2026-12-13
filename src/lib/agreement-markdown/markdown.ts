@@ -134,5 +134,17 @@ markdown.inline.ruler.before("link", "agreement_tag", (state, silent) => {
   return true;
 });
 
+// Run after the link rule so link labels keep their normal Markdown meaning.
+const bracketPlaceholder = /\[([\p{L}\p{M}\p{N}]+(?:[ \t'’\p{Pd}]+[\p{L}\p{M}\p{N}]+)*)\]/uy;
+markdown.inline.ruler.after("link", "agreement_bracket_placeholder", (state, silent) => {
+  if (state.src[state.pos] !== "[") return false;
+  bracketPlaceholder.lastIndex = state.pos;
+  const match = bracketPlaceholder.exec(state.src);
+  if (!match || bracketPlaceholder.lastIndex > state.posMax || match[1].length > 64 || !/\p{L}/u.test(match[1])) return false;
+  if (!silent) state.push("agreement_bracket_placeholder", "", 0).content = match[0];
+  state.pos = bracketPlaceholder.lastIndex;
+  return true;
+});
+
 // All link destinations become escaped text, including schemes that would be unsafe in an href.
 markdown.validateLink = () => true;

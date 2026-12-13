@@ -57,7 +57,7 @@ export function eventContext(headers: Pick<Headers, "get">) {
 }
 
 export class AgreementInputError extends Error {
-  constructor(message: string, readonly code = "agreement_input", readonly retryAt?: string) {
+  constructor(message: string, readonly code = "agreement_input", readonly retryAt?: string, readonly toolMessage?: string) {
     super(message);
   }
 }
@@ -105,7 +105,9 @@ export function checkDb(error: { code?: string; message: string; details?: strin
       workspace_export_required: "erase.exportRequired",
       workspace_closure_paused: "erase.sendingPaused",
     } as const;
-    throw new AgreementInputError(t(conflicts[error.message as keyof typeof conflicts] ?? "b2.sentDraft"));
+    const conflict = conflicts[error.message as keyof typeof conflicts];
+    throw new AgreementInputError(t(conflict ?? "b2.sentDraft"), conflict ? error.message : "draft_already_sent",
+      undefined, error.message === "stale_draft" ? "The draft or template changed. Review it and use a new request_id." : undefined);
   }
   if (error.code === "PT429" && ["daily_agreement_limit", "monthly_agreement_limit", "daily_sample_limit"].includes(error.message)) {
     const daily = error.message === "daily_agreement_limit";

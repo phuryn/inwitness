@@ -90,11 +90,15 @@ function toolError(error: unknown) {
   if (error instanceof AuthzError && error.status === 404) return new McpError(404, "not_found", "Not found.");
   if (error instanceof AuthzError && error.status === 403) return new McpError(403, "forbidden", "You cannot perform this action.");
   if (error instanceof AgreementInputError) {
+    const message = error.toolMessage ?? error.message;
+    if (message === t("b2.invalidDraft")) {
+      return new McpError(500, "draft_validation_unavailable", "The draft could not be validated. Try again with a fresh render or template.");
+    }
     const now = new Date();
     const reset = error.retryAt ? Date.parse(error.retryAt) : error.code === "daily_recipient_limit"
       ? Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1) : undefined;
     const retry = reset === undefined ? undefined : Math.max(1, Math.ceil((reset - now.getTime()) / 1000));
-    return new McpError(400, error.code, error.message, retry);
+    return new McpError(400, error.code, message, retry);
   }
   return new McpError(500, "tool_unavailable", "The tool could not complete this request. Try again shortly.");
 }
@@ -139,7 +143,12 @@ async function rpc(request: Request, auth: VerifiedMemberAuth, log: CallLog) {
       const tool = tools[params.name];
       const input = params.arguments === undefined ? {} : params.arguments;
       const parsedInput = tool.input.safeParse(input);
-      if (!parsedInput.success) return rpcError(id, -32602, "Invalid tool arguments", "invalid_arguments");
+      if (!parsedInput.success) {
+        const issue = parsedInput.error.issues[0];
+        const path = issue.path.length ? issue.path.map((part) => JSON.stringify(String(part))).join(".") : "arguments";
+        const detail = `Fix ${path}. ${issue.message}`.slice(0, 512);
+        return rpcError(id, -32602, detail, "invalid_arguments");
+      }
       try {
         const previews: { type: "image"; data: string; mimeType: "image/png" }[] = [];
         const output = await tool.run({

@@ -28,7 +28,10 @@ import { validateFieldTextForPdf } from "@/lib/pdf/fit";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { AgreementRow, EventRow, LibraryDocumentRow, McpDocumentRenderRow, TemplateRow } from "@/lib/supabase/types";
 import { admitUpload, copyFrozenDocument, copyPreparedDocumentFiles, DOCUMENT_BUCKET, documentView, fetchFrozenDocument, requireMemberDocument, saveUploadedDocument, stagedPath, verifyDocumentFingerprint } from "./documents";
-import { draftSchema, signerCorrectionInput, signerIdentityFieldFits, validateSend, type ParsedDraft } from "./draft-validation";
+import {
+  checkDraftAssignments, draftSchema, roleAssignmentMessage, sendDraftProblem, signerCorrectionInput,
+  signerIdentityFieldFits, unknownFieldRole, type DraftProblem, type ParsedDraft,
+} from "./draft-validation";
 import { AgreementInputError, checkDb, eventContext, SampleLimitError } from "./request";
 import { invitedAgreementRows, waitingAgreementAssignments } from "./visibility";
 import { completeAgreement } from "./completion";
@@ -368,6 +371,29 @@ function selfSigner(member: Member) {
 
 type DraftSendRequest = { id: string; intentHash: string; message: string };
 
+function draftProblemError(problem: DraftProblem) {
+  return new AgreementInputError(problem.webMessage, problem.code, undefined, problem.message);
+}
+
+function sourceDraftProblem(
+  draft: Pick<ParsedDraft, "signers" | "copyRecipients" | "fields">, path: readonly PropertyKey[],
+) {
+  const [section, index, property] = path;
+  const webMessage = t("templates.invalidPeople");
+  if ((section === "signers" || section === "copyRecipients") && typeof index === "number") {
+    const role = draft[section]?.[index]?.id;
+    return new AgreementInputError(webMessage, "invalid_person", undefined,
+      `Fix "${String(property ?? "person")}" for role "${role}". Use a printable name and a valid email address.`);
+  }
+  if (section === "fields" && typeof index === "number") {
+    const field = draft.fields?.[index];
+    return new AgreementInputError(webMessage, "invalid_field", undefined,
+      `Fix "${path.slice(2).join(".")}" on field "${field?.id}" for role "${field?.signerId}".`);
+  }
+  return new AgreementInputError(webMessage, "invalid_draft_value", undefined,
+    `Fix "${path.join(".")}" before sending. Use a short printable title and a plain-text message.`);
+}
+
 async function saveDraft(
   auth: VerifiedMemberAuth, member: Member, draft: ParsedDraft,
   headers: Headers, revision: number | null, id: string | null, isSample = false,
@@ -380,13 +406,10 @@ async function saveDraft(
   const copies = draft.copyRecipients ?? [];
   const fields = draft.fields ?? [];
   const signerIds = new Set(signers.map((item) => item.id));
-  const addresses = new Set([...signers, ...copies].map((item) => normalizeEmail(item.email)));
-  if (signerIds.size !== signers.length || addresses.size !== signers.length + copies.length ||
-    new Set(copies.map((item) => item.id)).size !== copies.length ||
-    new Set(fields.map((item) => item.id)).size !== fields.length ||
-    fields.some((item) => !signerIds.has(item.signerId))) {
-    throw new AgreementInputError(t("b2.invalidDraft"));
-  }
+  const problem = checkDraftAssignments(signers, copies, fields);
+  if (problem) throw draftProblemError(problem);
+  const unassigned = fields.find((item) => !signerIds.has(item.signerId));
+  if (unassigned) throw draftProblemError(unknownFieldRole(unassigned));
   const db = getSupabaseAdmin();
   const save = (reference?: string) => {
     const args = {
@@ -492,7 +515,8 @@ function templateValues(
   return fields.map((field) => {
     const value = Object.hasOwn(values, field.id) ? values[field.id] : "";
     if (value && !validateFieldTextForPdf({ type: "text", rect: field.rect }, value).ok) {
-      throw new AgreementInputError(t("templates.invalidValue", { label: field.label }));
+      throw new AgreementInputError(t("templates.invalidValue", { label: field.label }), "invalid_sender_value",
+        undefined, `Shorten or use printable text for sender field "${field.id}" (${field.label}).`);
     }
     return { ...field, value };
   });
@@ -503,20 +527,39 @@ export async function startTemplateDraft(
   sendRequest?: DraftSendRequest,
 ) {
   requireWorkspaceAccess(auth.workspaceId, auth, "agreements:write");
-  const template = await requireTemplate(auth, templateId);
+  const template = await requireTemplate(auth, templateId).catch((error: unknown) => {
+    if (sendRequest && error instanceof AuthzError && error.status === 404) {
+      throw new AgreementInputError("Not found.", "template_not_found", undefined,
+        `Template "${templateId}" is unavailable. Use list_templates to get a current template_id.`);
+    }
+    throw error;
+  });
   const parsed = templateUseSchema.safeParse(sendRequest ? { ...(input as object), revision: template.revision } : input);
-  if (!parsed.success) throw new AgreementInputError(t("templates.invalidUse"));
+  if (!parsed.success) {
+    const path = parsed.error.issues[0].path;
+    throw new AgreementInputError(t("templates.invalidUse"), "invalid_template_input", undefined,
+      `Fix "${path.join(".")}" for this template. Supply printable single-line names and values keyed by their IDs.`);
+  }
   const params = parsed.data;
   if (params.revision !== template.revision) throw new AgreementInputError(t("templates.stale"));
   const definition = templateDefinitionSchema.parse(template.definition);
-  if (sendRequest && definition.values.some(({ id }) => !Object.hasOwn(params.values, id) || !params.values[id])) {
-    throw new AgreementInputError(t("templates.mcpValuesRequired"));
-  }
-  if (sendRequest && (params.replacementId || params.folderId !== undefined ||
-      Object.keys(params.people).length !== definition.roles.length ||
-      definition.roles.some(({ id }) => !Object.hasOwn(params.people, id)) ||
-      Object.keys(params.values).some((id) => !definition.values.some((field) => field.id === id)))) {
-    throw new AgreementInputError(t("templates.invalidUse"));
+  if (sendRequest) {
+    if (params.replacementId || params.folderId !== undefined) {
+      throw new AgreementInputError(t("templates.invalidUse"), "invalid_template_input", undefined,
+        "Remove the replacement document or folder override. The send uses the saved template.");
+    }
+    const roles = roleAssignmentMessage(definition.roles, params.people);
+    if (roles) throw new AgreementInputError(t("templates.invalidUse"), "template_roles_mismatch", undefined, roles);
+    const missing = definition.values.filter(({ id }) => !Object.hasOwn(params.values, id) || !params.values[id]);
+    if (missing.length) {
+      throw new AgreementInputError(t("templates.mcpValuesRequired"), "sender_value_required", undefined,
+        `Supply non-empty text for sender field(s) ${missing.map(({ id }) => JSON.stringify(id)).join(", ")}.`);
+    }
+    const extra = Object.keys(params.values).filter((id) => !definition.values.some((field) => field.id === id));
+    if (extra.length) {
+      throw new AgreementInputError(t("templates.invalidUse"), "unknown_sender_field", undefined,
+        `Remove unknown sender field(s) ${extra.map((id) => JSON.stringify(id)).join(", ")}.`);
+    }
   }
   const { fields, values, dropped } = params.replacementId
     ? carryTemplateFields(definition.fields, definition.values, await uploadedTemplatePages(auth, params.replacementId))
@@ -524,12 +567,13 @@ export async function startTemplateDraft(
   const acknowledged = new Set(params.droppedIds);
   if (dropped.some(({ id }) => !acknowledged.has(id))) throw new AgreementInputError(t("templates.reviewSwap"));
   const documentId = params.replacementId ?? randomUUID();
-  const draft = draftSchema.safeParse({
+  const candidate = {
     ...assignTemplateRoles(definition.roles, params.people),
     title: template.name, documentId, fields, folderId: params.folderId, signInOrder: definition.signInOrder,
     message: sendRequest?.message,
-  });
-  if (!draft.success) throw new AgreementInputError(t("templates.invalidPeople"));
+  };
+  const draft = draftSchema.safeParse(candidate);
+  if (!draft.success) throw sourceDraftProblem(candidate, draft.error.issues[0].path);
   return saveDraft(auth, profile.member, draft.data, headers, null, null, false, undefined, {
     source: template, replacement: Boolean(params.replacementId), values: templateValues(values, params.values), sendRequest,
   });
@@ -540,12 +584,13 @@ export async function startRenderedDraft(
   people: TemplateUse["people"], headers: Headers, sendRequest: DraftSendRequest,
 ) {
   requireWorkspaceAccess(render.workspace_id, auth, "agreements:write");
-  const draft = draftSchema.safeParse({
+  const candidate = {
     ...assignTemplateRoles(render.roles, people),
     title: render.title, documentId: randomUUID(), fields: render.fields,
     signInOrder: render.sign_in_order, message: sendRequest.message,
-  });
-  if (!draft.success) throw new AgreementInputError(t("templates.invalidPeople"));
+  };
+  const draft = draftSchema.safeParse(candidate);
+  if (!draft.success) throw sourceDraftProblem(candidate, draft.error.issues[0].path);
   return saveDraft(auth, profile.member, draft.data, headers, null, null, false, undefined, undefined, { render, sendRequest });
 }
 
@@ -656,13 +701,18 @@ async function memberSignerAssignments(draft: Agreement, auth: VerifiedMemberAut
   const candidates = draft.signers.filter((signer) => !signer.memberId && (!correctionId || correctionId === signer.id));
   const emails = candidates.map((signer) => normalizeEmail(signer.email));
   const matches = await findWorkspaceMembersByEmail(auth, emails);
-  const distinct = new Set<string>();
-  if (draft.signers.some((signer) => signer.memberId === auth.memberId)) distinct.add(auth.clerkUserId);
+  const distinct = new Map<string, string>();
+  const self = draft.signers.find((signer) => signer.memberId === auth.memberId);
+  if (self) distinct.set(auth.clerkUserId, self.id);
   return candidates.flatMap((signer) => {
     const userId = matches.get(normalizeEmail(signer.email));
     if (!userId) return [];
-    if (distinct.has(userId)) throw new AgreementInputError(t("order.duplicateMember"));
-    distinct.add(userId);
+    const previous = distinct.get(userId);
+    if (previous !== undefined) {
+      throw new AgreementInputError(t("order.duplicateMember"), "duplicate_member", undefined,
+        `Roles "${previous}" and "${signer.id}" belong to the same workspace member. Assign a different signer to one role.`);
+    }
+    distinct.set(userId, signer.id);
     return [{ signer, userId }];
   });
 }
@@ -695,8 +745,9 @@ export async function sendMemberDraft(
   const schedule = signingScheduleSchema.safeParse(suppliedSchedule);
   if (!schedule.success) throw new AgreementInputError(t("schedule.invalid"));
   const row = await visibleAgreementRow(id, auth, "agreements:send");
-  if (row.status !== "draft") throw new AgreementInputError(t("b2.sentDraft"));
-  if (row.revision !== revision) throw new AgreementInputError(t("b2.staleDraft"));
+  if (row.status !== "draft") throw new AgreementInputError(t("b2.sentDraft"), "draft_already_sent");
+  if (row.revision !== revision) throw new AgreementInputError(t("b2.staleDraft"), "stale_draft",
+    undefined, "The draft changed. Review it and use a new request_id.");
   await assertSendingNotPaused(auth.workspaceId);
   const draft = await hydrateAgreement(row, profile.member);
   const pdfResponse = await fetchFrozenDocument(row.workspace_id, row.document_id);
@@ -704,10 +755,10 @@ export async function sendMemberDraft(
   verifyDocumentFingerprint(frozen, draft.document.sha256);
   const pdf = await PDFDocument.load(frozen);
   if (pdf.getPageCount() > MAX_PDF_PAGES) {
-    throw new AgreementInputError(t("b2.pdfPageLimit", { count: MAX_PDF_PAGES }));
+    throw new AgreementInputError(t("b2.pdfPageLimit", { count: MAX_PDF_PAGES }), "pdf_page_limit");
   }
-  const invalid = validateSend(draft, pdf.getPages().map((page) => page.getSize()));
-  if (invalid) throw new AgreementInputError(invalid);
+  const invalid = sendDraftProblem(draft, pdf.getPages().map((page) => page.getSize()));
+  if (invalid) throw draftProblemError(invalid);
   const external = new Set<string>();
   if (!profile.member.emailVerified && !row.is_sample) {
     for (const signer of draft.signers) {
@@ -737,10 +788,10 @@ export async function sendMemberDraft(
   const deliveries = signingDeliveries(draft, profile, env.APP_BASE_URL, new Date().toISOString(), replaces,
     { linkSecret: env.SIGNING_LINK_SECRET, reportSecret: abuseLinkSecret(env), abuseReportEmail: abuseAddress(env), memberMatches });
   if (deliveries.some((delivery) => delivery.message) && !signingEmailAvailable(env)) {
-    throw new AgreementInputError(t("b2.mailUnavailable"));
+    throw new AgreementInputError(t("b2.mailUnavailable"), "signing_email_unavailable");
   }
   if (deliveries.some((delivery) => delivery.message) && !env.SIGNING_LINK_SECRET && !developmentMailboxEnabled(env)) {
-    throw new AgreementInputError(t("b2.mailUnavailable"));
+    throw new AgreementInputError(t("b2.mailUnavailable"), "signing_email_unavailable");
   }
   const scope = actor(auth, row.id);
   const db = getSupabaseAdmin();

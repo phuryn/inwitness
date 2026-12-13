@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { generateSignerToken, hashSignerToken } from "@/lib/auth/signer-token";
 import type { MemberProfile } from "@/lib/auth/session";
 import type { AgreementField, AgreementSigner } from "@/lib/data/types";
-import { validateSend } from "@/lib/data/real/draft-validation";
+import { sendDraftProblem, validateSend } from "@/lib/data/real/draft-validation";
 import { eventContext, requireMutationOrigin } from "@/lib/data/real/request";
 import { postmark } from "@/lib/email/postmark";
 import { signingDeliveries, type SigningMessage } from "@/lib/email/signing-message";
@@ -56,6 +56,23 @@ describe("B2 server-side Send validation", () => {
     expect(validateSend({ ...draft, fields: [{ ...signature, signerId: "unknown" }, signature] }, pages))
       .toContain("Check the document");
     expect(validateSend({ ...draft, fields: [] }, pages)).toContain("signature field");
+  });
+
+  it("identifies which placed field or signer role needs fixing", () => {
+    const unknownRole = { ...signature, id: "extra", signerId: "unknown" };
+    const invalidField = { ...signature, rect: { ...rect, x: -1 } };
+    expect(sendDraftProblem({ ...draft, fields: [signature, unknownRole] }, pages)).toMatchObject({
+      code: "unknown_field_role", message: 'Assign field "extra" to a signer role. "unknown" is not a signer role.',
+    });
+    expect(sendDraftProblem({ ...draft, fields: [invalidField] }, pages)).toMatchObject({
+      code: "invalid_field", message: 'Fix "rect.x" on field "sig" for role "reader".',
+    });
+    expect(sendDraftProblem({ ...draft, fields: [signature, signature] }, pages)).toMatchObject({
+      code: "duplicate_field_id", message: 'Field "sig" is repeated. Give each field its own ID.',
+    });
+    expect(sendDraftProblem({ ...draft, fields: [] }, pages)).toMatchObject({
+      code: "signature_required", message: 'Add a required signature field for role(s) "reader".',
+    });
   });
 });
 

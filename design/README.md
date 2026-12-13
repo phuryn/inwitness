@@ -282,6 +282,14 @@ The completion certificate uses A4 paper in both themes. Its embedded Source Ser
 - `hb-org-settings` places kit content inside Clerk’s organization window. `hb-usage-meter` uses the existing meter height and palette with native meter semantics.
 - `hb-org-mark-image` fits the Clerk image into the organization mark, and `hb-org-identity` wraps company details in the signing header. The signing email uses the same compact identity in its own email-safe layout.
 
+## Agent agreement preview
+
+| Job | Screen | Question | Action |
+|---|---|---|---|
+| Read the agreement my agent wants to send | Signed-in agreement preview | Are these the pages and signing fields I want to send? | Review the pages, then confirm in chat |
+
+The member frame uses the existing PDF stage and a roles and warnings column. The columns stack below the PDF on narrow screens. The expiry sits with the agreement title, and page navigation uses the kit's secondary buttons.
+
 ## Public launch and erasure surfaces
 
 | Job | Screen | Question | Action |

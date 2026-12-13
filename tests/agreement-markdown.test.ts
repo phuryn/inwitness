@@ -30,6 +30,28 @@ function expectIssue(input: string, code: IssueCode, line?: number) {
   expect(result.issues).toContainEqual({ code, severity: "error", line, message: expect.any(String) });
 }
 
+it("reports a few literal bracket placeholders at their source lines", () => {
+  const result = parse(source([
+    "Between [Party A Name] and us.",
+    "On [Effective Date] under the laws of [State].",
+    String.raw`See [1], \[Escaped] and [Also escaped\], and [the appendix](https://example.test).`,
+    signature,
+    "| Term |",
+    "| --- |",
+    "| [Place of signing] |",
+  ].join("\n") + "\n\n" + "[Another name]\n".repeat(200)));
+  expect(result.model).not.toBeNull();
+  const warnings = result.issues.filter(({ code }) => code === "BRACKET_PLACEHOLDER");
+  expect(warnings.slice(0, 4)).toMatchObject([
+    { severity: "warning", line: 6, text: "[Party A Name]" },
+    { severity: "warning", line: 7, text: "[Effective Date]" },
+    { severity: "warning", line: 7, text: "[State]" },
+    { severity: "warning", line: 12, text: "[Place of signing]" },
+  ]);
+  expect(warnings).toHaveLength(5);
+  expect(warnings[0].message).toContain("{{variable}}");
+});
+
 describe("valid agreement Markdown", () => {
   it("prints a Letter NDA with ordered signing, a copy role, tables, values, and page directives", () => {
     const model = parsed(nda);

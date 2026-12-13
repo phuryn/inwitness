@@ -265,7 +265,7 @@ export const guides: readonly Guide[] = [
       },
       { title: "guides.connect.chatgpt", paragraphs: ["guides.connect.chatgptPending"] },
       { title: "guides.connect.claude", paragraphs: ["guides.connect.claudeDirectory"] },
-      { title: "guides.connect.access", paragraphs: ["guides.connect.can", "guides.connect.cannot", "guides.connect.identity"] },
+      { title: "guides.connect.access", paragraphs: ["guides.connect.can", "guides.connect.cannot", "guides.connect.identity", "guides.connect.preview"] },
       { title: "guides.connect.limits", paragraphs: ["guides.connect.recent", "guides.connect.progress", "guides.connect.templates", "guides.connect.send"] },
       {
         title: "guides.connect.advanced",
@@ -286,6 +286,7 @@ export const guides: readonly Guide[] = [
       deadlineMin: mcpToolLimits.deadlineMin,
       deadlineMax: mcpToolLimits.deadlineMax,
       deadlineDefault: mcpToolLimits.deadlineDefault,
+      previewMinutes: mcpToolLimits.previewMinutes,
     },
     links: {
       chatgptWeb: { href: "https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt", label: "guides.connect.chatgptWebLabel" },

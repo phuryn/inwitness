@@ -33,7 +33,7 @@ The parties agree to be bound by the terms above and sign below.
 
 Supply values as a separate object, for example `{"effective_date":"2 Dec 2026","special_terms":"Email notices are allowed."}`. Use `parse(source)`, then `applyValues(model, values)`, then `toPrintHtml(model)` with the model returned by `applyValues`. Fix errors before proceeding. A warning still returns a model.
 
-In an [MCP client](mcp.md), call `render_document` with the source and values. Fix reported issues in the source and render again. Review the report and preview pages. Request additional pages with `preview_pages` using the same source and values. Show the person every page and the recipients before calling `send_document`. The render ID is valid in that workspace for 30 minutes. Send copies the previewed signing PDF and uses the rendered field geometry.
+In an [MCP client](mcp.md), call `render_document` with the source and values. Review the report and PNG previews, fix reported issues and render again. Request additional PNGs with `preview_pages` using the same source and values. Give the person `preview_url` when they ask to see the pages and include the link and recipients when asking them to confirm a send. The creator can open the link while signed in, until the render is sent or expires after 30 minutes. Send copies the previewed signing PDF and uses the rendered field geometry.
 
 ## Frontmatter
 
@@ -54,6 +54,7 @@ Role and variable ids match `[a-z][a-z0-9_]{0,31}` and are unique within their o
 - Use CommonMark headings, paragraphs, emphasis, lists, quotes, rules, code and pipe tables. Use at most 12 columns per table. Match each table row to the header's columns and escape literal cell pipes as `\|`. Put fields in body rows because table headers repeat on subsequent pages.
 - Links print as `label (URL)`. Bare URLs stay plain text. Raw HTML prints as text. Replace images with descriptions.
 - Use `{{id}}` in body text, including headings and table cells. Values are literal text, including line breaks for multiline values. Write headings, Markdown and field tags in the source itself. Frontmatter, field attributes, link destinations and code are literal with respect to placeholders. Escape an opening brace or bracket with a backslash to print a literal marker in body text.
+- Short bracketed phrases such as `[Party A Name]`, `[Effective Date]` and `[State]` warn that text may still need a value. Use a `{{variable}}` with a value or ask the person what belongs there. Get their approval before sending any literal bracket placeholders. Field tags, escaped brackets, links, code and numeric references such as `[1]` do not trigger this warning.
 - Put `:::keep-together` and its closing `:::` on their own top-level lines. Use it for short groups such as a signature table. Put `[[page-break]]` on its own top-level line outside these groups.
 - Keep the source within 102,400 UTF-8 bytes and 100 fields. Use at most six levels of nesting, counting lists and block quotes together. Each list or block quote adds one level.
 - Use at most 1,000 placeholder occurrences and 100 explicit page breaks. After substitution the body may have at most 524,288 UTF-8 bytes of text and 5,000 line breaks. Repeated values count each time they appear. Line breaks in the source body and each substituted value count toward the same limit, including Unicode line and paragraph separators.
@@ -101,6 +102,7 @@ Issues include `code`, `severity`, `message` and a 1-based `line` when the sourc
 | `EXPANDED_LINE_BREAK_LIMIT` | Error | Remove line breaks from the body or multiline values, or split the agreement to stay within 5,000 line breaks. |
 | `PAGE_BREAK_LIMIT` | Error | Remove explicit page breaks or split the agreement to stay within 100 explicit page breaks. |
 | `ISSUES_TRUNCATED` | Warning | Fix the displayed issues and render again to see any remaining issues. |
+| `BRACKET_PLACEHOLDER` | Warning | Shows the source line and literal bracketed `text`. Replace it with a populated variable or ask the person. The parser reports the first five occurrences. |
 | `UNKNOWN_KEY` | Error | Remove the named key or use a supported key. |
 | `LIMIT_EXCEEDED` | Error | Reduce source size, field count, role count or variable count as indicated. |
 | `DUPLICATE_ROLE_ID` | Error | Give the role a unique id and update its field tags. |

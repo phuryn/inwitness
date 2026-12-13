@@ -9,6 +9,7 @@ export const MAX_SOURCE_BYTES = 100 * 1024;
 const MAX_FIELDS = 100;
 const MAX_PLACEHOLDERS = 1000;
 const MAX_PAGE_BREAKS = 100;
+const MAX_BRACKET_WARNINGS = 5;
 
 export function parse(source: string): DocumentResult<AgreementMarkdown> {
   try {
@@ -69,6 +70,7 @@ function parseSource(source: string): DocumentResult<AgreementMarkdown> {
   const keepLines: number[] = [];
   let fieldCount = 0;
   let placeholderCount = 0;
+  let bracketWarnings = 0;
   let pageBreakCount = 0;
   let inTableHeader = false;
 
@@ -94,6 +96,17 @@ function parseSource(source: string): DocumentResult<AgreementMarkdown> {
     for (const token of block.children ?? []) {
       const line = bodyStart + (token.map?.[0] ?? block.map?.[0] ?? 0);
       switch (token.type) {
+        case "agreement_bracket_placeholder": {
+          if (bracketWarnings < MAX_BRACKET_WARNINGS) {
+            bracketWarnings++;
+            issues.push({
+              code: "BRACKET_PLACEHOLDER", severity: "warning", line, text: token.content,
+              message: "Possible unfilled placeholder " + token.content + ". Use a {{variable}} with a value or ask the person what belongs here.",
+            });
+          }
+          token.type = "text";
+          break;
+        }
         case "agreement_variable": {
           if (++placeholderCount > MAX_PLACEHOLDERS) {
             issues.push(error("PLACEHOLDER_LIMIT", `Remove repeated placeholders or split the agreement. Use at most ${MAX_PLACEHOLDERS} placeholder occurrences.`, line));

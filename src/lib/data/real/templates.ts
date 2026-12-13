@@ -239,7 +239,9 @@ export async function stagePdfWithSenderValues(
   source: DocumentRow, bytes: Uint8Array, values: readonly SenderValue[],
 ) {
   const pdf = await writeSenderValues(bytes, values).catch((error: unknown) => {
-    if (error instanceof SenderValueError) throw new AgreementInputError(t("templates.invalidValue", { label: error.fieldLabel }));
+    if (error instanceof SenderValueError) {
+      throw new AgreementInputError(t("templates.invalidValue", { label: error.fieldLabel }), "invalid_sender_value");
+    }
     throw error;
   });
   const id = randomUUID();

@@ -22,7 +22,7 @@ export type McpDocumentRenderRow = {
     id: string; type: import("@/lib/data/types").FieldType; signerId: string; label: string; required: boolean;
     rect: { page: number; x: number; y: number; width: number; height: number };
   }[];
-  warnings: { code: string; severity: "warning"; message: string; line?: number }[];
+  warnings: { code: string; severity: "warning"; message: string; line?: number; text?: string }[];
   page_count: number;
   byte_size: number;
   pdf_sha256: string;
