@@ -121,7 +121,7 @@ Issues include `code`, `severity`, `message` and a 1-based `line` when the sourc
 | `FIELD_CANNOT_BE_OPTIONAL` | Error | Omit `required` or set `required=true` on a signature or initials field. Move optional content to a separate agreement or use a `checkbox` or `text` field. |
 | `DUPLICATE_FIELD_ID` | Error | Change or omit one of the repeated ids. |
 | `IMAGE_NOT_SUPPORTED` | Error | Remove the image or replace it with text. |
-| `INVALID_KEEP_TOGETHER` | Error | Match the opener and closer and move any page break outside the group. |
+| `INVALID_KEEP_TOGETHER` | Error | Match the opener and closer, put groups on top-level lines, and move any page break outside the group. |
 | `INVALID_TABLE_ROW` | Error | Match the header's column count or escape literal pipes as `\|`. |
 | `FIELD_IN_TABLE_HEADER` | Error | Move the field to a table body row. |
 | `FIELD_MISSING` | Error | Move the field into a visible, wider part of the page. |

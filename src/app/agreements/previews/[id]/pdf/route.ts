@@ -1,7 +1,9 @@
 import { z } from "zod";
+import { t } from "@/i18n";
 import { hasPermission } from "@/lib/auth/permissions";
 import { verifySession } from "@/lib/auth/session";
-import { readOwnedRender, readRenderPdf, renderIsUnavailable } from "@/lib/mcp/render-preview";
+import { stagedPath, storedPdfResponse } from "@/lib/data/real/documents";
+import { readOwnedRender, renderIsUnavailable } from "@/lib/mcp/render-preview";
 
 const headers = { "cache-control": "private, no-store" };
 
@@ -13,8 +15,15 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   }
   const render = await readOwnedRender(auth, id);
   if (!render) return new Response(null, { status: 404, headers });
-  if (await renderIsUnavailable(render)) return new Response(null, { status: 410, headers });
-  return new Response(await readRenderPdf(render), {
-    headers: { ...headers, "content-type": "application/pdf", "x-content-type-options": "nosniff" },
-  });
+  try {
+    if (await renderIsUnavailable(render)) return new Response(null, { status: 410, headers });
+    return await storedPdfResponse({
+      path: stagedPath(render.workspace_id, render.id, "pdf"), fileName: `${render.title}.pdf`,
+      byteSize: render.byte_size, expectedSha256: render.pdf_sha256,
+      disposition: "inline", errorMessage: t("b2.documentReadFailed"),
+    });
+  } catch {
+    const unavailable = await renderIsUnavailable(render).catch(() => false);
+    return new Response(null, { status: unavailable ? 410 : 503, headers });
+  }
 }

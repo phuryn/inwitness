@@ -179,6 +179,27 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("coalesces a cold JWKS outage and retries after a short cooldown", async () => {
+  const pending = Promise.withResolvers<{ keys: typeof jwk[] }>();
+  mocks.jwks.mockReturnValueOnce(pending.promise);
+  const ping = () => POST(request("POST", rpc("ping")));
+  const requests = [ping(), ping()];
+  expect(mocks.jwks).toHaveBeenCalledTimes(1);
+  pending.reject(new Error("network"));
+  for (const response of await Promise.all(requests)) {
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error: { code: "authorization_unavailable" } });
+    expect(response.headers.get("www-authenticate")).toBeNull();
+  }
+  expect((await ping()).status).toBe(503);
+  expect(mocks.jwks).toHaveBeenCalledTimes(1);
+  expect(mocks.member).not.toHaveBeenCalled();
+
+  vi.setSystemTime(testTime + 5_000);
+  expect((await ping()).status).toBe(200);
+  expect(mocks.jwks).toHaveBeenCalledTimes(2);
+});
+
 it("logs missing, malformed and invalid credentials and disallowed methods only to the console", async () => {
   for (const [method, handle] of [["POST", POST], ["GET", GET], ["OPTIONS", OPTIONS]] as const) {
     const response = await handle(request(method, undefined, null));
@@ -240,16 +261,32 @@ it("pins JWT type, issuer, audience and expiration and throttles arbitrary key I
   expect(mocks.member).toHaveBeenCalledTimes(3);
 });
 
-it("treats a JWKS outage as retryable and coalesces failed refreshes", async () => {
-  mocks.jwks.mockRejectedValue(new Error("network"));
-  for (const bearer of [token(), token({}, { kid: "unknown" })]) {
-    const response = await POST(request("POST", rpc("ping"), bearer));
-    expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({ error: { code: "authorization_unavailable" } });
-    expect(response.headers.get("www-authenticate")).toBeNull();
-  }
+it("uses the last good JWKS during a failed refresh and retries without waiting a minute", async () => {
+  const ping = (bearer = token()) => POST(request("POST", rpc("ping"), bearer));
+  expect((await ping()).status).toBe(200);
+  mocks.jwks.mockRejectedValueOnce(new Error("network"));
+  testTime += 60_000;
+  vi.setSystemTime(testTime);
+  expect((await ping()).status).toBe(200);
+  expect((await ping(token({}, { kid: "unknown" }))).status).toBe(401);
+  expect(mocks.jwks).toHaveBeenCalledTimes(2);
+
+  vi.setSystemTime(testTime + 5_000);
+  expect((await ping()).status).toBe(200);
+  expect(mocks.jwks).toHaveBeenCalledTimes(3);
+});
+
+it("shares a pending JWKS refresh even after the refresh interval has elapsed", async () => {
+  const pending = Promise.withResolvers<{ keys: typeof jwk[] }>();
+  mocks.jwks.mockReturnValueOnce(pending.promise);
+  const ping = () => POST(request("POST", rpc("ping")));
+  const first = ping();
+  testTime += 60_000;
+  vi.setSystemTime(testTime);
+  const second = ping();
+  pending.resolve({ keys: [jwk] });
+  expect((await Promise.all([first, second])).map(({ status }) => status)).toEqual([200, 200]);
   expect(mocks.jwks).toHaveBeenCalledTimes(1);
-  expect(mocks.member).not.toHaveBeenCalled();
 });
 
 it("rechecks live membership and sending permission on every call, ignoring JWT role", async () => {
@@ -690,6 +727,131 @@ it("opens only the creator's preview and hides its contents after expiry or a co
   mocks.render.mockResolvedValue({ data: null, error: null });
   expect(await open(proof)).toContain(unavailable);
   await expect(open()).rejects.toHaveProperty("digest", "NEXT_HTTP_ERROR_FALLBACK;404");
+});
+
+it("shows the label, type, page and requirement for each preview field", async () => {
+  mocks.browserSession.mockResolvedValue({
+    kind: "active", workspaceId: renderedRow.workspace_id, memberId: renderedRow.creator_id, orgRole: "org:admin",
+  });
+  mocks.profile.mockResolvedValue({ member: {}, organization: { timezone: "UTC" } });
+  mocks.render.mockResolvedValue({ data: {
+    ...renderedRow,
+    fields: [
+      { ...renderedRow.fields[0], label: "Buyer signature" },
+      { ...renderedRow.fields[1], type: "text", label: "Reference", required: false },
+    ],
+  }, error: null });
+  const html = renderToStaticMarkup(await PreviewPage({
+    params: Promise.resolve({ id: renderId }), searchParams: Promise.resolve({}),
+  }));
+  expect(html).toContain("Buyer signature · Signature · Page 2 · Required");
+  expect(html).toContain("Reference · Text · Page 2 · Optional");
+});
+
+function seedPreviewPdf(pdf: Uint8Array<ArrayBuffer>) {
+  mocks.browserSession.mockResolvedValue({
+    kind: "active", workspaceId: renderedRow.workspace_id, memberId: renderedRow.creator_id, orgRole: "org:admin",
+  });
+  mocks.render.mockResolvedValue({ data: {
+    ...renderedRow, byte_size: pdf.byteLength, pdf_sha256: createHash("sha256").update(pdf).digest("hex"),
+  }, error: null });
+  mocks.signedUrl.mockResolvedValue({ data: { signedUrl: "https://data.example.test/private-pdf" }, error: null });
+  return () => previewPdf(request("GET"), { params: Promise.resolve({ id: renderId }) });
+}
+
+it("streams the creator's preview PDF inline with the render's byte size", async () => {
+  const pdf = new TextEncoder().encode("%PDF-preview");
+  const file = seedPreviewPdf(pdf);
+  const stream = new TransformStream<Uint8Array, Uint8Array>();
+  const storage = new Response(stream.readable, { headers: { "content-length": String(pdf.byteLength) } });
+  const buffering = Promise.withResolvers<null>();
+  const arrayBuffer = storage.arrayBuffer.bind(storage);
+  vi.spyOn(storage, "arrayBuffer").mockImplementation(() => {
+    buffering.resolve(null);
+    return arrayBuffer();
+  });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(storage));
+  const writer = stream.writable.getWriter();
+  const responsePromise = file();
+  try {
+    const response = await Promise.race([responsePromise, buffering.promise]);
+    expect(response, "The route should return headers before consuming the Storage body").not.toBeNull();
+    if (!response) return;
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/pdf");
+    expect(response.headers.get("content-disposition")).toBe("inline; filename*=UTF-8''Example%20agreement.pdf");
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("content-length")).toBe(String(pdf.byteLength));
+    const bytes = response.arrayBuffer();
+    await writer.write(pdf);
+    await writer.close();
+    expect(new Uint8Array(await bytes)).toEqual(pdf);
+  } finally {
+    await writer.abort().catch(() => undefined);
+  }
+});
+
+it.each(["active", "expired", "sent"] as const)("handles Storage read failure when the preview is %s", async (state) => {
+  const file = seedPreviewPdf(new TextEncoder().encode("%PDF-preview"));
+  vi.stubGlobal("fetch", vi.fn(async () => {
+    if (state === "expired") vi.setSystemTime(new Date(renderedRow.expires_at));
+    if (state === "sent") mocks.renderUse.mockResolvedValue({ data: { sent_at: at }, error: null });
+    return new Response(null, { status: 404 });
+  }));
+  const response = await file();
+  expect(response.status).toBe(state === "active" ? 503 : 410);
+  expect(response.headers.get("cache-control")).toBe("private, no-store");
+});
+
+it("rejects a preview object with a different declared length before streaming", async () => {
+  const pdf = new TextEncoder().encode("%PDF-preview");
+  const file = seedPreviewPdf(pdf);
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(pdf, {
+    headers: { "content-length": String(pdf.byteLength + 1) },
+  })));
+  expect((await file()).status).toBe(503);
+});
+
+it("fails the stream before the last byte when the preview fingerprint differs", async () => {
+  const pdf = new TextEncoder().encode("%PDF-preview");
+  const file = seedPreviewPdf(pdf);
+  const changed = new TextEncoder().encode("%PDF-altered");
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(changed)));
+  const response = await file();
+  const reader = response.body!.getReader();
+  expect((await reader.read()).value).toHaveLength(pdf.byteLength - 1);
+  await expect(reader.read()).rejects.toThrow();
+});
+
+it.each(["miss", "hit"])("reports sender_profile_unavailable before spending or rendering on a cache %s", async (cache) => {
+  const chromium = await seedRenderer();
+  if (cache === "hit") {
+    expect((await call("render_document", { source })).result.structuredContent.render_id).toBeTruthy();
+    chromium.mockClear();
+    mocks.budget.mockClear();
+    mocks.render.mockClear();
+    mocks.invitationProfile.mockClear();
+    mocks.uploadBudget.mockClear();
+    mocks.signedUrl.mockClear();
+  }
+  mocks.invitationProfile.mockRejectedValueOnce(new Error("Clerk unavailable"));
+  const { result } = await call("render_document", { source });
+  expect.soft(result.isError).toBe(true);
+  expect.soft(result.structuredContent).toBeUndefined();
+  expect.soft(JSON.parse(result.content[0].text)).toMatchObject({ error: { code: "sender_profile_unavailable" } });
+  expect.soft(chromium).not.toHaveBeenCalled();
+  expect.soft(mocks.uploadBudget).not.toHaveBeenCalled();
+  expect.soft(mocks.signedUrl).not.toHaveBeenCalled();
+  expect.soft(mocks.render).not.toHaveBeenCalled();
+  expect.soft(mocks.budget).not.toHaveBeenCalledWith("spend_mcp_render_budget", expect.anything());
+  expect(mocks.invitationProfile).toHaveBeenCalledTimes(1);
+});
+
+it("keeps cache authorization refusals as tool errors", async () => {
+  mocks.render.mockRejectedValueOnce(createNotFoundAuthzError());
+  const { result } = await call("render_document", { source });
+  expect(result.isError).toBe(true);
+  expect(JSON.parse(result.content[0].text)).toMatchObject({ error: { code: "not_found" } });
 });
 
 it.each([

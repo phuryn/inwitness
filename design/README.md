@@ -14,6 +14,8 @@ Source Sans 3, a humanist sans, reads warmly at small sizes and has true tabular
 
 `hb-signature-stamp` fits the full field rectangle on the signing preview. The preview and signed PDF use the same font metrics and leave a band at the bottom for the audit mark.
 
+`hb-pdf-overlay-readonly` makes the PDF field layer passive and uses the existing signer washes and edges on its read-only field boxes. The role list shows the full labels.
+
 ## Button roles
 - **Primary** (filled accent): the one action a group exists for: New agreement, Send, Finish. At most one per group.
 - **Secondary** (outlined, the default): everything else that does something, Cancel included, always.

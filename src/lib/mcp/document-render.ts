@@ -9,6 +9,7 @@ import { MAX_SOURCE_BYTES, parse } from "@/lib/agreement-markdown/parse";
 import { renderPreviews } from "@/lib/agreement-markdown/previews";
 import { renderAgreement } from "@/lib/agreement-markdown/render";
 import { MAX_MULTILINE_VALUE } from "@/lib/agreement-markdown/values";
+import { AuthzError } from "@/lib/auth/errors";
 import { getInvitationSenderProfile, type VerifiedMemberAuth } from "@/lib/auth/session";
 import { assertSendingNotPaused } from "@/lib/data/real/agreements";
 import { admitUpload, assertUploadAllowed, DOCUMENT_BUCKET, sha256, stagedPath } from "@/lib/data/real/documents";
@@ -100,6 +101,9 @@ async function renderForWorkspace(
   auth: VerifiedMemberAuth, input: z.infer<typeof renderInput>, addPreview?: (png: Buffer) => void,
 ): Promise<z.infer<typeof renderOutput>> {
   await assertSendingNotPaused(auth.workspaceId);
+  const { member: { name, email } } = await getInvitationSenderProfile(auth).catch(() => {
+    throw new McpError(503, "sender_profile_unavailable", "Could not read the sending member's name and email. Try again shortly.");
+  });
   const db = getSupabaseAdmin();
   const budget = await db.rpc("spend_mcp_render_budget", {
     p_workspace_id: auth.workspaceId, p_bucket_key: opaqueKey("workspace", auth.workspaceId), p_limit: MCP_RENDER_LIMIT,
@@ -127,10 +131,7 @@ async function renderForWorkspace(
     return invalid === undefined ? undefined : error("PREVIEW_PAGE_OUT_OF_RANGE",
       `preview_pages includes page ${invalid}. This agreement has ${pageCount} pages.`);
   };
-  const response = async (row: McpDocumentRenderRow, previews: Awaited<ReturnType<typeof renderPreviews>>) => {
-    const { member: { name, email } } = await getInvitationSenderProfile(auth).catch(() => {
-      throw new McpError(503, "sender_profile_unavailable", "Could not read the sending member's name and email. Try again shortly.");
-    });
+  const response = (row: McpDocumentRenderRow, previews: Awaited<ReturnType<typeof renderPreviews>>) => {
     for (const { png } of previews) addPreview?.(png);
     return {
       render_id: row.id, expires_at: row.expires_at, title: row.title, page_count: row.page_count, roles: row.roles,
@@ -205,7 +206,7 @@ async function renderForWorkspace(
     if (cause instanceof UploadBusyError) {
       return { issues: reportIssues([...issues, renderBusy()]) };
     }
-    if (cause instanceof UploadBudgetError) throw cause;
+    if (cause instanceof UploadBudgetError || cause instanceof McpError || cause instanceof AuthzError) throw cause;
     return { issues: reportIssues([...issues, error("RENDER_FAILED", "The preview could not be prepared. Try again shortly.")]) };
   }
 }

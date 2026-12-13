@@ -1,12 +1,13 @@
 import { spawn } from "node:child_process";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, test } from "@playwright/test";
+import { PDFDocument } from "pdf-lib";
+import type { McpDocumentRenderRow } from "../../src/lib/supabase/types";
 
 const issuer = "https://clerk.preview.invalid";
 const org = "org_preview";
@@ -45,7 +46,7 @@ By signing below, each party agrees to the terms on the preceding page.
 
 | Fernhill Studio | North Shore Design |
 |---|---|
-| [[signature role=studio id=studio-signature]] | [[signature role=partner id=partner-signature]] |
+| [[signature role=partner id=partner-signature]] | [[signature role=studio id=studio-signature]] |
 `;
 
 async function body(request: IncomingMessage) {
@@ -54,11 +55,13 @@ async function body(request: IncomingMessage) {
   return Buffer.concat(chunks);
 }
 
-test("opens both rendered PDF pages from the MCP preview link in light and dark", async ({ browser, request }, info) => {
+test("shows who signs each column of the rendered PDF at phone and desktop widths", async ({ browser, request }, info) => {
   const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const jwk = { ...publicKey.export({ format: "jwk" }), kid: "preview-key", alg: "RS256", use: "sig" };
   const printContext = await browser.newContext();
-  const appDirectory = await mkdtemp(join(tmpdir(), "inwitness-preview-"));
+  const scratchDirectory = resolve(".next");
+  await mkdir(scratchDirectory, { recursive: true });
+  const appDirectory = await mkdtemp(join(scratchDirectory, "inwitness-preview-"));
   const appSource = resolve(process.env.MCP_PREVIEW_APP_SOURCE ?? ".");
   await Promise.all([
     ...["src", "design", "public", "package.json", "next.config.ts", "tsconfig.json"].map((name) =>
@@ -66,7 +69,7 @@ test("opens both rendered PDF pages from the MCP preview link in light and dark"
     cp(resolve("node_modules"), join(appDirectory, "node_modules"), { recursive: true, verbatimSymlinks: true }),
   ]);
   const pdfObjects = new Map<string, Buffer>();
-  const renders: Record<string, unknown>[] = [];
+  const renders: McpDocumentRenderRow[] = [];
   const member = { id: creator };
   const organization = { id: workspace, timezone: "Europe/Warsaw", workspace_members: [member] };
   const serviceRequests: string[] = [];
@@ -98,7 +101,7 @@ test("opens both rendered PDF pages from the MCP preview link in light and dark"
       }
       if (pathname.startsWith("/rest/v1/rpc/")) return json(0);
       if (pathname === "/rest/v1/mcp_document_renders") return json(renders.filter((row) =>
-        ["workspace_id", "creator_id", "id", "intent_hash"].every((key) =>
+        (["workspace_id", "creator_id", "id", "intent_hash"] as const).every((key) =>
           !searchParams.has(key) || searchParams.get(key) === "eq." + row[key])));
       if (pathname.startsWith("/rest/v1/")) return json([]);
       if (pathname === "/forms/chromium/convert/html") {
@@ -158,13 +161,14 @@ globalThis.fetch = (input, init) => {
   ], {
     cwd: appDirectory, windowsHide: true,
     env: {
-      NODE_ENV: "development", PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: tmpdir(), TMP: tmpdir(),
+      NODE_ENV: "development", PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: appDirectory, TMP: appDirectory,
       NEXT_TELEMETRY_DISABLED: "1", NEXT_PUBLIC_CLERK_TELEMETRY_DISABLED: "1",
       APP_BASE_URL: origin, NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_test_" + Buffer.from("clerk.preview.invalid$").toString("base64"),
       CLERK_SECRET_KEY: "sk_test_local_preview_fixture", CLERK_API_URL: fixtureOrigin,
       CLERK_JWT_KEY: publicKey.export({ type: "spki", format: "pem" }).toString(),
       SUPABASE_URL: fixtureOrigin, SUPABASE_SECRET_KEY: "local-preview-fixture",
-      GOTENBERG_URL: fixtureOrigin, GOTENBERG_USERNAME: "fixture", GOTENBERG_PASSWORD: "fixture",
+      GOTENBERG_URL: process.env.AGREEMENT_RENDER_GOTENBERG_URL ?? fixtureOrigin,
+      GOTENBERG_USERNAME: "fixture", GOTENBERG_PASSWORD: "fixture",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -198,10 +202,15 @@ globalThis.fetch = (input, init) => {
       page_count: 2, preview_url: expect.stringMatching(/^http:\/\/localhost:3086\/agreements\/previews\//),
     });
     expect(report.sender).toEqual({ name: "Alex Morgan", email: "alex@example.test" });
+    const storedPdf = await PDFDocument.load(pdfObjects.values().next().value!);
+    const { width: pageWidth, height: pageHeight } = storedPdf.getPage(1).getSize();
+    const screenshotStyle = { animations: "disabled", style: "nextjs-portal { display: none; }" } as const;
 
-    for (const { width, height, colorScheme } of [
-      { width: 390, height: 844, colorScheme: "light" },
-      { width: 1280, height: 900, colorScheme: "dark" },
+    for (const { width, height, colorScheme, capture } of [
+      { width: 390, height: 844, colorScheme: "light", capture: true },
+      { width: 1280, height: 900, colorScheme: "dark", capture: true },
+      { width: 390, height: 844, colorScheme: "dark", capture: false },
+      { width: 1280, height: 900, colorScheme: "light", capture: false },
     ] as const) {
       const context = await browser.newContext({ viewport: { width, height }, colorScheme });
       await context.route("**/*", (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
@@ -216,9 +225,9 @@ globalThis.fetch = (input, init) => {
         if (response.url().endsWith("/pdf")) pdfStatuses.push(response.status());
       });
       await page.goto(report.preview_url, { timeout: 35_000 });
+      await expect(page.locator("html")).toHaveCSS("color-scheme", colorScheme);
       await expect(page.getByRole("heading", { name: title })).toBeVisible();
       await expect(page.getByText("Preview expires", { exact: false })).toBeVisible();
-      await expect(page.getByText("Signature · Page 2").first()).toBeVisible();
       await expect(page.getByText("Possible unfilled placeholder", { exact: false })).toBeVisible();
       async function expectRenderedPage(number: number) {
         const pdfPage = page.getByRole("img", { name: `PDF page ${number}` });
@@ -234,10 +243,37 @@ globalThis.fetch = (input, init) => {
       await expectRenderedPage(1);
       expect(pdfStatuses).toContain(200);
       expect(await page.locator("html").evaluate((root) => root.scrollWidth)).toBe(width);
-      const screenshot = join(info.project.outputDir, `${width}-${colorScheme}.png`);
-      await page.screenshot({ path: screenshot, animations: "disabled", style: "nextjs-portal { display: none; }" });
+      await expect(page.locator(".hb-placed-field-readonly")).toHaveCount(0);
+      const screenshotPrefix = join(info.project.outputDir, `${width}-${colorScheme}`);
+      if (capture) await page.screenshot({ path: `${screenshotPrefix}.png`, ...screenshotStyle });
       await page.getByRole("button", { name: "Next page" }).click();
       await expectRenderedPage(2);
+      const signaturePage = page.getByRole("img", { name: "PDF page 2" });
+      const stage = page.locator(".hb-pdf-stage").filter({ has: signaturePage });
+      const boxes = stage.locator(".hb-placed-field-readonly");
+      await expect(boxes).toHaveCount(2);
+      const left = boxes.filter({ hasText: "North Shore Design" });
+      const right = boxes.filter({ hasText: "Fernhill Studio" });
+      await expect(left).toHaveAttribute("data-signer", "2");
+      await expect(right).toHaveAttribute("data-signer", "1");
+      const rightEdge = await right.evaluate((box) => getComputedStyle(box).borderTopColor);
+      await expect(left).not.toHaveCSS("border-top-color", rightEdge);
+      expect((await left.boundingBox())!.x).toBeLessThan((await right.boundingBox())!.x);
+      const canvas = (await signaturePage.locator("canvas").boundingBox())!;
+      const scale = canvas.width / pageWidth;
+      for (const [box, signerId] of [[left, "partner"], [right, "studio"]] as const) {
+        await expect(box).toHaveCSS("pointer-events", "none");
+        await expect(box).toHaveJSProperty("tabIndex", -1);
+        const { rect } = renders[0].fields.find((field) => field.signerId === signerId)!;
+        const position = (await box.boundingBox())!;
+        expect(Math.abs(position.x - canvas.x - rect.x * scale)).toBeLessThan(1);
+        expect(Math.abs(position.y - canvas.y - (pageHeight - rect.y - rect.height) * scale)).toBeLessThan(1);
+        expect(Math.abs(position.width - rect.width * scale)).toBeLessThan(1);
+        expect(Math.abs(position.height - rect.height * scale)).toBeLessThan(1);
+      }
+      await expect(page.getByText("Signature · Page 2 · Required", { exact: true })).toHaveCount(2);
+      expect(await page.locator("html").evaluate((root) => root.scrollWidth)).toBe(width);
+      if (capture) await page.screenshot({ path: `${screenshotPrefix}-page-2.png`, fullPage: width === 390, ...screenshotStyle });
       await context.close();
     }
   } catch (error) {

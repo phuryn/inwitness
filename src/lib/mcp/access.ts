@@ -46,7 +46,11 @@ const claims = z.object({
   exp: z.number().int(), nbf: z.number().int().optional(), client_id: z.string().max(2048).optional(),
 });
 
-let keyList: { refreshAt: number; keys: Promise<Map<string, KeyObject>> } | undefined;
+const KEY_REFRESH_MS = 60_000;
+const KEY_RETRY_MS = 5_000;
+let lastSigningKeys: Map<string, KeyObject> | undefined;
+let signingKeyRefresh: Promise<Map<string, KeyObject>> | undefined;
+let refreshKeysAt = 0;
 
 async function signingKeys() {
   const { keys } = await getOAuthClerkClient().jwks.getJwks();
@@ -58,6 +62,24 @@ async function signingKeys() {
   }
   if (!usable.size) throw new Error();
   return usable;
+}
+
+function getSigningKeys() {
+  if (signingKeyRefresh) return signingKeyRefresh;
+  if (Date.now() < refreshKeysAt) {
+    if (lastSigningKeys) return lastSigningKeys;
+    throw authorizationUnavailable();
+  }
+  signingKeyRefresh = signingKeys().then((keys) => {
+    lastSigningKeys = keys;
+    refreshKeysAt = Date.now() + KEY_REFRESH_MS;
+    return keys;
+  }, () => {
+    refreshKeysAt = Date.now() + KEY_RETRY_MS;
+    if (lastSigningKeys) return lastSigningKeys;
+    throw authorizationUnavailable();
+  }).finally(() => { signingKeyRefresh = undefined; });
+  return signingKeyRefresh;
 }
 
 export async function verifyMcpBearer(authorization: string | null) {
@@ -82,10 +104,7 @@ export async function verifyMcpBearer(authorization: string | null) {
   }
   const parsedHeader = parsed.data;
 
-  if (!keyList || keyList.refreshAt <= Date.now()) {
-    keyList = { refreshAt: Date.now() + 60_000, keys: signingKeys() };
-  }
-  const keys = await keyList.keys.catch(() => { throw authorizationUnavailable(); });
+  const keys = await getSigningKeys();
   const key = keys.get(parsedHeader.kid);
   if (!key) throw invalidToken("kid");
   if (!verify("RSA-SHA256", Buffer.from(encodedHeader + "." + encodedClaims), key, Buffer.from(signature, "base64url"))) {

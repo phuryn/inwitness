@@ -379,21 +379,47 @@ export function originalDocumentResponse(document: DocumentRow) {
   });
 }
 
+function verifiedPdfStream(byteSize: number, expectedSha256: string, errorMessage: string) {
+  const hash = createHash("sha256");
+  let bytes = 0;
+  let lastByte: number | undefined;
+  return new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      if (!chunk.byteLength) return;
+      bytes += chunk.byteLength;
+      if (bytes > byteSize) throw new Error(errorMessage);
+      hash.update(chunk);
+      if (bytes < byteSize) {
+        controller.enqueue(chunk);
+      } else {
+        // The client must receive fewer than Content-Length bytes if verification fails.
+        lastByte = chunk[chunk.length - 1];
+        controller.enqueue(chunk.subarray(0, -1));
+      }
+    },
+    flush(controller) {
+      if (bytes !== byteSize || hash.digest("hex") !== expectedSha256) throw new Error(errorMessage);
+      if (lastByte !== undefined) controller.enqueue(Uint8Array.of(lastByte));
+    },
+  });
+}
+
 export async function storedPdfResponse({
   path, fileName, byteSize, disposition, errorMessage, contentType = "application/pdf", streamOnly = false, grantExpiresAt,
-  bucketName = DOCUMENT_BUCKET,
+  bucketName = DOCUMENT_BUCKET, expectedSha256,
 }: {
   path: string; fileName: string; byteSize: number | null;
   disposition: "inline" | "attachment"; errorMessage: string; contentType?: string;
   streamOnly?: boolean; grantExpiresAt?: number;
-  bucketName?: string;
+  bucketName?: string; expectedSha256?: string;
 }) {
   const headers = { "cache-control": "private, no-store", "referrer-policy": "no-referrer" };
-  if (streamOnly || byteSize === null || byteSize <= MAX_STREAMED_PDF_BYTES) {
+  const mustStream = streamOnly || expectedSha256 !== undefined;
+  if (mustStream || byteSize === null || byteSize <= MAX_STREAMED_PDF_BYTES) {
     const pdf = await fetchDocumentObject(path, errorMessage, bucketName);
     if (!pdf.body) throw new Error(errorMessage);
     const actualSize = Number(pdf.headers.get("content-length"));
-    if (streamOnly || (Number.isSafeInteger(actualSize) && actualSize > 0 && actualSize <= MAX_STREAMED_PDF_BYTES)) {
+    if (mustStream || (Number.isSafeInteger(actualSize) && actualSize > 0 && actualSize <= MAX_STREAMED_PDF_BYTES)) {
       if (grantExpiresAt !== undefined && grantExpiresAt <= Date.now()) {
         await pdf.body.cancel().catch(() => undefined);
         throw createNotFoundAuthzError();
@@ -402,11 +428,23 @@ export async function storedPdfResponse({
         .replace(/['()*]/g, (character) => "%" + character.charCodeAt(0).toString(16).toUpperCase());
       // Undici can cancel an unlocked fetch body when its Response is collected.
       // Lock the stream before signing rechecks access and Next starts writing it.
-      const body = pdf.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>());
+      let transform: TransformStream<Uint8Array, Uint8Array>;
+      if (expectedSha256 !== undefined) {
+        const hasUnencodedLength = pdf.headers.has("content-length") && !pdf.headers.has("content-encoding");
+        if (byteSize === null || (hasUnencodedLength && actualSize !== byteSize)) {
+          await pdf.body.cancel().catch(() => undefined);
+          throw new Error(errorMessage);
+        }
+        transform = verifiedPdfStream(byteSize, expectedSha256, errorMessage);
+      } else {
+        transform = new TransformStream<Uint8Array, Uint8Array>();
+      }
+      const body = pdf.body.pipeThrough(transform);
       return new Response(body, {
         headers: {
           ...headers, "content-type": contentType, "x-content-type-options": "nosniff",
           "content-disposition": `${disposition}; filename*=UTF-8''${name}`,
+          ...(expectedSha256 !== undefined && { "content-length": String(byteSize) }),
         },
       });
     }

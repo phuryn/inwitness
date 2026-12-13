@@ -44,7 +44,8 @@ export default async function RenderPreviewPage({ params, searchParams }: {
                 })}</p>
               </header>
               <div className="hb-cols-main">
-                <PreviewPages pdfUrl={path + "/pdf"} pageCount={visible.page_count} />
+                <PreviewPages key={visible.id} pdfUrl={path + "/pdf"} pageCount={visible.page_count}
+                  roles={visible.roles} fields={visible.fields} />
                 <div className="hb-stack">
                   <Card labelledBy="preview-roles">
                     <div className="hb-stack-sm">
@@ -55,11 +56,19 @@ export default async function RenderPreviewPage({ params, searchParams }: {
                             <h3 className="hb-strong">{role.label}</h3>
                             {role.kind === "copy" ? <p className="hb-meta">{t("mcpPreview.copy")}</p> : (
                               <ul className="hb-stack-xs">
-                                {visible.fields.filter(({ signerId }) => signerId === role.id).map((field) => (
-                                  <li className="hb-meta" key={field.id}>
-                                    {t("mcpPreview.fieldPage", { field: field.label, page: field.rect.page })}
-                                  </li>
-                                ))}
+                                {visible.fields.filter(({ signerId }) => signerId === role.id).map((field) => {
+                                  const type = t(`editor.fieldType.${field.type}`);
+                                  const details = {
+                                    type, page: field.rect.page,
+                                    requirement: t(field.required ? "mcpPreview.required" : "mcpPreview.optional"),
+                                  };
+                                  return (
+                                    <li className="hb-meta" key={field.id}>
+                                      {field.label === type ? t("mcpPreview.fieldTypePage", details)
+                                        : t("mcpPreview.fieldPage", { ...details, field: field.label })}
+                                    </li>
+                                  );
+                                })}
                               </ul>
                             )}
                           </li>

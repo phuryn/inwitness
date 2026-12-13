@@ -78,7 +78,12 @@ function parseSource(source: string): DocumentResult<AgreementMarkdown> {
     const blockLine = bodyStart + (block.map?.[0] ?? 0);
     if (block.type === "thead_open") inTableHeader = true;
     if (block.type === "thead_close") inTableHeader = false;
-    if (block.type === "agreement_keep_open") keepLines.push(blockLine);
+    if (block.type === "agreement_keep_open") {
+      if (keepLines.length) {
+        issues.push(error("INVALID_KEEP_TOGETHER", "Keep-together blocks cannot be nested.", blockLine));
+      }
+      keepLines.push(blockLine);
+    }
     if (block.type === "agreement_keep_close" && keepLines.pop() === undefined) {
       issues.push(error("INVALID_KEEP_TOGETHER", "Remove this closing ::: or insert a matching :::keep-together before it.", blockLine));
     }

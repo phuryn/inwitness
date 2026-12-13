@@ -85,7 +85,7 @@ After bearer verification, the server checks the method, request origin and medi
 
 The Markdown tools receive source, variable values and requested page numbers for renders, and a render ID, people, optional message and deadline, and a retry ID for sends. The render report includes the signed-in member's sender name and email, the preview link, the title, role and field labels, and diagnostics that can quote source text. The PNG content items carry the agreement pages with substituted values. Inwitness discards the original Markdown after processing and records a SHA-256 hash of the source. A render expires after 30 minutes. The scheduled job removes the staged PDF and render record after expiry. Workspace closure also erases the render record and queues cleanup of the staged PDF. A send copies the PDF into the agreement's own storage and that copy follows normal agreement retention. The public privacy notice lists the reply fields for all six tools. [Agent connections privacy notice](https://inwitness.app/privacy#agent-connections)
 
-Run the local browser preview check with `node node_modules/@playwright/test/cli.js test -c playwright.mcp-preview.config.ts`. It uses local fixtures for Clerk and Supabase, prints the Markdown through Chromium, and saves both screenshots under `test-results/mcp-preview/`.
+Run the local browser preview check with `node node_modules/@playwright/test/cli.js test -c playwright.mcp-preview.config.ts`. It uses local fixtures for Clerk and Supabase, prints the Markdown through Chromium, and saves screenshots of both pages in light and dark under `test-results/mcp-preview/`.
 
 | Client or distribution | Status | Last verified |
 | --- | --- | --- |

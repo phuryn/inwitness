@@ -232,7 +232,7 @@ it("sends an MCP template once, replays its receipt, and refuses changed or inco
     const incompleteValues: Record<string, string>[] = [{}, { rate: "   " }];
     for (const values of incompleteValues) {
       await expect(send(values)).rejects.toMatchObject({
-        code: "agreement_input", message: en["templates.mcpValuesRequired"],
+        code: "sender_value_required", message: en["templates.mcpValuesRequired"],
       });
       expect((await agreements()).rows).toEqual([]);
       expect((await receipts()).rows).toEqual([]);
@@ -342,7 +342,24 @@ it("sends the stored bytes as a workspace colleague and shares a committed-send 
       request_id: randomUUID(), render_id: renderId, deadline_days: 14, message: "Please review and sign.",
       people: { signer, records: { name: "Records Person", email: "records@example.test" } },
     };
-    const sendDocument = (request_id: string) => tools.send_document.run({ auth, headers }, { ...input, request_id });
+    // A sent render refuses a new request, so each new request sends its own render of the same bytes.
+    const renders = new Map([[input.request_id, renderId]]);
+    const renderFor = async (request_id: string) => {
+      const known = renders.get(request_id);
+      if (known) return known;
+      const id = randomUUID();
+      const freshPath = stagedPath(auth.workspaceId, id, "pdf");
+      objectPaths.add(freshPath);
+      expect((await bucket.upload(freshPath, bytes, { contentType: "application/pdf", upsert: false })).error).toBeNull();
+      const fresh = await adminDb.rpc("register_mcp_document_render", {
+        p_render: { ...definition, id, intent_hash: sha256(Buffer.from(id)) }, p_lifetime_seconds: RENDER_LIFETIME_SECONDS,
+      });
+      expect(fresh.error).toBeNull();
+      renders.set(request_id, id);
+      return id;
+    };
+    const sendDocument = async (request_id: string) =>
+      tools.send_document.run({ auth, headers }, { ...input, request_id, render_id: await renderFor(request_id) });
     await expect(tools.send_document.run({ auth: foreign, headers }, input)).rejects.toMatchObject({ code: "render_not_found" });
     const first = await sendDocument(input.request_id);
     const sent = await readAgreement(first.agreement_id, auth, profile(auth));
@@ -354,6 +371,8 @@ it("sends the stored bytes as a workspace colleague and shares a committed-send 
     const persisted = await bucket.download(`${auth.workspaceId}/${sent.document.id}/frozen.pdf`);
     expect(persisted.error).toBeNull();
     expect(Buffer.from(await persisted.data!.arrayBuffer())).toEqual(Buffer.from(bytes));
+    await expect(tools.send_document.run({ auth, headers }, { ...input, request_id: randomUUID() }))
+      .rejects.toMatchObject({ code: "render_already_sent" });
 
     const { id: template_id } = await fixture({ auth, signInOrder: true });
     const sendTemplate = (request_id: string) => tools.send_from_template.run({ auth, headers }, {

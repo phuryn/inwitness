@@ -1,13 +1,26 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { PdfPageCanvas } from "@/components/pdf/PdfPageCanvas";
+import { ReadonlyPdfField } from "@/components/pdf/ReadonlyPdfField";
 import { useSharedPdfDocument } from "@/components/pdf/useSharedPdfDocument";
 import { Button } from "@/components/ui/Button";
 import { t } from "@/i18n";
+import type { RenderedPageMetrics } from "@/lib/pdf/viewer";
+import type { McpDocumentRenderRow } from "@/lib/supabase/types";
 
-export function PreviewPages({ pdfUrl, pageCount }: { pdfUrl: string; pageCount: number }) {
+const signerColors = [1, 2, 3, 4] as const;
+
+export function PreviewPages({ pdfUrl, pageCount, roles, fields }: Pick<McpDocumentRenderRow, "roles" | "fields"> & {
+  pdfUrl: string;
+  pageCount: number;
+}) {
   const [page, setPage] = useState(1);
+  const [metrics, setMetrics] = useState<RenderedPageMetrics | null>(null);
+  const renderedPage = metrics?.pageNumber === page ? metrics : null;
+  const signers = new Map(roles.filter(({ kind }) => kind === "signer").map(({ id, label }, index) => [
+    id, { label, colorSlot: signerColors[index % signerColors.length] },
+  ]));
   const pdf = useSharedPdfDocument(pdfUrl, async () => {
     const response = await fetch(pdfUrl, { cache: "no-store" });
     if (response.status === 410) throw new Error(t("mcpPreview.unavailable"));
@@ -23,9 +36,23 @@ export function PreviewPages({ pdfUrl, pageCount }: { pdfUrl: string; pageCount:
         </div>
       )}
       <div className="hb-pdf-stage">
-        <div className="hb-pdf-page-box">
+        <div className="hb-pdf-page-box" style={renderedPage ? { "--hb-pdf-scale": renderedPage.scale } as CSSProperties : undefined}>
           <PdfPageCanvas pdfDoc={pdf.doc} docStatus={pdf.status} docError={pdf.error} pageNumber={page}
-            fitWidth="fill" ariaLabel={t("pdf.pageAriaLabel", { page })} />
+            fitWidth="fill" ariaLabel={t("pdf.pageAriaLabel", { page })} onPageRendered={setMetrics} />
+          {renderedPage && (
+            <div className="hb-pdf-overlay hb-pdf-overlay-readonly" aria-hidden="true">
+              {fields.filter(({ rect }) => rect.page === page).map(({ id, rect, signerId }) => {
+                const signer = signers.get(signerId);
+                if (!signer) return null;
+                return (
+                  <ReadonlyPdfField key={id} rect={rect} scale={renderedPage.scale} colorSlot={signer.colorSlot}
+                    pageSize={{ width: renderedPage.widthPt, height: renderedPage.heightPt }}>
+                    {signer.label}
+                  </ReadonlyPdfField>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
     </div>

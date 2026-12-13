@@ -233,6 +233,14 @@ it("keeps a bare company domain in the title", () => {
   expect(parsed(header.replace("Agreement", "Acme.com Agreement") + signature).title).toBe("Acme.com Agreement");
 });
 
+it("rejects a nested keep-together opener on its source line", () => {
+  const result = parse(source(`:::keep-together\n\n:::keep-together\n${signature}\n:::\n\n:::`));
+  expect(result.model).toBeNull();
+  expect(result.issues).toContainEqual({
+    severity: "error", code: "INVALID_KEEP_TOGETHER", line: 8, message: "Keep-together blocks cannot be nested.",
+  });
+});
+
 it.each(["рау.com/verify", "żółć.pl/login", "пример.рф/login", "acme.com:8080"])(
   "refuses international or port-only links in invitation titles (%s)",
   (link) => expectIssue(header.replace("Agreement", `Agreement at ${link}`) + signature, "TITLE_HAS_LINK", 2),

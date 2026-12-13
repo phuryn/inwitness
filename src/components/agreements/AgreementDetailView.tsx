@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useState } from "react";
 import { PdfPageCanvas } from "@/components/pdf/PdfPageCanvas";
+import { ReadonlyPdfField } from "@/components/pdf/ReadonlyPdfField";
 import { useSharedPdfDocument } from "@/components/pdf/useSharedPdfDocument";
 import { AppShell } from "@/components/shell/AppShell";
 import { CompletionDownloadLinks } from "@/components/agreements/CompletionDownloadLinks";
@@ -57,7 +58,6 @@ import {
 } from "@/lib/domain/rules";
 import {
   A4_PAGE_SIZE_PT,
-  pdfRectToViewportRect,
   type PdfPageSize,
 } from "@/lib/pdf/geometry";
 import { computeFieldTextFit } from "@/lib/pdf/fit";
@@ -757,11 +757,6 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
                   <div className="hb-pdf-overlay" aria-hidden="true">
                     {!agreementsRepo.getSignedPdfBytes && completedPageFields.map((field) => {
                       const owner = signerMap.get(field.signerId);
-                      const vp = pdfRectToViewportRect(
-                        field.rect,
-                        currentPageSize,
-                        renderScale
-                      );
                       const style = owner?.adoptedStyle ?? "script";
                       const sigClass =
                         style === "serif"
@@ -778,17 +773,8 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
                           : null;
 
                       return (
-                        <div
-                          key={field.id}
-                          className="hb-placed-field hb-placed-field-readonly"
-                          data-signer={owner ? String(owner.colorSlot) : "1"}
-                          style={{
-                            left: `${vp.left}px`,
-                            top: `${vp.top}px`,
-                            width: `${vp.width}px`,
-                            height: `${vp.height}px`,
-                          }}
-                        >
+                        <ReadonlyPdfField key={field.id} rect={field.rect} pageSize={currentPageSize}
+                          scale={renderScale} colorSlot={owner?.colorSlot ?? 1}>
                           {field.type === "signature" ||
                           field.type === "initials" ? (
                             field.committedStrokes
@@ -809,7 +795,7 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
                               {displayText}
                             </span>
                           )}
-                        </div>
+                        </ReadonlyPdfField>
                       );
                     })}
                   </div>
@@ -1171,15 +1157,13 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
                   {completedPageFields.map((field) => {
                     if (!field.filledAt || (field.type !== "signature" && field.type !== "initials")) return null;
                     const owner = signerMap.get(field.signerId);
-                    const vp = pdfRectToViewportRect(field.rect, currentPageSize, renderScale);
                     return (
-                      <div key={field.id} className="hb-placed-field hb-placed-field-readonly"
-                        data-signer={String(owner?.colorSlot ?? 1)}
-                        style={{ left: vp.left, top: vp.top, width: vp.width, height: vp.height }}>
+                      <ReadonlyPdfField key={field.id} rect={field.rect} pageSize={currentPageSize}
+                        scale={renderScale} colorSlot={owner?.colorSlot ?? 1}>
                         <SignatureStampPreview rect={field.rect} type={field.type} strokes={field.committedStrokes}
                           style={owner?.adoptedStyle} text={formatStampedFieldText(field)}
                           mark={t("pdf.auditMark", { code: agreement.code })} />
-                      </div>
+                      </ReadonlyPdfField>
                     );
                   })}
                 </div>
