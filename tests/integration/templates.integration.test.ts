@@ -343,7 +343,7 @@ it("sends the stored bytes as a workspace colleague and shares a committed-send 
       people: { signer, records: { name: "Records Person", email: "records@example.test" } },
     };
     // A sent render refuses a new request, so each new request sends its own render of the same bytes.
-    const renders = new Map([[input.request_id, renderId]]);
+    const renders = new Map<string, string>([[input.request_id, renderId]]);
     const renderFor = async (request_id: string) => {
       const known = renders.get(request_id);
       if (known) return known;
