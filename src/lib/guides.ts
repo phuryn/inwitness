@@ -275,7 +275,9 @@ export const guides: readonly Guide[] = [
         ],
       },
     ],
-    controls: {},
+    controls: {
+      openMenu: { label: "common.openMenu", file: "src/components/shell/AppShell.tsx" },
+    },
     numbers: {
       recentMin: mcpToolLimits.recentMin,
       recentMax: mcpToolLimits.recentMax,
