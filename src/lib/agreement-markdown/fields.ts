@@ -88,6 +88,8 @@ export function readField(
   }
   if (required !== undefined && required !== "true" && required !== "false") {
     issues.push(error("INVALID_FIELD_TAG", "Set required=true or required=false.", line));
+  } else if (required === "false" && (fieldType === "signature" || fieldType === "initials")) {
+    issues.push(error("FIELD_CANNOT_BE_OPTIONAL", "Signature and initials fields are always filled when the signer finishes. Move optional content to a separate agreement or use a checkbox or text field.", line));
   }
   if (!sizes.some((allowed) => allowed === size)) {
     issues.push(error("INVALID_FIELD_TAG", "Set size=sm, size=md, size=lg, or size=full.", line));

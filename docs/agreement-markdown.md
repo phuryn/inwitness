@@ -59,7 +59,7 @@ Role and variable ids match `[a-z][a-z0-9_]{0,31}` and are unique within their o
 
 ## Fields
 
-Write `[[type role=signer_id id=field-id label="Field label" required=true size=md]]`. Separate attributes with spaces and keep each tag on one line. Only `role` is required. Assign fields to signer roles. `required` defaults to `true`. `label` defaults to the field type's display name. Double-quote a custom label and escape `"` and `\` with a backslash inside it.
+Write `[[type role=signer_id id=field-id label="Field label" required=true size=md]]`. Separate attributes with spaces and keep each tag on one line. Only `role` is required. Assign fields to signer roles. `required` defaults to `true`. Signature and initials fields are always required and are filled when the signer finishes. `label` defaults to the field type's display name. Double-quote a custom label and escape `"` and `\` with a backslash inside it.
 
 Explicit field ids match `[a-z][a-z0-9_-]{0,63}` and must be unique. Omitted ids are allocated in body order as `field_1`, `field_2`, and so on, skipping explicit ids. Set explicit ids to preserve field identity across edits that add or reorder fields.
 
@@ -97,7 +97,7 @@ Issues include `code`, `severity`, `message` and a 1-based `line` when the sourc
 | `SIGNER_ROLE_REQUIRED` | Error | Declare at least one signer role. |
 | `UNDECLARED_ROLE` | Error | Declare the role or use a declared signer id. |
 | `COPY_ROLE_FIELD` | Error | Assign the field to a signer. |
-| `SIGNER_MISSING_REQUIRED_SIGNATURE` | Error | Give the signer a signature field with `required=true` or omit `required`. |
+| `SIGNER_MISSING_REQUIRED_SIGNATURE` | Error | Give the signer a signature field. |
 | `UNDECLARED_VARIABLE` | Error | Declare the variable or remove the extra placeholder or supplied value. |
 | `UNUSED_VARIABLE` | Warning | Use the placeholder in the body or remove the declaration. |
 | `MISSING_VALUE` | Error | Supply nonblank text for the required variable. |
@@ -106,6 +106,7 @@ Issues include `code`, `severity`, `message` and a 1-based `line` when the sourc
 | `UNKNOWN_FIELD_TYPE` | Error | Replace the type with one from the field table. |
 | `UNKNOWN_FIELD_ATTRIBUTE` | Error | Remove the attribute or use a supported attribute. |
 | `INVALID_FIELD_TAG` | Error | Correct the field syntax or place the page break on its own top-level line. |
+| `FIELD_CANNOT_BE_OPTIONAL` | Error | Omit `required` or set `required=true` on a signature or initials field. Move optional content to a separate agreement or use a `checkbox` or `text` field. |
 | `DUPLICATE_FIELD_ID` | Error | Change or omit one of the repeated ids. |
 | `IMAGE_NOT_SUPPORTED` | Error | Remove the image or replace it with text. |
 | `INVALID_KEEP_TOGETHER` | Error | Match the opener and closer and move any page break outside the group. |

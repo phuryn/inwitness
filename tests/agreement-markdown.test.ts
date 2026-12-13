@@ -67,7 +67,7 @@ describe("valid agreement Markdown", () => {
 
   it("defaults to A4, parallel signing, and the declared dimensions for all ten field types", () => {
     const types = ["signature", "initials", "full_name", "email", "company", "job_title", "date_signed", "date", "text", "checkbox"];
-    const fields = types.map((type) => `[[${type} role=x${type === "signature" ? "" : " required=false"}]]`);
+    const fields = types.map((type, index) => `[[${type} role=x required=${index < 2}]]`);
     const model = parsed(source(fields.join("\n\n")));
     const print = printed(model);
     expect(model.signInOrder).toBe(false);
@@ -77,7 +77,14 @@ describe("valid agreement Markdown", () => {
       ["company", "md", 240, 40], ["job_title", "md", 240, 40], ["date_signed", "sm", 184, 40], ["date", "sm", 184, 40],
       ["text", "md", 240, 40], ["checkbox", "sm", 36, 36],
     ]);
-    expect(print.expectedFields.every(({ required }, index) => required === (index === 0))).toBe(true);
+    expect(print.expectedFields.every(({ required }, index) => required === (index < 2))).toBe(true);
+  });
+
+  it("renders both signatures as required when their tags omit required", () => {
+    const { expectedFields } = printed(parsed(source(`${signature}\n${signature}`)));
+    expect(expectedFields.map(({ type, required }) => ({ type, required }))).toEqual([
+      { type: "signature", required: true }, { type: "signature", required: true },
+    ]);
   });
 
   it("assigns stable ids in order and skips explicit ids declared later", () => {
@@ -132,6 +139,15 @@ describe("valid agreement Markdown", () => {
 });
 
 describe("source issues", () => {
+  it.each(["signature", "initials"])("refuses an optional %s on its source line even with a required signature", (type) => {
+    const result = parse(source(`${signature}\n[[${type} role=x required=false]]`));
+    expect(result.model).toBeNull();
+    expect(result.issues).toEqual([{
+      code: "FIELD_CANNOT_BE_OPTIONAL", severity: "error", line: 7,
+      message: expect.stringMatching(/always filled when the signer finishes.*separate agreement.*checkbox or text/),
+    }]);
+  });
+
   it.each<{ name: string; input: string; code: IssueCode; line: number }>([
     { name: "missing frontmatter", input: `# Agreement\n${signature}`, code: "FRONTMATTER_MISSING", line: 1 },
     { name: "unclosed frontmatter", input: "---\ntitle: Agreement", code: "FRONTMATTER_INVALID", line: 1 },
@@ -143,7 +159,7 @@ describe("source issues", () => {
     { name: "copy-only document", input: source().replace("label: Signer", "label: Signer, kind: copy"), code: "SIGNER_ROLE_REQUIRED", line: 3 },
     { name: "undeclared role", input: source(`Preamble\n[[text role=ghost]]\n${signature}`), code: "UNDECLARED_ROLE", line: 7 },
     { name: "field for a copy role", input: source(`${signature}\n[[text role=c]]`).replace("}\n---", "}\n  - { id: c, label: Counsel, kind: copy }\n---"), code: "COPY_ROLE_FIELD", line: 8 },
-    { name: "missing required signature", input: source("[[signature role=x required=false]]"), code: "SIGNER_MISSING_REQUIRED_SIGNATURE", line: 4 },
+    { name: "missing required signature", input: source("[[initials role=x]]"), code: "SIGNER_MISSING_REQUIRED_SIGNATURE", line: 4 },
     { name: "undeclared variable", input: source(`Preamble\n{{unknown}}\n${signature}`), code: "UNDECLARED_VARIABLE", line: 7 },
     { name: "unknown field type", input: source(`${signature}\n[[dropdown role=x]]`), code: "UNKNOWN_FIELD_TYPE", line: 7 },
     { name: "unknown field attribute", input: source("[[signature role=x width=300]]"), code: "UNKNOWN_FIELD_ATTRIBUTE", line: 6 },

@@ -91,7 +91,7 @@ export function parse(source: string): DocumentResult<AgreementMarkdown> {
               assignedIds.set(field.id, line);
             }
           }
-          if (field.type === "signature" && field.required) signatures.add(field.role);
+          if (field.type === "signature") signatures.add(field.role);
           pending.push({ token, field });
           break;
         }
@@ -113,7 +113,7 @@ export function parse(source: string): DocumentResult<AgreementMarkdown> {
   }
   for (const { role, line } of metadata.roles.values()) {
     if (role.kind === "signer" && !signatures.has(role.id)) {
-      issues.push(error("SIGNER_MISSING_REQUIRED_SIGNATURE", `Add [[signature role=${role.id}]] or mark an existing signature for that role required=true.`, line));
+      issues.push(error("SIGNER_MISSING_REQUIRED_SIGNATURE", `Add a signature for this signer with [[signature role=${role.id}]].`, line));
     }
   }
   for (const variable of variables.values()) {

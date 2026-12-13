@@ -14,12 +14,16 @@ export default function PrivacyPage() {
     <LegalSection heading="privacy.membersHeading" paragraphs={["privacy.account", "privacy.workspace", "privacy.access"]} />
     <section id="agent-connections" aria-labelledby="agent-connections-heading">
       <h2 id="agent-connections-heading">{t("privacy.mcpHeading")}</h2>
-      <LegalSection paragraphs={["privacy.mcpAccess", "privacy.mcpMetadata", "privacy.keepMcp", "privacy.mcpReplies"]} />
+      <LegalSection paragraphs={[
+        "privacy.mcpAccess", "privacy.mcpDocumentAccess", "privacy.mcpMetadata", "privacy.keepMcp", "privacy.keepMcpRenders", "privacy.mcpReplies",
+      ]} />
       <ul>
         <li data-agent-reply="list_recent_agreements"><code>list_recent_agreements</code> {t("privacy.mcpRecentFields")}</li>
         <li data-agent-reply="get_agreement"><code>get_agreement</code> {t("privacy.mcpProgressFields")}</li>
         <li data-agent-reply="list_templates"><code>list_templates</code> {t("privacy.mcpTemplateFields")}</li>
         <li data-agent-reply="send_from_template"><code>send_from_template</code> {t("privacy.mcpSendFields")}</li>
+        <li data-agent-reply="render_document"><code>render_document</code> {t("privacy.mcpRenderFields")}</li>
+        <li data-agent-reply="send_document"><code>send_document</code> {t("privacy.mcpSendFields")}</li>
         <li data-agent-reply="tool_error">{t("privacy.mcpToolError")} <span>{t("privacy.mcpErrorFields")}</span></li>
         <li data-agent-reply="tool_envelope">{t("privacy.mcpToolEnvelope")} <span>{t("privacy.mcpEnvelopeFields")}</span></li>
         <li data-agent-reply="rpc_error">{t("privacy.mcpRpcError")} <span>{t("privacy.mcpRpcFields")}</span></li>

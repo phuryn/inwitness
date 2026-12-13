@@ -48,7 +48,8 @@ it.each([["composerIcon", 512], ["logo", 1024]] as const)("ships a square %s ras
   expect(image).toMatchObject({ format: "png", width: size, height: size });
 });
 
-it("keeps the submitted review cases equal to the routing eval and the submitted tools available", () => {
+it("keeps the four submitted tools in the routing cases while OpenAI reviews version 1.0.0", () => {
+  // OpenAI is reviewing version 1.0.0, so its frozen package and routing cases cover the original four tools.
   const { test_cases, execution } = JSON.parse(readFileSync(new URL("../evals/chatgpt-plugin/cases.json", import.meta.url), "utf8"));
   expect(listing.review.test_cases).toEqual(test_cases);
   expect(test_cases.positive).toHaveLength(5);
@@ -59,8 +60,11 @@ it("keeps the submitted review cases equal to the routing eval and the submitted
     for (const name of entry.tools_triggered.split(", ")) named.add(name);
   }
   expect([...named].sort()).toEqual(submittedTools);
-  expect(served).toEqual([...submittedTools, "render_document", "send_document"].sort());
   expect(execution.P5.resume).toBe("P4");
+});
+
+it("serves the four submitted tools plus render_document and send_document", () => {
+  expect(served).toEqual([...submittedTools, "render_document", "send_document"].sort());
 });
 
 it("names exactly the submitted tools in the agreement skill", () => {

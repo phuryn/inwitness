@@ -450,6 +450,7 @@ The parties agree to these terms.
 | Buyer |
 |---|
 | [[signature role=buyer id=buyer-signature]] |
+| [[signature role=buyer id=buyer-acknowledgment]] |
 :::
 `;
 const renderedInputs = {
@@ -461,10 +462,12 @@ const renderedRow: McpDocumentRenderRow = {
   title: "Example agreement", paper: "a4", sign_in_order: true,
   source_sha256: "source", pdf_sha256: "pdf", intent_hash: "intent", byte_size: 100, page_count: 2,
   roles: [{ id: "buyer", label: "Buyer", kind: "signer" }, { id: "records", label: "Records", kind: "copy" }],
-  fields: [{
-    id: "buyer-signature", type: "signature", signerId: "buyer", label: "Signature", required: true,
-    rect: { page: 2, x: 50, y: 180, width: 198, height: 45 },
-  }],
+  fields: [
+    { id: "buyer-signature", type: "signature", signerId: "buyer", label: "Signature", required: true,
+      rect: { page: 2, x: 50, y: 180, width: 198, height: 45 } },
+    { id: "buyer-acknowledgment", type: "signature", signerId: "buyer", label: "Signature", required: true,
+      rect: { page: 2, x: 50, y: 120, width: 198, height: 45 } },
+  ],
   warnings: [],
 };
 
@@ -477,10 +480,12 @@ async function seedRenderer(withAnchor = true) {
   const page = pdf.addPage([594, 800]);
   page.drawText("Closing clause");
   if (withAnchor) {
-    page.node.set(PDFName.of("Annots"), pdf.context.obj([pdf.context.obj({
-      Type: "Annot", Subtype: "Link", Rect: [50, 180, 248, 225],
-      A: { S: "URI", URI: PDFString.of("https://field.invalid/buyer-signature") },
-    })]));
+    page.node.set(PDFName.of("Annots"), pdf.context.obj(renderedRow.fields.map(({ id, rect: { x, y, width, height } }) =>
+      pdf.context.obj({
+        Type: "Annot", Subtype: "Link", Rect: [x, y, x + width, y + height],
+        A: { S: "URI", URI: PDFString.of(`https://field.invalid/${id}`) },
+      }),
+    )));
   }
   const bytes = await pdf.save();
   const chromium = vi.fn(async () => new Response(new Uint8Array(bytes)));
@@ -552,6 +557,10 @@ function seedToolResults() {
 const toolArgs = {
   list_recent_agreements: {}, get_agreement: { agreement_id: agreementId }, list_templates: {}, send_from_template: inputs,
 };
+const allToolArgs = {
+  ...toolArgs, render_document: { source }, send_document: renderedInputs,
+} satisfies Record<keyof typeof tools, object>;
+
 it("publishes six complete tool contracts and checks them against the real route handlers and released FAQ", async () => {
   seedToolResults();
   await seedRenderer();
@@ -590,9 +599,8 @@ it("publishes six complete tool contracts and checks them against the real route
     const writes = name === "send_from_template" || name === "send_document";
     expect(entry.annotations).toEqual({ title: entry.title, readOnlyHint: !writes, destructiveHint: writes,
       openWorldHint: writes, idempotentHint: true });
-    const args = { ...toolArgs, render_document: { source }, send_document: renderedInputs };
     if (name === "send_document") seedRenderedSend();
-    const { result } = await call(name, args[name]);
+    const { result } = await call(name, allToolArgs[name]);
     expect(z.fromJSONSchema(entry.outputSchema).safeParse(result.structuredContent).success).toBe(true);
     expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
     expect(result.content[0].text).not.toContain("signer@example.test");
@@ -671,38 +679,49 @@ function leaves(value: unknown, path = ""): string[] {
 
 it("matches every client-visible reply leaf to the marked privacy passage and exposes no secrets", async () => {
   seedToolResults();
+  await seedRenderer();
   const observed = new Map<string, Set<string>>();
   function record(group: string, value: unknown) {
     if (!observed.has(group)) observed.set(group, new Set());
     for (const leaf of leaves(value)) observed.get(group)!.add(leaf);
   }
+  function recordToolResult(name: string, reply: Awaited<ReturnType<typeof call>>) {
+    const { response, ...body } = reply;
+    expect(response.status, name).toBe(200);
+    const { structuredContent, ...result } = body.result;
+    expect(JSON.parse(result.content[0].text)).toEqual(structuredContent);
+    record(name, structuredContent);
+    record("tool_envelope", { ...body, result: { ...result, structuredContent: null } });
+    expect(JSON.stringify(body)).not.toMatch(/sb_secret_|sk_(?:live|test)_|eyJ[A-Za-z0-9_-]+\.|@example\.test|internal-(?:member|document)|copy-hidden-signer|defaultPerson|token_hash|download_url/i);
+    return structuredContent;
+  }
   const credentialWords = /\b(?:password|passcode|secret|api[ _-]?key|token|otp|mfa|credential)\b/i;
   expect(instructions).not.toMatch(credentialWords);
-  for (const entry of listTools().filter(({ name }) => name in toolArgs)) {
-    expect(entry.description).not.toMatch(credentialWords);
-    expect(JSON.stringify(entry.inputSchema).replace(/_/g, " ")).not.toMatch(credentialWords);
-    const { response, ...reply } = await call(entry.name, toolArgs[entry.name as keyof typeof toolArgs]);
-    expect(response.status).toBe(200);
-    const { structuredContent, ...result } = reply.result;
-    expect(JSON.parse(result.content[0].text)).toEqual(structuredContent);
-    record(entry.name, structuredContent);
-    record("tool_envelope", { ...reply, result: { ...result, structuredContent: null } });
-    expect(JSON.stringify(reply)).not.toMatch(/sb_secret_|sk_(?:live|test)_|eyJ[A-Za-z0-9_-]+\.|@example\.test|internal-(?:member|document)|copy-hidden-signer|defaultPerson|token_hash|download_url/i);
+  const listed = listTools();
+  expect(listed.map(({ name }) => name).sort()).toEqual(Object.keys(allToolArgs).sort());
+  for (const { name, description, inputSchema } of listed) {
+    expect(description).not.toMatch(credentialWords);
+    expect(JSON.stringify(inputSchema).replace(/_/g, " ")).not.toMatch(credentialWords);
+    if (name === "send_document") seedRenderedSend();
+    const structuredContent = recordToolResult(name, await call(name, allToolArgs[name as keyof typeof allToolArgs]));
     for (const output of structuredContent.agreements ?? [structuredContent]) {
       if ("url" in output) expect(output.url).toBe(origin + "/agreements/" + agreementId);
     }
-    if (entry.name === "get_agreement") {
+    if (name === "get_agreement") {
       expect(structuredContent.signers).toEqual([
         { name: "Example Person", status: "opened", opened_at: at, signed_at: null, can_sign_next: true },
         { name: "Example Person", status: "signed", opened_at: null, signed_at: at, can_sign_next: false },
       ]);
     }
   }
+  const failedRender = recordToolResult("render_document", await call("render_document", { source: "Missing frontmatter" }));
+  expect(failedRender.issues).toEqual([{ code: "FRONTMATTER_MISSING", severity: "error", message: expect.any(String), line: 1 }]);
   mocks.agreement.mockRejectedValue(createNotFoundAuthzError());
   mocks.pause.mockRejectedValue(new AgreementInputError("Sending limit reached.", "daily_recipient_limit"));
   mocks.recent.mockRejectedValue(new Error(hidden));
   mocks.templates.mockRejectedValue(new Error(hidden));
-  for (const [name, args] of Object.entries(toolArgs)) {
+  mocks.budget.mockImplementation(async (name) => ({ data: name === "spend_mcp_render_budget" ? 43 : 0, error: null }));
+  for (const [name, args] of Object.entries(allToolArgs)) {
     const { response, ...reply } = await call(name, args);
     expect(response.status).toBe(200);
     expect(reply.result.isError).toBe(true);
@@ -789,7 +808,10 @@ it("returns the checked signing PDF report and PNGs and reuses the same render f
   expect(report).toEqual({
     render_id: expect.any(String), expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
     title: renderedRow.title, page_count: 2, roles: renderedRow.roles,
-    fields: [{ id: "buyer-signature", type: "signature", role: "buyer", label: "Signature", required: true, page: 2 }],
+    fields: [
+      { id: "buyer-signature", type: "signature", role: "buyer", label: "Signature", required: true, page: 2 },
+      { id: "buyer-acknowledgment", type: "signature", role: "buyer", label: "Signature", required: true, page: 2 },
+    ],
     warnings: [{ code: "UNUSED_VARIABLE", line: 8, message: expect.any(String), severity: "warning" }],
   });
   expect(result.content[0]).toEqual({ type: "text", text: JSON.stringify(report) });
