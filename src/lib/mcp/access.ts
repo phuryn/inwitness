@@ -3,9 +3,9 @@ import "server-only";
 import { createHmac, createPublicKey, verify, type KeyObject } from "node:crypto";
 import { isClerkAPIResponseError } from "@clerk/nextjs/errors";
 import { z } from "zod";
-import { AuthzError } from "@/lib/auth/errors";
-import { requireWorkspaceAccess } from "@/lib/auth/guards";
+import { hasPermission } from "@/lib/auth/permissions";
 import { getOAuthClerkClient, type VerifiedMemberAuth } from "@/lib/auth/session";
+import { ensureWorkspace } from "@/lib/auth/workspace";
 import { getServerEnv } from "@/lib/env";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { mcpResource } from "./metadata";
@@ -129,32 +129,47 @@ export async function admitMcpCaller(
   onAdmission();
   if (!organizationId) throw new McpError(403, "organization_required", "Choose an organization when connecting Inwitness.");
 
-  const workspace = await db.from("workspaces").select("id, timezone")
-    .eq("clerk_org_id", organizationId).maybeSingle();
-  if (workspace.error) throw authorizationUnavailable();
-  if (!workspace.data) throw new McpError(403, "organization_not_found", "Open Inwitness in this organization before connecting.");
-  const workspaceId = workspace.data.id;
-
+  const { organizations } = getOAuthClerkClient();
   let orgRole: string | undefined;
   try {
-    const { data } = await getOAuthClerkClient().organizations.getOrganizationMembershipList({
+    const { data } = await organizations.getOrganizationMembershipList({
       organizationId, userId: [userId], limit: 1,
     });
     orgRole = data.find((membership) => membership.publicUserData?.userId === userId)?.role;
   } catch (error) {
     if (!isClerkAPIResponseError(error) || error.status !== 404) throw authorizationUnavailable();
   }
-
-  const identity = {
-    kind: "active", clerkUserId: userId, clerkOrgId: organizationId,
-    orgRole: orgRole ?? "", workspaceId, workspaceTimezone: workspace.data.timezone,
-  } as const;
-  try {
-    requireWorkspaceAccess(workspaceId, { ...identity, memberId: "" }, "agreements:send");
-  } catch (error) {
-    if (!(error instanceof AuthzError)) throw error;
+  if (!orgRole || !hasPermission(orgRole, "agreements:send")) {
     throw new McpError(403, "forbidden", "You need permission to send agreements in this organization.");
   }
+
+  const lookup = await db.from("workspaces").select("id, timezone")
+    .eq("clerk_org_id", organizationId).maybeSingle();
+  if (lookup.error) throw authorizationUnavailable();
+  let workspace = lookup.data;
+  if (!workspace) {
+    let provisioned;
+    try {
+      const { createdBy } = await organizations.getOrganization({ organizationId });
+      if (createdBy) provisioned = await ensureWorkspace(db, organizationId, createdBy);
+    } catch {
+      throw authorizationUnavailable();
+    }
+    if (!provisioned) throw authorizationUnavailable();
+    if (provisioned === "closing") {
+      throw new McpError(403, "workspace_closing", "This organization's workspace is closed.");
+    }
+    if (provisioned === "limit-reached") {
+      throw new McpError(403, "workspace_creation_limit",
+        "The account that created this organization has reached its limit of new Inwitness organizations.");
+    }
+    workspace = provisioned;
+  }
+
+  const workspaceId = workspace.id;
+  const identity = {
+    kind: "active", clerkUserId: userId, clerkOrgId: organizationId, orgRole, workspaceId, workspaceTimezone: workspace.timezone,
+  } as const;
   await spendMcpBudget("actor", opaqueKey("workspace-actor", workspaceId + ":" + userId));
   await spendMcpBudget("workspace", opaqueKey("workspace", workspaceId));
 

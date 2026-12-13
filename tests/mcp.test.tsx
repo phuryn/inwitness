@@ -42,6 +42,7 @@ let testTime = Date.parse(at);
 
 const mocks = vi.hoisted(() => ({
   jwks: vi.fn(), member: vi.fn(), budget: vi.fn(), log: vi.fn(), workspace: vi.fn(),
+  organization: vi.fn(), workspaceMember: vi.fn(), ensureWorkspace: vi.fn(), ensureWorkspaceMember: vi.fn(),
   profile: vi.fn(), recent: vi.fn(), agreement: vi.fn(), templates: vi.fn(), start: vi.fn(), send: vi.fn(),
   receipt: vi.fn(), pause: vi.fn(), agreementRow: vi.fn(), after: [] as (() => Promise<void>)[],
 }));
@@ -50,7 +51,10 @@ vi.mock("next/server", async (importOriginal) => ({
   after: (work: () => Promise<void>) => mocks.after.push(work),
 }));
 vi.mock("@/lib/auth/session", () => ({
-  getOAuthClerkClient: () => ({ jwks: { getJwks: mocks.jwks }, organizations: { getOrganizationMembershipList: mocks.member } }),
+  getOAuthClerkClient: () => ({
+    jwks: { getJwks: mocks.jwks },
+    organizations: { getOrganizationMembershipList: mocks.member, getOrganization: mocks.organization },
+  }),
   getMemberProfile: mocks.profile,
   getInvitationSenderProfile: mocks.profile,
 }));
@@ -61,7 +65,11 @@ vi.mock("@/lib/data/real/agreements", () => ({
 vi.mock("@/lib/data/real/templates", () => ({ listTemplateInputs: mocks.templates }));
 vi.mock("@/lib/supabase/server", () => ({
   getSupabaseAdmin: () => ({
-    rpc: mocks.budget,
+    rpc(name: string, args: object) {
+      if (name === "ensure_workspace") return mocks.ensureWorkspace(args);
+      if (name === "ensure_workspace_member") return mocks.ensureWorkspaceMember(args);
+      return mocks.budget(name, args);
+    },
     from(table: string) {
       if (table === "mcp_call_log") return { insert: mocks.log };
       const criteria: Record<string, string> = {};
@@ -71,7 +79,7 @@ vi.mock("@/lib/supabase/server", () => ({
           if (table === "workspaces") return mocks.workspace(criteria);
           if (table === "mcp_send_requests") return mocks.receipt(criteria);
           if (table === "agreements") return mocks.agreementRow(criteria);
-          return { data: { id: "member" }, error: null };
+          return mocks.workspaceMember(criteria);
         },
       };
       return { select: () => query };
@@ -117,7 +125,9 @@ beforeEach(() => {
   })) vi.stubEnv(key, value);
   mocks.jwks.mockResolvedValue({ keys: [jwk] });
   mocks.workspace.mockResolvedValue({ data: { id: "workspace", timezone: "UTC" }, error: null });
+  mocks.workspaceMember.mockResolvedValue({ data: { id: "member" }, error: null });
   mocks.member.mockResolvedValue({ data: [{ role: "org:member", publicUserData: { userId: "user_example" } }] });
+  mocks.organization.mockResolvedValue({ createdBy: "user_creator" });
   mocks.budget.mockResolvedValue({ data: 0, error: null });
   mocks.receipt.mockResolvedValue({ data: null, error: null });
   mocks.log.mockResolvedValue({ error: null });
@@ -260,20 +270,89 @@ it("discards ChatGPT request metadata and remains strict about tool arguments", 
   expect(observed).not.toMatch(/openai\/|_meta|[Hh]int|en-XA|123\.456|12\.345/);
 });
 
-it("never provisions a missing workspace, and limits admission before membership lookups", async () => {
+it("provisions a missing workspace for a member with sending permission", async () => {
   mocks.workspace.mockResolvedValue({ data: null, error: null });
-  const missing = await POST(request("POST", rpc("ping")));
-  expect(missing.status).toBe(403);
-  expect(await missing.json()).toMatchObject({ error: {
-    code: "organization_not_found", message: expect.stringContaining("Open Inwitness"),
+  mocks.ensureWorkspace.mockResolvedValue({ data: { id: "new-workspace", timezone: "UTC" }, error: null });
+  mocks.workspaceMember.mockResolvedValue({ data: null, error: null });
+  mocks.ensureWorkspaceMember.mockResolvedValue({ data: { id: "new-member" }, error: null });
+  mocks.recent.mockResolvedValue([]);
+
+  const { response, result } = await call("list_recent_agreements");
+  expect(response.status).toBe(200);
+  expect(result.structuredContent).toEqual({ agreements: [] });
+  expect(mocks.organization).toHaveBeenCalledExactlyOnceWith({ organizationId: "org_example" });
+  expect(mocks.ensureWorkspace).toHaveBeenCalledExactlyOnceWith({
+    p_clerk_org_id: "org_example", p_created_by: "user_creator",
+  });
+  expect(mocks.budget.mock.calls.map(([name, args]) => [name, args.p_scope])).toEqual([
+    ["spend_mcp_budget", "admission"], ["spend_mcp_budget", "actor"], ["spend_mcp_budget", "workspace"],
+  ]);
+  expect(mocks.ensureWorkspaceMember).toHaveBeenCalledExactlyOnceWith({
+    p_workspace_id: "new-workspace", p_clerk_user_id: "user_example",
+  });
+  expect(mocks.recent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    workspaceId: "new-workspace", workspaceTimezone: "UTC", memberId: "new-member",
+  }), undefined, 20, undefined);
+  await Promise.all(mocks.after.map((work) => work()));
+  expect(JSON.stringify([mocks.log.mock.calls, vi.mocked(console.info).mock.calls]))
+    .not.toMatch(/org_example|user_example|user_creator|new-workspace|new-member/);
+});
+
+it.each([
+  { caller: "a non-member", memberships: [] },
+  { caller: "a member without sending permission", memberships: [{ role: "org:viewer", publicUserData: { userId: "user_example" } }] },
+])("refuses $caller before provisioning a workspace", async ({ memberships }) => {
+  mocks.workspace.mockResolvedValue({ data: null, error: null });
+  mocks.member.mockResolvedValue({ data: memberships });
+  const response = await POST(request("POST", rpc("ping")));
+  expect(response.status).toBe(403);
+  expect(await response.json()).toEqual({ error: {
+    code: "forbidden", message: "You need permission to send agreements in this organization.",
   } });
+  expect(mocks.organization).not.toHaveBeenCalled();
+  expect(mocks.ensureWorkspace).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["PT410", "workspace_closing", "This organization's workspace is closed."],
+  ["PT429", "workspace_creation_limit", "The account that created this organization has reached its limit of new Inwitness organizations."],
+])("refuses workspace provisioning with %s", async (rpcCode, code, message) => {
+  mocks.workspace.mockResolvedValue({ data: null, error: null });
+  mocks.ensureWorkspace.mockResolvedValue({ data: null, error: { code: rpcCode } });
+  const response = await POST(request("POST", rpc("ping")));
+  expect(response.status).toBe(403);
+  expect(await response.json()).toEqual({ error: { code, message } });
+  expect(mocks.ensureWorkspaceMember).not.toHaveBeenCalled();
+});
+
+it("returns a retryable outage when the workspace creation RPC fails", async () => {
+  mocks.workspace.mockResolvedValue({ data: null, error: null });
+  mocks.ensureWorkspace.mockResolvedValue({ data: null, error: { code: "XX000" } });
+  const response = await POST(request("POST", rpc("ping")));
+  expect(response.status).toBe(503);
+  expect(await response.json()).toMatchObject({ error: { code: "authorization_unavailable" } });
+  expect(mocks.ensureWorkspace).toHaveBeenCalledOnce();
+  expect(mocks.ensureWorkspaceMember).not.toHaveBeenCalled();
+});
+
+it.each(["fails", "has no creator"])("returns a retryable outage when the Clerk organization lookup %s", async (outcome) => {
+  mocks.workspace.mockResolvedValue({ data: null, error: null });
+  if (outcome === "fails") mocks.organization.mockRejectedValue(new Error("network"));
+  else mocks.organization.mockResolvedValue({});
+  const response = await POST(request("POST", rpc("ping")));
+  expect(response.status).toBe(503);
+  expect(await response.json()).toMatchObject({ error: { code: "authorization_unavailable" } });
+  expect(mocks.ensureWorkspace).not.toHaveBeenCalled();
+});
+
+it("limits admission before membership lookups", async () => {
   mocks.budget.mockResolvedValueOnce({ data: 12, error: null });
   const limited = await POST(request("POST", rpc("ping")));
   expect(limited.status).toBe(429);
   expect(limited.headers.get("retry-after")).toBe("12");
   expect(mocks.member).not.toHaveBeenCalled();
   expect(mocks.budget.mock.calls.map(([name, args]) => [name, args.p_scope])).toEqual([
-    ["spend_mcp_budget", "admission"], ["spend_mcp_budget", "admission"],
+    ["spend_mcp_budget", "admission"],
   ]);
 });
 

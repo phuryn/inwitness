@@ -11,6 +11,7 @@ import { clerkLogoUrl } from "@/lib/domain/workspace-identity";
 import { getServerEnv } from "@/lib/env";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { WorkspaceMemberRow, WorkspaceRow } from "@/lib/supabase/types";
+import { ensureWorkspace } from "./workspace";
 
 /** The OAuth endpoint uses the configured instance without reading browser session data. */
 export function getOAuthClerkClient() {
@@ -104,13 +105,10 @@ async function resolveWorkspaceAndMember(
   let member = lookup.data?.workspace_members[0];
   if (!workspace) {
     const org = await getClerkOrganization(clerkOrgId);
-    const result = await supabase.rpc("ensure_workspace", {
-      p_clerk_org_id: clerkOrgId, p_created_by: org.createdBy ?? null,
-    });
-    if (result.error?.code === "PT410") return null;
-    if (result.error?.code === "PT429") return "limit-reached" as const;
-    if (result.error || !result.data) throw new Error("Failed to resolve workspace.");
-    workspace = result.data;
+    const result = await ensureWorkspace(supabase, clerkOrgId, org.createdBy ?? null);
+    if (result === "closing") return null;
+    if (result === "limit-reached") return result;
+    workspace = result;
   }
   if (!member) {
     const result = await supabase.rpc("ensure_workspace_member", {

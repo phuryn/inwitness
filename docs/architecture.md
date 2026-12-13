@@ -49,7 +49,7 @@ Railway runs `web`, the private `gotenberg` service and the email-drain cron in 
 
 Member pages verify their own session. Foreign IDs and absent IDs share a 404. Resource URLs and the mailbox carry noindex metadata. Readiness, health, the internal jobs, the Postmark webhook, and the public signing, download and report routes bypass Clerk. Page, handler and action code enforce authorization.
 
-The [MCP contract](mcp.md) documents `/mcp` and its three OAuth metadata routes. The MCP handler verifies a Clerk OAuth bearer and rechecks the member's role with Clerk before using the workspace and permission checks shared with the app. Discovery and MCP bypass browser session middleware. Template sends share the regular Send transaction, with a receipt committed alongside the send and invitation outbox. Both entry points schedule the invitation attempt with Next.js `after()`.
+The [MCP contract](mcp.md) documents `/mcp` and its three OAuth metadata routes. The MCP handler verifies a Clerk OAuth bearer, spends the admission budget and checks current membership and agreement sending permission. If the selected organization has no workspace, it uses the app's `ensure_workspace` RPC with the Clerk organization's creator and leaves the time zone at its default. Discovery and MCP bypass browser session middleware. Template sends share the regular Send transaction, with a receipt committed alongside the send and invitation outbox. Both entry points schedule the invitation attempt with Next.js `after()`.
 
 ## Data and invariants
 
