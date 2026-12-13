@@ -116,6 +116,14 @@ const budgetMessages = {
 } as const;
 
 export async function admitUpload(workspaceId: string, id: string, conversionSlot = 0) {
+  await checkUploadBudget(workspaceId, id, conversionSlot);
+}
+
+export async function assertUploadAllowed(workspaceId: string) {
+  await checkUploadBudget(workspaceId, null, 0);
+}
+
+async function checkUploadBudget(workspaceId: string, id: string | null, conversionSlot: number) {
   const { error } = await getSupabaseAdmin().rpc("admit_document_upload", {
     p_workspace_id: workspaceId, p_upload_id: id, p_conversion_slot: conversionSlot,
   });

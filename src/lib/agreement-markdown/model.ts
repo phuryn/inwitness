@@ -3,6 +3,8 @@ import type { FieldType } from "@/lib/data/types";
 
 export type IssueCode =
   | "FRONTMATTER_MISSING" | "FRONTMATTER_INVALID" | "UNKNOWN_KEY" | "LIMIT_EXCEEDED"
+  | "TITLE_HAS_LINK" | "MARKDOWN_INVALID" | "PLACEHOLDER_LIMIT" | "PAGE_BREAK_LIMIT"
+  | "EXPANDED_TEXT_LIMIT" | "EXPANDED_LINE_BREAK_LIMIT" | "ISSUES_TRUNCATED"
   | "DUPLICATE_ROLE_ID" | "SIGNER_ROLE_REQUIRED" | "UNDECLARED_ROLE" | "COPY_ROLE_FIELD"
   | "SIGNER_MISSING_REQUIRED_SIGNATURE" | "UNDECLARED_VARIABLE" | "UNUSED_VARIABLE"
   | "MISSING_VALUE" | "INVALID_VALUE" | "VALUE_TOO_LONG" | "UNKNOWN_FIELD_TYPE"
@@ -58,6 +60,7 @@ interface AgreementMarkdownDocument {
   variables: readonly Variable[];
   fields: readonly ExpectedField[];
   body: readonly Token[];
+  bodyLineBreaks: number;
 }
 
 export interface AgreementMarkdown extends AgreementMarkdownDocument {

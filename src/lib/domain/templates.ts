@@ -20,10 +20,12 @@ const signerField = z.object({
 });
 const valueField = z.object({ id, rect, label: line });
 export const senderValueSchema = valueField.extend({ value: z.string().trim().max(255).refine((value) => !/\p{Cc}/u.test(value)) });
+export const MAX_TEMPLATE_ROLES = 100;
+export const MAX_TEMPLATE_SENDER_FIELDS = 1000;
 export const templateDefinitionSchema = z.object({
-  roles: z.array(z.object({ id, label: line, kind: z.enum(["signer", "copy"]), defaultPerson: person.optional() })).max(100),
+  roles: z.array(z.object({ id, label: line, kind: z.enum(["signer", "copy"]), defaultPerson: person.optional() })).max(MAX_TEMPLATE_ROLES),
   fields: z.array(signerField).max(1000),
-  values: z.array(valueField).max(1000),
+  values: z.array(valueField).max(MAX_TEMPLATE_SENDER_FIELDS),
   signInOrder: z.boolean(),
 }).superRefine(({ roles, fields, values }, ctx) => {
   const signers = new Set(roles.filter(({ kind }) => kind === "signer").map((role) => role.id));

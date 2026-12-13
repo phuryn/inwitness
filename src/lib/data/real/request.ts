@@ -64,6 +64,10 @@ export class AgreementInputError extends Error {
 export class SampleLimitError extends AgreementInputError {}
 export class SendRequestExistsError extends Error {}
 
+export function mcpSendLimitError(retryAt?: string) {
+  return new AgreementInputError("This workspace reached the MCP send limit. Try again after the retry interval.", "mcp_send_limit", retryAt);
+}
+
 export function checkDb(error: { code?: string; message: string; details?: string } | null) {
   if (!error) return;
   if (error.code === "PT404") throw createNotFoundAuthzError();
@@ -87,7 +91,7 @@ export function checkDb(error: { code?: string; message: string; details?: strin
     } catch {
       // The refusal remains actionable if the reset time is unavailable.
     }
-    throw new AgreementInputError("This workspace reached the MCP send limit. Try again after the retry interval.", error.message, retryAt);
+    throw mcpSendLimitError(retryAt);
   }
   if (error.code === "PT429" && error.message === "completed_copy_already_requested") {
     throw new AgreementInputError(t("proof.copyDuplicate"));

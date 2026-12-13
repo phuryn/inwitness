@@ -6,17 +6,22 @@ import { getInvitationSenderProfile, getMemberProfile, type MemberProfile, type 
 import {
   assertSendingNotPaused, listRecentPersonalAgreements, readAgreementProgress, sendMemberDraft, startRenderedDraft, startTemplateDraft,
 } from "@/lib/data/real/agreements";
-import { AgreementInputError, SendRequestExistsError } from "@/lib/data/real/request";
+import { AgreementInputError, checkDb, mcpSendLimitError, SendRequestExistsError } from "@/lib/data/real/request";
 import { listTemplateInputs } from "@/lib/data/real/templates";
 import { defaultSigningSchedule, MAX_SCHEDULE_DAYS } from "@/lib/domain/agreement-schedule";
+import { MAX_TEMPLATE_ROLES, MAX_TEMPLATE_SENDER_FIELDS } from "@/lib/domain/templates";
+import { webLink } from "@/lib/domain/web-link";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { McpError, opaqueKey } from "./access";
+import { boundedRecord } from "./bounded-record";
 import { MCP_RENDER_LIMIT, readDocumentRender, renderDocument, renderInput, renderOutput, RENDER_LIFETIME_SECONDS } from "./document-render";
 import { mcpResource, workspaceScope } from "./metadata";
 
 const authoringInstructions = "Write the agreement in Inwitness Markdown. When converting an existing agreement, keep every word, number and date unchanged. Give fields explicit ids and put the closing clause and signature table together in one :::keep-together block.";
 const previewInstructions = "Call render_document, review the report and preview pages, and edit the source to fix any issues. Request the remaining pages with preview_pages. Show the user the pages and recipients for confirmation before calling send_document.";
-const sendLimits = "The two MCP send tools share a limit of 5 sends per workspace in any 10 minutes. Leave web links out of message.";
+const MCP_SEND_LIMIT = 5;
+const MCP_SEND_WINDOW_MS = 10 * 60_000;
+const sendLimits = "The two MCP send tools share a limit of 5 sends per workspace in any 10 minutes. Leave web links out of message and people's names.";
 export const instructions = [
   "Use these tools for Inwitness agreements and templates. Answer general e-signature questions without calling a tool. List personal agreements or check signing progress. For a template send, list workspace templates for role and field IDs and confirm people and values with the user.",
   authoringInstructions, previewInstructions,
@@ -48,16 +53,20 @@ const agreement = z.object({
 });
 const sendResult = z.object({ agreement_id: z.string(), url: z.string(), sent_at: z.string() });
 const sendPerson = z.strictObject({
-  name: z.string().trim().min(1).max(mcpToolLimits.nameLength).describe("Full name of the person assigned to this role."),
+  name: z.string().max(mcpToolLimits.nameLength).trim().min(1).describe("Full name of the person assigned to this role."),
   email: z.email().trim().max(mcpToolLimits.emailLength).describe("Email address that should receive the invitation or signed copy."),
 });
 const roleKey = z.string().min(1).max(mcpToolLimits.templateIdLength);
 const receiptInput = z.strictObject({
   request_id: z.uuid().describe("Generate one UUID for this send. Reuse it with identical inputs when retrying."),
   template_id: z.uuid().describe("Template ID from list_templates."),
-  people: z.record(roleKey, sendPerson.describe("The person assigned to a template role."))
+  people: boundedRecord(roleKey, sendPerson.describe("The person assigned to a template role."), MAX_TEMPLATE_ROLES)
     .describe("Map every role_id from list_templates to a person, including copy roles."),
-  values: z.record(z.string().min(1).max(mcpToolLimits.templateIdLength), z.string().trim().max(mcpToolLimits.valueLength).describe("Text to place on the signing PDF."))
+  values: boundedRecord(
+    z.string().min(1).max(mcpToolLimits.templateIdLength),
+    z.string().max(mcpToolLimits.valueLength).trim().describe("Text to place on the signing PDF."),
+    MAX_TEMPLATE_SENDER_FIELDS,
+  )
     .describe("Provide non-empty text for every sender field_id from list_templates."),
   message: z.string().trim().max(mcpToolLimits.messageLength).optional().describe("Optional note included in signing invitations."),
   deadline_days: z.number().int().min(mcpToolLimits.deadlineMin).max(mcpToolLimits.deadlineMax).optional()
@@ -66,7 +75,7 @@ const receiptInput = z.strictObject({
 type SendInput = z.infer<typeof receiptInput>;
 const sendDocumentInput = receiptInput.omit({ template_id: true, values: true }).extend({
   render_id: z.uuid().describe("Live render_id from render_document in this workspace."),
-  people: z.record(roleKey, sendPerson.describe("The person assigned to a rendered role."))
+  people: boundedRecord(roleKey, sendPerson.describe("The person assigned to a rendered role."), MAX_TEMPLATE_ROLES)
     .describe("Map every role id from render_document to a person, including copy roles."),
   message: receiptInput.shape.message.describe("Optional note included in signing invitations. Leave out web links."),
 });
@@ -90,9 +99,17 @@ function sendReceipt(id: string, sentAt: string) {
   return { agreement_id: id, url: agreementUrl(id), sent_at: sentAt };
 }
 
-const webLink = /\b(?:(?:https?|ftp):[^\s<>]+|[a-z][a-z\d+.-]*:\/\/[^\s<>]+|www\.[\p{L}\p{N}-]+|(?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,63}(?::\d+)?[/?#])/iu;
 type DraftStarter = (profile: MemberProfile, request: { id: string; intentHash: string; message: string }) =>
   Promise<{ id: string; revision?: number }>;
+
+async function assertMcpSendWindow(workspace: string) {
+  // Match the Send RPC's descending order and rolling window. Its locked check handles races.
+  const { data, error } = await getSupabaseAdmin().from("mcp_send_requests").select("sent_at")
+    .eq("workspace_id", workspace).gt("sent_at", new Date(Date.now() - MCP_SEND_WINDOW_MS).toISOString())
+    .order("sent_at", { ascending: false }).range(MCP_SEND_LIMIT - 1, MCP_SEND_LIMIT - 1).maybeSingle();
+  checkDb(error);
+  if (data?.sent_at) throw mcpSendLimitError(new Date(Date.parse(data.sent_at) + MCP_SEND_WINDOW_MS).toISOString());
+}
 
 async function sendWithReceipt(
   { auth, headers }: ToolContext, input: Pick<SendInput, "request_id" | "people" | "message" | "deadline_days">,
@@ -119,12 +136,16 @@ async function sendWithReceipt(
   let receipt = await readReceipt();
   if (receipt?.sent_at) return sendReceipt(receipt.agreement_id, receipt.sent_at);
   if (webLink.test(message)) throw new McpError(400, "message_has_link", "Remove web links from message and try again.");
+  if (Object.values(input.people).some(({ name }) => webLink.test(name))) {
+    throw new McpError(400, "name_has_link", "Remove web links from people's names and try again.");
+  }
   try {
     await assertSendingNotPaused(auth.workspaceId);
-    const start = await prepare();
+    if (!receipt) await assertMcpSendWindow(auth.workspaceId);
     const profile = await getInvitationSenderProfile(auth);
     if (!receipt) {
       try {
+        const start = await prepare();
         const draft = await start(profile, { id: requestId, intentHash, message });
         if (draft.revision === undefined) throw new Error("Draft did not return its revision.");
         receipt = { agreement_id: draft.id, draft_revision: draft.revision, intent_hash: intentHash, sent_at: null };
@@ -251,7 +272,7 @@ export const tools = {
     "Preview agreement Markdown",
     [
       authoringInstructions, previewInstructions,
-      "Start with YAML between --- lines. Use title, optional paper (a4 or letter), signing_order (boolean), roles (a list of id, label and optional kind signer or copy), and optional variables (id mapped to label, multiline, required and default). Insert variable text with {{id}}.",
+      "Start with YAML between --- lines. Use title (without web links), optional paper (a4 or letter), signing_order (boolean), roles (a list of id, label and optional kind signer or copy), and optional variables (id mapped to label, multiline, required and default). Insert variable text with {{id}}.",
       'Put [[type role=signer_id id=field-id label="Field label" required=true size=md]] in body text or a table body row. Use signature, initials, full_name, email, company, job_title, date_signed, date, text or checkbox for type. Sizes are sm, md, lg and full. Each signer needs a required signature. Open :::keep-together and close ::: on their own lines. Put [[page-break]] on its own line outside the block.',
       `A successful render is kept for ${RENDER_LIFETIME_SECONDS / 60} minutes and returns PNG previews, role and field IDs, and warnings. Source or layout issues are reported for correction. Each workspace can call this tool ${MCP_RENDER_LIMIT} times in any 10 minutes.`,
     ].join(" "),
@@ -262,7 +283,7 @@ export const tools = {
     [
       "Send the stored PDF and its fields from render_document, and queue invitations using your workspace's sending allowance. Supply one person for every signer and copy role.",
       "Show the user the pages and recipients for confirmation first.",
-      "Use a live render from this workspace. Retry the same send with the same request_id and inputs.",
+      "Use a live render from this workspace for a new send. Retry the same send with the same request_id and inputs.",
       sendLimits,
     ].join(" "),
     sendDocumentInput, sendResult, sendDocument, true,

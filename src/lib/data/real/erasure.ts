@@ -128,8 +128,17 @@ export async function sweepExpiredDocumentRenders() {
   const { data, error } = await db.from("mcp_document_renders").select("id, workspace_id")
     .lte("expires_at", now).order("expires_at").limit(500);
   checkDb(error);
-  if (!data?.length) return;
-  const removed = await documentBucket().remove(data.map(({ id, workspace_id }) => stagedPath(workspace_id, id, "pdf")));
-  checkDb(removed.error);
-  checkDb((await db.from("mcp_document_renders").delete().lte("expires_at", now).in("id", data.map(({ id }) => id))).error);
+  const rows = data ?? [];
+  const failures: unknown[] = [];
+  for (let offset = 0; offset < rows.length; offset += 50) {
+    const batch = rows.slice(offset, offset + 50);
+    try {
+      const removed = await documentBucket().remove(batch.map(({ id, workspace_id }) => stagedPath(workspace_id, id, "pdf")));
+      checkDb(removed.error);
+      checkDb((await db.from("mcp_document_renders").delete().lte("expires_at", now).in("id", batch.map(({ id }) => id))).error);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length) throw new AggregateError(failures, "Could not sweep all expired renders.");
 }

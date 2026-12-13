@@ -15,7 +15,7 @@ Claude users add Inwitness from [Claude's connector directory](https://claude.ai
 
 For a template send, confirm the people and values. For a Markdown agreement, follow the [Inwitness Markdown reference](agreement-markdown.md), review the render report and pages, and fix issues in the source. Show the user every page and the recipients for confirmation before sending. Call `render_document` with the same source and values and new `preview_pages` to see additional pages from the same PDF. Keep the closing clause and signature table together in a `:::keep-together` block and set explicit field IDs.
 
-`send_document` copies the exact checked PDF bytes and uses the stored title, role order and field rectangles. It assigns people the same way a template does, with the role ID as the signer ID each field points to. A render belongs to the workspace for 30 minutes and any admitted member of that workspace can send it. A missing, foreign or expired render gets the same unavailable response. A committed request still returns its receipt after the render expires.
+`send_document` copies the exact checked PDF bytes and uses the stored title, role order and field rectangles. It assigns people the same way a template does, with the role ID as the signer ID each field points to. A render belongs to the workspace for 30 minutes and any admitted member of that workspace can send it. A new send with a missing, foreign or expired render gets the same unavailable response. A retry with an existing draft uses the saved draft after render expiry. A committed request returns its receipt.
 
 Both send tools use the app's draft and Send functions, validation, sending pause, allowances, recipient budget and email outbox. When Send fails after draft creation, the original draft is available in Inwitness. Retry with the same `request_id` and identical inputs to resume or retrieve the committed receipt. A changed intent under an existing `request_id` returns `request_conflict`. Use a new request ID for a different send. A draft edited or removed in the app may require finishing the work there.
 
@@ -36,7 +36,7 @@ Every tool advertises Clerk OAuth with `user:org:read` for the selected organiza
 
 ## Transport and refusals
 
-The server accepts stateless JSON-RPC POST requests on MCP 2025-11-25 and 2025-06-18 with application/json as the content type and both application/json and text/event-stream in Accept. The request body limit is 3 MiB including JSON encoding and variable values. No session identifier is issued and replies use JSON. Browser requests must be same-origin. A native client authenticates with its bearer.
+The server accepts stateless JSON-RPC POST requests on MCP 2025-11-25 and 2025-06-18 with application/json as the content type and both application/json and text/event-stream in Accept. The request body limit is 3,072,000 bytes including JSON encoding and variable values. No session identifier is issued and replies use JSON. Browser requests must be same-origin. A native client authenticates with its bearer.
 
 - HTTP errors carry an error object with code and message. A 401 points to the path-specific protected-resource document in WWW-Authenticate. Workspace creation returns 403 `workspace_closing` if the workspace is closed or 403 `workspace_creation_limit` if the organization creator has reached their allowance. Authorization or provisioning outages return 503 `authorization_unavailable`.
 - JSON-RPC errors cover malformed requests, unknown methods and tools, and invalid arguments. Request parameter metadata is ignored. Tool arguments are validated against their schemas.
@@ -44,9 +44,10 @@ The server accepts stateless JSON-RPC POST requests on MCP 2025-11-25 and 2025-0
 
 Limits use fixed one-minute windows, with 90 admission attempts per verified user before a membership lookup, 30 admitted requests per member per workspace, and 60 per workspace across OAuth clients. The workspace's agreement and address quotas also apply to sending.
 
-- Both send tools share a rolling limit of five committed MCP sends per workspace in any ten minutes. Failed sends and receipt replays leave the count unchanged. A limit refusal gives the retry interval.
-- Each workspace can call `render_document` 30 times in any rolling ten minutes, including corrections and additional preview pages. A limit refusal gives the retry interval. Staging a new render and copying it to the agreement file path each use the shared upload and storage allowance.
-- A `message` on either send tool must omit web links, including URLs, `www.` addresses and bare addresses with a path such as `example.com/terms`.
+- Both send tools share a rolling limit of five committed MCP sends per workspace in any ten minutes. A full window returns `mcp_send_limit` and the retry interval before starting a new draft. Send checks the window again in its transaction. Failed sends and receipt replays leave the count unchanged.
+- Each workspace can call `render_document` 30 times in any rolling ten minutes, including corrections and additional preview pages. A limit refusal gives the retry interval. A sending pause also blocks rendering. A cache miss checks the upload allowance before rendering. Staging a new render and copying it to the agreement file path each use the shared upload and storage allowance.
+- Both send tools accept up to 100 people, with role IDs up to 128 characters, names up to 255 and email addresses up to 254. A template send accepts up to 1,000 values with keys up to 128 characters and text up to 255. See the [Markdown reference](agreement-markdown.md) for render values and issue limits.
+- Leave web links out of Markdown titles, send messages and people's names. Links include schemed URLs, `www.` addresses and addresses with a path, query or fragment, including IPv4 and Punycode hosts. Bare company domains such as `acme.com` are allowed. A link produces `TITLE_HAS_LINK`, `message_has_link` or `name_has_link` depending on where it appears.
 
 ## Clerk OAuth configuration
 

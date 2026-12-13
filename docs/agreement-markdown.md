@@ -37,17 +37,17 @@ In an [MCP client](mcp.md), call `render_document` with the source and values. F
 
 ## Frontmatter
 
-Begin on line 1 with `---`, write a YAML mapping, and close with `---` on its own line. Use YAML 1.2 strings, booleans, mappings and lists. Quote text that YAML might read as a number or boolean. Omit anchors, aliases and explicit tags. Use only these keys.
+Begin on line 1 with `---`, write a YAML mapping, and close with `---` on its own line. Keep the YAML between the delimiters to 65,536 UTF-8 bytes after line ending normalization and at most eight nested mappings or lists, including the root. Use YAML 1.2 strings, booleans, mappings and lists. Quote text that YAML might read as a number or boolean. Omit anchors, aliases and explicit tags. Use only these keys.
 
 | Key | Rule |
 |---|---|
-| `title` | Required. Nonblank single-line text up to 255 characters. |
+| `title` | Required. Nonblank single-line text up to 255 characters. Leave out web links because the title appears in signing invitations. Bare domain names such as `acme.com` are allowed. |
 | `paper` | `a4` (default) or `letter`. |
 | `signing_order` | Boolean. Default `false`. When `true`, signer roles follow declaration order. |
 | `roles` | List of 1–100 roles with `id`, `label` and optional `kind`. Kind is `signer` (default) or `copy`. Include 1–50 signers and at most 50 copy roles. Every signer needs a required signature. |
 | `variables` | Optional mapping of up to 50 variable ids to objects with `label`, `multiline` (default `false`), `required` (default `true`) and optional string `default`. |
 
-Role and variable ids match `[a-z][a-z0-9_]{0,31}` and are unique within their own list or mapping. Labels follow the same text rules as `title`. Supply variable values by id. Required variables referenced in the body need a nonblank value or default. An omitted optional variable with no default becomes empty text. An explicit value takes precedence over a default. Keep single-line values to 255 characters and multiline values to 4,000. Remove control characters and use LF or CRLF for multiline breaks.
+Role and variable ids match `[a-z][a-z0-9_]{0,31}` and are unique within their own list or mapping. Labels are nonblank single-line text up to 255 characters. Supply variable values by id. Required variables referenced in the body need a nonblank value or default. An omitted optional variable with no default becomes empty text. An explicit value takes precedence over a default. Keep single-line values to 255 characters and multiline values to 4,000. Remove control characters and use LF or CRLF for multiline breaks. The MCP values object accepts up to 50 entries, keys from 1 to 32 characters and strings up to 8,000 UTF-16 code units before normalization. The raw limit allows CRLF and supplementary characters within the 4,000-character limit.
 
 ## Body
 
@@ -56,6 +56,7 @@ Role and variable ids match `[a-z][a-z0-9_]{0,31}` and are unique within their o
 - Use `{{id}}` in body text, including headings and table cells. Values are literal text, including line breaks for multiline values. Write headings, Markdown and field tags in the source itself. Frontmatter, field attributes, link destinations and code are literal with respect to placeholders. Escape an opening brace or bracket with a backslash to print a literal marker in body text.
 - Put `:::keep-together` and its closing `:::` on their own top-level lines. Use it for short groups such as a signature table. Put `[[page-break]]` on its own top-level line outside these groups.
 - Keep the source within 102,400 UTF-8 bytes and 100 fields. Keep combined list and block quote nesting below 32, counting each list level twice.
+- Use at most 1,000 placeholder occurrences and 100 explicit page breaks. After substitution the body may have at most 524,288 UTF-8 bytes of text and 5,000 line breaks. Repeated values count each time they appear. Line breaks in the source body and each substituted value count toward the same limit, including Unicode line and paragraph separators.
 
 ## Fields
 
@@ -85,12 +86,19 @@ To run the Chromium compatibility tests, set `AGREEMENT_RENDER_GOTENBERG_URL` to
 
 ## Issues
 
-Issues include `code`, `severity`, `message` and a 1-based `line` when the source has a corresponding location. A line for a value issue points to the placeholder or its declaration. PDF layout issues name the affected fields where available.
+Issues include `code`, `severity`, `message` and a 1-based `line` when the source has a corresponding location. A line for a value issue points to the placeholder or its declaration. PDF layout issues name the affected fields where available. MCP reports up to 20 issues or warnings. For a longer list it shows the first 19 and a count of the remainder, and keeps at least one error visible when the render fails. Each message is capped at 512 UTF-16 code units.
 
 | Code | Severity | Fix |
 |---|---|---|
 | `FRONTMATTER_MISSING` | Error | Start with `---` and add the YAML frontmatter. |
-| `FRONTMATTER_INVALID` | Error | Fix YAML syntax or the named metadata value. |
+| `FRONTMATTER_INVALID` | Error | Correct the YAML or the named metadata value, shorten the frontmatter to 65,536 UTF-8 bytes, or reduce collection nesting to eight levels. |
+| `TITLE_HAS_LINK` | Error | Remove web links from the title. |
+| `MARKDOWN_INVALID` | Error | Correct or simplify the Markdown body. |
+| `PLACEHOLDER_LIMIT` | Error | Remove repeated placeholders or split the agreement to stay within 1,000 occurrences. |
+| `EXPANDED_TEXT_LIMIT` | Error | Shorten the body or substituted values, or split the agreement to stay within 524,288 UTF-8 bytes of text. |
+| `EXPANDED_LINE_BREAK_LIMIT` | Error | Remove line breaks from the body or multiline values, or split the agreement to stay within 5,000 line breaks. |
+| `PAGE_BREAK_LIMIT` | Error | Remove explicit page breaks or split the agreement to stay within 100 explicit page breaks. |
+| `ISSUES_TRUNCATED` | Warning | Fix the displayed issues and render again to see any remaining issues. |
 | `UNKNOWN_KEY` | Error | Remove the named key or use a supported key. |
 | `LIMIT_EXCEEDED` | Error | Reduce source size, field count, role count, variable count or nesting as indicated. |
 | `DUPLICATE_ROLE_ID` | Error | Give the role a unique id and update its field tags. |

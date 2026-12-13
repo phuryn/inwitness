@@ -440,7 +440,7 @@ export type Database = {
     };
     Functions: {
       spend_mcp_render_budget: {
-        Args: { p_workspace_id: string; p_limit: number };
+        Args: { p_workspace_id: string; p_bucket_key: string; p_limit: number };
         Returns: number;
       };
       register_mcp_document_render: {
@@ -497,7 +497,7 @@ export type Database = {
         Returns: string[];
       };
       admit_document_upload: {
-        Args: { p_workspace_id: string; p_upload_id: string; p_conversion_slot: number };
+        Args: { p_workspace_id: string; p_upload_id: string | null; p_conversion_slot: number };
         Returns: undefined;
       };
       admit_external_email: {

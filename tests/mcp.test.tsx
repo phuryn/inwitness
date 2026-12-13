@@ -17,6 +17,7 @@ import { createNotFoundAuthzError } from "@/lib/auth/errors";
 import { AgreementInputError, checkDb, SendRequestExistsError } from "@/lib/data/real/request";
 import { signerView } from "@/lib/data/real/signing-projection";
 import { templateDefinitionSchema } from "@/lib/domain/templates";
+import { opaqueKey } from "@/lib/mcp/access";
 import { instructions, listTools, tools } from "@/lib/mcp/tools";
 import type { AgreementRow, McpDocumentRenderRow, SignerRow } from "@/lib/supabase/types";
 
@@ -48,7 +49,7 @@ const mocks = vi.hoisted(() => ({
   profile: vi.fn(), recent: vi.fn(), agreement: vi.fn(), templates: vi.fn(), start: vi.fn(), send: vi.fn(),
   receipt: vi.fn(), pause: vi.fn(), agreementRow: vi.fn(), after: [] as (() => Promise<void>)[],
   render: vi.fn(), register: vi.fn(), upload: vi.fn(), remove: vi.fn(), startRendered: vi.fn(),
-  signedUrl: vi.fn(),
+  signedUrl: vi.fn(), uploadBudget: vi.fn(), sendWindow: vi.fn(),
 }));
 vi.mock("next/server", async (importOriginal) => ({
   ...await importOriginal<typeof import("next/server")>(),
@@ -74,21 +75,23 @@ vi.mock("@/lib/supabase/server", () => ({
       if (name === "ensure_workspace") return mocks.ensureWorkspace(args);
       if (name === "ensure_workspace_member") return mocks.ensureWorkspaceMember(args);
       if (name === "register_mcp_document_render") return mocks.register(args);
-      if (name === "admit_document_upload") return { error: null };
+      if (name === "admit_document_upload") return mocks.uploadBudget(args);
       return mocks.budget(name, args);
     },
     storage: { from: () => ({ upload: mocks.upload, remove: mocks.remove, createSignedUrl: mocks.signedUrl }) },
     from(table: string) {
       if (table === "mcp_call_log") return { insert: mocks.log };
       const criteria: Record<string, string> = {};
+      let range: [number, number] | undefined;
       const query = {
         eq(column: string, value: string) { criteria[column] = value; return query; },
         gt(column: string, value: string) { criteria[column + "_after"] = value; return query; },
         order() { return query; },
         limit() { return query; },
+        range(from: number, to: number) { range = [from, to]; return query; },
         maybeSingle() {
           if (table === "workspaces") return mocks.workspace(criteria);
-          if (table === "mcp_send_requests") return mocks.receipt(criteria);
+          if (table === "mcp_send_requests") return range ? mocks.sendWindow(criteria, range) : mocks.receipt(criteria);
           if (table === "mcp_document_renders") return mocks.render(criteria);
           if (table === "agreements") return mocks.agreementRow(criteria);
           return mocks.workspaceMember(criteria);
@@ -142,6 +145,8 @@ beforeEach(() => {
   mocks.organization.mockResolvedValue({ createdBy: "user_creator" });
   mocks.budget.mockResolvedValue({ data: 0, error: null });
   mocks.receipt.mockResolvedValue({ data: null, error: null });
+  mocks.sendWindow.mockResolvedValue({ data: null, error: null });
+  mocks.uploadBudget.mockResolvedValue({ error: null });
   mocks.render.mockResolvedValue({ data: null, error: null });
   mocks.log.mockResolvedValue({ error: null });
   mocks.after.length = 0;
@@ -411,7 +416,7 @@ it("negotiates the transport, bounds streamed bodies, and keeps JSON-RPC errors 
     [{ "content-type": "text/plain" }, 415],
     [{ origin: "https://example.com" }, 403],
   ] as const) expect((await POST(request("POST", ping, token(), headers))).status).toBe(expected);
-  const large = request("POST", "a".repeat(3 * 1024 * 1024));
+  const large = request("POST", "a".repeat(3000 * 1024 - 1));
   expect(large.headers.has("content-length")).toBe(false);
   expect((await POST(large)).status).toBe(413);
   const invalid = await POST(new Request(url, { method: "POST", headers: { ...wire, authorization: "Bearer " + token() }, body: "{" }));
@@ -840,6 +845,10 @@ it("returns the checked signing PDF report and PNGs and reuses the same render f
   expect(selected.content.slice(1)).toEqual([result.content[2], result.content[1]]);
   expect(chromium).toHaveBeenCalledTimes(1);
   expect(mocks.upload).toHaveBeenCalledTimes(1);
+  expect(mocks.uploadBudget.mock.calls.map(([args]) => args.p_upload_id)).toEqual([null, report.render_id]);
+  const [checked, admitted] = mocks.uploadBudget.mock.invocationCallOrder;
+  expect(checked).toBeLessThan(chromium.mock.invocationCallOrder[0]);
+  expect(admitted).toBeGreaterThan(chromium.mock.invocationCallOrder[0]);
 });
 
 it("returns source, value and PDF issues as normal tool results without keeping a render", async () => {
@@ -848,7 +857,7 @@ it("returns source, value and PDF issues as normal tool results without keeping 
   const cases = [
     [{ source: "x".repeat(102_400) }, "FRONTMATTER_MISSING"],
     [{ source: "é".repeat(51_201) }, "LIMIT_EXCEEDED"],
-    [{ source, values: { unused: 4 } }, "INVALID_VALUE"],
+    [{ source, values: { unused: "Invalid\ttext" } }, "INVALID_VALUE"],
     [{ source }, "FIELD_MISSING"],
   ] as const;
   for (const [args, code] of cases) {
@@ -887,8 +896,89 @@ it("refuses a render over the workspace limit before contacting Gotenberg", asyn
   expect(JSON.parse(limited.result.content[0].text)).toEqual({
     error: { code: "mcp_render_limit", message: expect.stringContaining("43 seconds"), retry_after: 43 },
   });
-  expect(mocks.budget).toHaveBeenLastCalledWith("spend_mcp_render_budget", { p_workspace_id: "workspace", p_limit: 30 });
+  expect(mocks.budget).toHaveBeenLastCalledWith("spend_mcp_render_budget", {
+    p_workspace_id: "workspace", p_bucket_key: opaqueKey("workspace", "workspace"), p_limit: 30,
+  });
   expect(chromium).not.toHaveBeenCalled();
+});
+
+it("refuses a paused workspace before checking its render budget, cache or Chromium", async () => {
+  const chromium = await seedRenderer();
+  mocks.pause.mockRejectedValue(new AgreementInputError("Sending paused.", "workspace_sending_paused"));
+  const { result } = await call("render_document", { source });
+  expect(result.isError).toBe(true);
+  expect(JSON.parse(result.content[0].text).error.code).toBe("workspace_sending_paused");
+  expect(mocks.budget.mock.calls.some(([name]) => name === "spend_mcp_render_budget")).toBe(false);
+  expect(mocks.render).not.toHaveBeenCalled();
+  expect(chromium).not.toHaveBeenCalled();
+});
+
+it.each(["daily_upload_limit", "document_storage_limit"])(
+  "checks the %s before invoking Chromium on a cache miss",
+  async (code) => {
+    const chromium = await seedRenderer();
+    mocks.uploadBudget.mockResolvedValueOnce({ error: { code: "PT429", message: code } });
+    const { result } = await call("render_document", { source });
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content[0].text).error).toMatchObject({
+      code: "agreement_input", message: expect.stringContaining(code === "daily_upload_limit" ? "daily upload limit" : "storage limit"),
+    });
+    expect(mocks.uploadBudget).toHaveBeenCalledExactlyOnceWith({
+      p_workspace_id: "workspace", p_upload_id: null, p_conversion_slot: 0,
+    });
+    expect(chromium).not.toHaveBeenCalled();
+    expect(mocks.upload).not.toHaveBeenCalled();
+  },
+);
+
+it("rejects expanded documents before querying the cache or invoking Chromium", async () => {
+  const chromium = await seedRenderer();
+  const textSource = source.replace("label: Unused variable, required: false", "label: Text, multiline: true")
+    + "\n" + "{{unused}} ".repeat(11);
+  const { result } = await call("render_document", { source: textSource, values: { unused: "Text\n".repeat(500) } });
+  expect(result.structuredContent).toMatchObject({ issues: [{ code: "EXPANDED_LINE_BREAK_LIMIT" }] });
+  expect(mocks.render).not.toHaveBeenCalled();
+  expect(chromium).not.toHaveBeenCalled();
+});
+
+it("bounds render issues in both copies of the report", async () => {
+  const values = Object.fromEntries(Array.from({ length: 30 }, (_, index) => [`extra${index}`, "text"]));
+  const { result } = await call("render_document", { source, values });
+  const report = result.structuredContent;
+  expect(report.issues).toHaveLength(20);
+  expect(report.issues[0]).toMatchObject({ code: "UNUSED_VARIABLE" });
+  expect(report.issues[1]).toMatchObject({ code: "UNDECLARED_VARIABLE", message: expect.stringContaining("extra0") });
+  expect(report.issues[18]).toMatchObject({ code: "UNDECLARED_VARIABLE", message: expect.stringContaining("extra17") });
+  expect(report.issues[19]).toMatchObject({ code: "ISSUES_TRUNCATED", message: expect.stringContaining("12 more") });
+  expect(result.content).toEqual([{ type: "text", text: JSON.stringify(report) }]);
+});
+
+it("bounds render value keys, entries and raw string lengths at schema validation", async () => {
+  const entries = Object.fromEntries(Array.from({ length: 51 }, (_, index) => [`extra${index}`, "text"]));
+  for (const values of [entries, { ["a".repeat(33)]: "text" }, { unused: "a".repeat(8001) }, { unused: { text: "value" } }]) {
+    expect((await call("render_document", { source, values })).error).toMatchObject({ code: -32602 });
+  }
+  const schema = listTools().find(({ name }) => name === "render_document")!.inputSchema;
+  expect(schema).toMatchObject({
+    properties: { values: { maxProperties: 50, propertyNames: { maxLength: 32 }, additionalProperties: { maxLength: 8000 } } },
+  });
+});
+
+it("bounds template value entries and both send tools' people entries", async () => {
+  const people = Object.fromEntries(Array.from({ length: 101 }, (_, index) => [`role${index}`, inputs.people.buyer]));
+  const values = Object.fromEntries(Array.from({ length: 1001 }, (_, index) => [`field${index}`, "text"]));
+  expect((await call("send_from_template", { ...inputs, values })).error).toMatchObject({ code: -32602 });
+  expect((await call("send_from_template", { ...inputs, values: { price: "a".repeat(256) } })).error).toMatchObject({ code: -32602 });
+  expect((await call("send_from_template", { ...inputs, values: { ["a".repeat(129)]: "text" } })).error).toMatchObject({ code: -32602 });
+  for (const [name, args] of [["send_from_template", inputs], ["send_document", renderedInputs]] as const) {
+    expect((await call(name, { ...args, people })).error).toMatchObject({ code: -32602 });
+    expect((await call(name, { ...args, people: { ["a".repeat(129)]: inputs.people.buyer } })).error).toMatchObject({ code: -32602 });
+    expect(listTools().find((tool) => tool.name === name)!.inputSchema).toMatchObject({
+      properties: { people: { maxProperties: 100 } },
+    });
+  }
+  expect(mocks.start).not.toHaveBeenCalled();
+  expect(mocks.startRendered).not.toHaveBeenCalled();
 });
 
 it("passes the exact workspace render to the shared draft and Send functions and replays its committed receipt after expiry", async () => {
@@ -916,6 +1006,25 @@ it("passes the exact workspace render to the shared draft and Send functions and
   expect(JSON.parse(changed.content[0].text).error.code).toBe("request_conflict");
   expect(mocks.render).toHaveBeenCalledTimes(1);
   expect(mocks.send).toHaveBeenCalledTimes(1);
+});
+
+it("sends a saved draft using its request ID after the original render expires", async () => {
+  seedRenderedSend();
+  mocks.send.mockImplementationOnce(async () => {
+    const { intentHash } = mocks.startRendered.mock.calls[0][5];
+    mocks.receipt.mockResolvedValue({ data: {
+      agreement_id: agreementId, draft_revision: row.revision, intent_hash: intentHash, sent_at: null,
+    }, error: null });
+    throw new AgreementInputError("Please retry.");
+  });
+  expect((await call("send_document", renderedInputs)).result.isError).toBe(true);
+  vi.setSystemTime(new Date(renderedRow.expires_at));
+  const retry = await call("send_document", renderedInputs);
+  expect(retry.result.structuredContent).toMatchObject({ agreement_id: agreementId });
+  expect(mocks.render).toHaveBeenCalledOnce();
+  expect(mocks.startRendered).toHaveBeenCalledOnce();
+  expect(mocks.send).toHaveBeenCalledTimes(2);
+  expect(mocks.sendWindow).toHaveBeenCalledOnce();
 });
 
 it("refuses unknown, foreign and expired renders with the same actionable message", async () => {
@@ -953,7 +1062,8 @@ it.each([
   seedToolResults();
   seedRenderedSend();
   for (const message of ["See https://example.com.", "Visit HTTP://example.com/x", "Use www.example.com",
-    "See [the terms](example.com/terms).", "Open example.co.uk:8080/path"]) {
+    "See [the terms](example.com/terms).", "Open example.co.uk:8080/path",
+    "Open 192.0.2.1:8080/terms", "Open example.xn--p1ai/terms"]) {
     const { result } = await call(name, { ...args, message });
     expect(JSON.parse(result.content[0].text)).toEqual({
       error: { code: "message_has_link", message: "Remove web links from message and try again." },
@@ -962,6 +1072,55 @@ it.each([
   expect(mocks.send).not.toHaveBeenCalled();
   const { result } = await call(name, { ...args, message: "Please allow, e.g., 3.5 days for Acme Sp. z o.o." });
   expect(result.structuredContent).toMatchObject({ agreement_id: agreementId });
+});
+
+it("bounds the length of individual render diagnostics", async () => {
+  const frontmatter = source.replace("signing_order:", `${"a".repeat(600)}: true\nsigning_order:`);
+  const { result } = await call("render_document", { source: frontmatter });
+  const [issue] = result.structuredContent.issues;
+  expect(issue).toMatchObject({ code: "UNKNOWN_KEY" });
+  expect(issue.message).toHaveLength(512);
+  expect(issue.message.endsWith("…")).toBe(true);
+});
+
+it.each([
+  ["send_from_template", inputs], ["send_document", renderedInputs],
+] as const)("%s refuses linked names and recognizes IPv4 and Punycode links in names and messages", async (name, args) => {
+  seedToolResults();
+  seedRenderedSend();
+  for (const link of ["https://example.com", "example.com/terms", "http://192.0.2.1/terms", "192.0.2.1:8080/terms",
+    "https://example.xn--p1ai/terms", "example.xn--p1ai/terms"]) {
+    const people = { ...args.people, buyer: { ...args.people.buyer, name: `Buyer ${link}` } };
+    const refusedName = await call(name, { ...args, people });
+    const refusedMessage = await call(name, { ...args, message: `See ${link}` });
+    expect(JSON.parse(refusedName.result.content[0].text).error.code).toBe("name_has_link");
+    expect(JSON.parse(refusedMessage.result.content[0].text).error.code).toBe("message_has_link");
+  }
+  expect(mocks.start).not.toHaveBeenCalled();
+  expect(mocks.startRendered).not.toHaveBeenCalled();
+  const people = { ...args.people, buyer: { ...args.people.buyer, name: "Acme.com" } };
+  expect((await call(name, { ...args, people, message: "Acme.com requests a signature." })).result.structuredContent)
+    .toMatchObject({ agreement_id: agreementId });
+});
+
+it.each([
+  ["send_from_template", inputs], ["send_document", renderedInputs],
+] as const)("%s applies the workspace send window before creating or copying a draft", async (name, args) => {
+  seedToolResults();
+  seedRenderedSend();
+  mocks.sendWindow.mockResolvedValue({ data: { sent_at: new Date(Date.now() - 553_000).toISOString() }, error: null });
+  const limited = await call(name, args);
+  expect(limited.response.headers.get("retry-after")).toBe("47");
+  expect(JSON.parse(limited.result.content[0].text)).toEqual({
+    error: { code: "mcp_send_limit", message: "This workspace reached the MCP send limit. Try again after the retry interval.", retry_after: 47 },
+  });
+  expect(mocks.sendWindow).toHaveBeenCalledExactlyOnceWith({
+    workspace_id: "workspace", sent_at_after: new Date(Date.now() - 600_000).toISOString(),
+  }, [4, 4]);
+  expect(mocks.render).not.toHaveBeenCalled();
+  expect(mocks.start).not.toHaveBeenCalled();
+  expect(mocks.startRendered).not.toHaveBeenCalled();
+  expect(mocks.send).not.toHaveBeenCalled();
 });
 
 it.each([

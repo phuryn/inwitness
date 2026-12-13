@@ -118,6 +118,20 @@ it("keeps expired render rows for retry until their staged PDFs are removed", as
   );
 });
 
+it("sweeps expired renders in 50-row chunks and continues after Storage and row-delete errors", async () => {
+  const rows = Array.from({ length: 151 }, (_, index) => ({ id: `render-${index}`, workspace_id: workspaceId }));
+  expiredRenders.mockResolvedValue(success(rows));
+  storage.remove.mockResolvedValueOnce({ error: { message: "storage unavailable" } });
+  removeRenderRows.mockResolvedValueOnce({ error: { message: "row delete unavailable" } }).mockResolvedValue(success(null));
+  await expect(sweepExpiredDocumentRenders()).rejects.toThrow();
+  expect(storage.remove.mock.calls.map(([paths]) => paths.length)).toEqual([50, 50, 50, 1]);
+  expect(removeRenderRows.mock.calls.map(([, , , ids]) => ids)).toEqual([
+    rows.slice(50, 100).map(({ id }) => id),
+    rows.slice(100, 150).map(({ id }) => id),
+    ["render-150"],
+  ]);
+});
+
 it.each([
   ["daily_upload_limit", "Your organization reached its daily upload limit. It resets at 00:00 UTC."],
   ["document_storage_limit", "Your organization reached its document storage limit. Contact contact@inwitness.app."],

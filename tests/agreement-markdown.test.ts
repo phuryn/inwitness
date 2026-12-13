@@ -26,7 +26,7 @@ function printed(model: AgreementMarkdown, values?: Record<string, unknown>) {
 
 function expectIssue(input: string, code: IssueCode, line?: number) {
   const result = parse(input);
-  expect(result.model).toBeNull();
+  expect(result.model === null).toBe(true);
   expect(result.issues).toContainEqual({ code, severity: "error", line, message: expect.any(String) });
 }
 
@@ -136,6 +136,63 @@ describe("valid agreement Markdown", () => {
     expect(print.html).toContain("[[signature role=ghost]] and {{unknown}}");
     expect(print.expectedFields[0].label).toBe('Sign "here" | now ]] and \\ later');
   });
+});
+
+describe("Markdown render limits", () => {
+  const variables = "variables:\n  text: { label: Text, multiline: true }\n";
+
+  it("limits the number of substituted placeholders and reports the source line", () => {
+    expectIssue(source(`${signature}\n\n${"{{text}} ".repeat(1001)}`, variables), "PLACEHOLDER_LIMIT", 10);
+  });
+
+  it.each([
+    ["expanded text", "é".repeat(4000), 66, "EXPANDED_TEXT_LIMIT"],
+    ["expanded line breaks", "Text\n".repeat(500), 11, "EXPANDED_LINE_BREAK_LIMIT"],
+    ["expanded Unicode line breaks", "Text\u2028".repeat(500), 11, "EXPANDED_LINE_BREAK_LIMIT"],
+  ] as const)("refuses %s before producing a model for HTML", (_name, text, count, code) => {
+    const model = parsed(source(`${signature}\n\n${"{{text}} ".repeat(count)}`, variables));
+    const result = applyValues(model, { text });
+    expect(result.model === null).toBe(true);
+    expect(result.issues).toMatchObject([{ code, severity: "error" }]);
+  });
+
+  it("limits line breaks in the source body", () => {
+    expectIssue(source(`${signature}${"\nClause".repeat(5001)}`), "EXPANDED_LINE_BREAK_LIMIT");
+  });
+
+  it("limits explicit page breaks in the source body", () => {
+    expectIssue(source(`${signature}\n${"[[page-break]]\n".repeat(101)}`), "PAGE_BREAK_LIMIT", 107);
+  });
+
+  it("accepts a source at the byte limit with a full-length multiline value", () => {
+    const paragraph = "The parties agree to the terms in this agreement. ".repeat(15).trimEnd() + "\n\n";
+    const input = source(`${signature}\n\n{{text}}\n\n`, variables);
+    const fullSource = input + paragraph.repeat(200).slice(0, 102_400 - Buffer.byteLength(input));
+    const result = applyValues(parsed(fullSource), { text: "Party terms.\n".repeat(307) + "End here." });
+    expect(result.model).not.toBeNull();
+    expect(result.issues).toEqual([]);
+  });
+
+  it("caps frontmatter bytes before interpreting YAML", () => {
+    expectIssue(source(signature, "#" + "x".repeat(65_536) + "\n"), "FRONTMATTER_INVALID", 1);
+  });
+
+  it.each([9, 4000])("reports deeply nested frontmatter (%s levels) without throwing", (depth) => {
+    const result = parse(source(signature, `variables: ${"[".repeat(depth)}text${"]".repeat(depth)}\n`));
+    expect(result.model).toBeNull();
+    expect(result.issues).toMatchObject([
+      { code: "FRONTMATTER_INVALID", line: 5, message: expect.stringContaining("nesting") },
+    ]);
+  });
+});
+
+it.each(["https://example.com", "www.example.com", "example.com/terms", "192.0.2.1/terms", "example.xn--p1ai/terms"])(
+  "refuses links in invitation titles on the frontmatter line (%s)",
+  (link) => expectIssue(header.replace("Agreement", `Agreement at ${link}`) + signature, "TITLE_HAS_LINK", 2),
+);
+
+it("keeps a bare company domain in the title", () => {
+  expect(parsed(header.replace("Agreement", "Acme.com Agreement") + signature).title).toBe("Acme.com Agreement");
 });
 
 describe("source issues", () => {

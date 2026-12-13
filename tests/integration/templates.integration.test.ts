@@ -40,6 +40,7 @@ let active: VerifiedMemberAuth;
 const workspaces: string[] = [];
 const objectPaths = new Set<string>();
 const headers = new Headers();
+const renderBudgetKey = (workspace: string) => sha256(Buffer.from(workspace));
 
 function profile(auth: VerifiedMemberAuth): MemberProfile {
   return {
@@ -83,7 +84,8 @@ afterAll(async () => {
       expect((await createAdminSupabaseForTest().storage.from(DOCUMENT_BUCKET).remove([...objectPaths])).error).toBeNull();
     }
     await db.query("delete from public.workspaces where id = any($1::uuid[])", [workspaces]);
-    await db.query("delete from public.mcp_budgets where scope = 'render' and bucket_key = any($1::text[])", [workspaces]);
+    await db.query("delete from public.mcp_budgets where scope = 'render' and bucket_key = any($1::text[])",
+      [[...workspaces, ...workspaces.map(renderBudgetKey)]]);
   } finally { await db.end(); }
 });
 
@@ -262,16 +264,21 @@ it("keeps renders behind RLS and enforces a rolling render budget per workspace 
     select c.relrowsecurity as rls,
       has_table_privilege('anon', c.oid, 'select') as anonymous_read,
       has_table_privilege('authenticated', c.oid, 'select') as authenticated_read,
-      has_function_privilege('authenticated', 'public.spend_mcp_render_budget(uuid,integer)', 'execute') as authenticated_spend,
+      to_regprocedure('public.spend_mcp_render_budget(uuid,integer)') is null as old_signature_removed,
+      has_function_privilege('authenticated', 'public.spend_mcp_render_budget(uuid,text,integer)', 'execute') as authenticated_spend,
       has_function_privilege('anon', 'public.start_mcp_render_agreement(uuid,uuid,uuid,text,jsonb,jsonb,inet,text)', 'execute') as anonymous_send
     from pg_class c where c.oid = 'public.mcp_document_renders'::regclass
   `);
-  expect(rows).toEqual([{ rls: true, anonymous_read: false, authenticated_read: false, authenticated_spend: false, anonymous_send: false }]);
+  expect(rows).toEqual([{
+    rls: true, anonymous_read: false, authenticated_read: false,
+    old_signature_removed: true, authenticated_spend: false, anonymous_send: false,
+  }]);
   const auth = await member();
   const spend = async (workspace: string, client = db) => (await client.query<{ retry: number }>(
-    "select public.spend_mcp_render_budget($1, $2) as retry", [workspace, MCP_RENDER_LIMIT],
+    "select public.spend_mcp_render_budget($1, $2, $3) as retry", [workspace, renderBudgetKey(workspace), MCP_RENDER_LIMIT],
   )).rows[0].retry;
-  for (let count = 0; count < MCP_RENDER_LIMIT - 1; count++) expect(await spend(auth.workspaceId)).toBe(0);
+  await db.query("insert into public.mcp_budgets values ('render', $1, clock_timestamp(), 1)", [auth.workspaceId]);
+  for (let count = 1; count < MCP_RENDER_LIMIT - 1; count++) expect(await spend(auth.workspaceId)).toBe(0);
   const concurrent = await connectDevDb();
   try {
     const results = await Promise.all([spend(auth.workspaceId), spend(auth.workspaceId, concurrent)]);
@@ -279,13 +286,18 @@ it("keeps renders behind RLS and enforces a rolling render budget per workspace 
     expect(results[1]).toBeGreaterThan(0);
     expect(results[1]).toBeLessThanOrEqual(600);
   } finally { await concurrent.end(); }
+  const keys = await db.query(
+    "select distinct bucket_key from public.mcp_budgets where scope = 'render' and bucket_key in ($1, $2)",
+    [auth.workspaceId, renderBudgetKey(auth.workspaceId)],
+  );
+  expect(keys.rows).toEqual([{ bucket_key: renderBudgetKey(auth.workspaceId) }]);
   expect(await spend(foreign.workspaceId)).toBe(0);
   await db.query(`
     update public.mcp_budgets set minute = clock_timestamp() - interval '10 minutes 1 second'
      where scope = 'render' and bucket_key = $1 and minute = (
        select min(minute) from public.mcp_budgets where scope = 'render' and bucket_key = $1
      )
-  `, [auth.workspaceId]);
+  `, [renderBudgetKey(auth.workspaceId)]);
   expect(await spend(auth.workspaceId)).toBe(0);
 });
 
@@ -347,7 +359,8 @@ it("sends the stored bytes as a workspace colleague and shares a committed-send 
     const sendTemplate = (request_id: string) => tools.send_from_template.run({ auth, headers }, {
       template_id, request_id, people: { signer }, values: { rate: "EUR 500" },
     });
-    await sendTemplate(randomUUID());
+    const templateRequestId = randomUUID();
+    await sendTemplate(templateRequestId);
     await sendDocument(randomUUID());
     await sendDocument(randomUUID());
     const racingIds = [randomUUID(), randomUUID()];
@@ -361,6 +374,10 @@ it("sends the stored bytes as a workspace colleague and shares a committed-send 
         (select count(*)::int from public.email_outbox where workspace_id = $1 and kind = 'signing_request') as invitations
     `, [auth.workspaceId]);
     expect((await sentAndQueued()).rows).toEqual([{ sends: 5, invitations: 5 }]);
+    const blockedId = randomUUID();
+    await expect(sendDocument(blockedId)).rejects.toMatchObject({ code: "mcp_send_limit" });
+    expect((await db.query("select request_id from public.mcp_send_requests where workspace_id = $1 and request_id = $2",
+      [auth.workspaceId, blockedId])).rowCount).toBe(0);
     expect(await sendDocument(input.request_id)).toEqual(first);
     const blocked = results[0].status === "rejected" ? () => sendDocument(racingIds[0]) : () => sendTemplate(racingIds[1]);
     await expect(blocked()).rejects.toMatchObject({ code: "mcp_send_limit" });
@@ -375,6 +392,10 @@ it("sends the stored bytes as a workspace colleague and shares a committed-send 
       update public.mcp_document_renders set created_at = now() - interval '31 minutes', expires_at = now() - interval '1 minute'
        where id = $1 and workspace_id = $2
     `, [renderId, auth.workspaceId]);
+    await db.query(`
+      update public.mcp_send_requests set sent_at = clock_timestamp() - interval '10 minutes 1 second'
+       where workspace_id = $1 and request_id = $2
+    `, [auth.workspaceId, templateRequestId]);
     await expect(sendDocument(randomUUID())).rejects.toMatchObject({ code: "render_not_found" });
     expect(afterJobs).toHaveLength(6);
   } finally {

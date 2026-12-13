@@ -1,11 +1,24 @@
 import MarkdownIt, { type Token } from "markdown-it";
 import { error, type AgreementMarkdown, type DocumentResult, type Issue, type ResolvedAgreementMarkdown, type Variable } from "./model";
 
+export const MAX_MULTILINE_VALUE = 4000;
+const MAX_EXPANDED_TEXT_BYTES = 512 * 1024;
+export const MAX_EXPANDED_LINE_BREAKS = 5000;
+
+export function countLineBreaks(text: string) {
+  return text.match(/[\n\u2028\u2029]/g)?.length ?? 0;
+}
+
+export function expandedLineBreakIssue() {
+  return error("EXPANDED_LINE_BREAK_LIMIT",
+    `Remove line breaks from the body or multiline values, or split the agreement. The expanded body may have at most ${MAX_EXPANDED_LINE_BREAKS} line breaks.`);
+}
+
 export function readValue(
   variable: Variable, input: unknown, issues: Issue[], line: number, fromDefault = false,
 ): string | undefined {
   const key = `${fromDefault ? "Default for" : "Value for"} {{${variable.id}}}`;
-  const limit = variable.multiline ? 4000 : 255;
+  const limit = variable.multiline ? MAX_MULTILINE_VALUE : 255;
   if (typeof input !== "string") {
     issues.push(error("INVALID_VALUE", `${key} must be text. Supply a string.`, line));
     return;
@@ -31,6 +44,31 @@ export function readValue(
     return;
   }
   return value;
+}
+
+function validateExpansion(model: AgreementMarkdown, values: ReadonlyMap<string, string>): Issue | undefined {
+  const sizes = new Map([...values].map(([id, value]) => [id, {
+    bytes: Buffer.byteLength(value), lineBreaks: countLineBreaks(value),
+  }]));
+  let bytes = 0;
+  let lineBreaks = model.bodyLineBreaks;
+  for (const block of model.body) {
+    for (const token of block.children ?? [block]) {
+      if (token.type === "agreement_variable") {
+        const size = sizes.get(token.content);
+        bytes += size?.bytes ?? 0;
+        lineBreaks += size?.lineBreaks ?? 0;
+      } else {
+        // Link destinations printed as text are counted each time a link is used.
+        bytes += Buffer.byteLength(token.content);
+      }
+      if (bytes > MAX_EXPANDED_TEXT_BYTES) {
+        return error("EXPANDED_TEXT_LIMIT",
+          `Shorten the body or substituted values, or split the agreement. The expanded body may have at most ${MAX_EXPANDED_TEXT_BYTES} UTF-8 bytes of text.`);
+      }
+      if (lineBreaks > MAX_EXPANDED_LINE_BREAKS) return expandedLineBreakIssue();
+    }
+  }
 }
 
 function substitute(token: Token, values: ReadonlyMap<string, string>): Token {
@@ -66,5 +104,7 @@ export function applyValues(model: AgreementMarkdown, values: Readonly<Record<st
     }
   }
   if (issues.length) return { model: null, issues };
+  const expansionIssue = validateExpansion(model, resolved);
+  if (expansionIssue) return { model: null, issues: [expansionIssue] };
   return { model: { ...model, body: model.body.map((token) => substitute(token, resolved)), valuesApplied: true }, issues };
 }

@@ -1,9 +1,13 @@
-import { isAlias, isCollection, isMap, isNode, isPair, isScalar, isSeq, LineCounter, parseDocument } from "yaml";
+import { Composer, CST, isAlias, isCollection, isMap, isNode, isPair, isScalar, isSeq, LineCounter, Parser } from "yaml";
+import { webLink } from "@/lib/domain/web-link";
 import { isLabel } from "./fields";
 import { error, type AgreementMarkdown, type Issue, type Role, type Variable } from "./model";
 import { readValue } from "./values";
 
 const identifier = /^[a-z][a-z0-9_]{0,31}$/;
+const MAX_FRONTMATTER_BYTES = 64 * 1024;
+const MAX_YAML_DEPTH = 8;
+export const MAX_VARIABLES = 50;
 const rootKeys = ["title", "paper", "signing_order", "roles", "variables"];
 const roleKeys = ["id", "label", "kind"];
 const variableKeys = ["label", "multiline", "required", "default"];
@@ -15,9 +19,35 @@ type Metadata = Pick<AgreementMarkdown, "title" | "paper" | "signInOrder"> & {
 
 export function readFrontmatter(yaml: string, issues: Issue[]): Metadata | undefined {
   const lines = new LineCounter();
-  const document = parseDocument(yaml, { lineCounter: lines, schema: "core", stringKeys: true });
-  const lineOf = (node: unknown, fallback = 2) => isNode(node) && node.range ? lines.linePos(node.range[0]).line + 1 : fallback;
   const invalid = (message: string, line: number) => issues.push(error("FRONTMATTER_INVALID", message, line));
+  if (Buffer.byteLength(yaml) > MAX_FRONTMATTER_BYTES) {
+    invalid(`Shorten the YAML frontmatter to at most ${MAX_FRONTMATTER_BYTES} UTF-8 bytes.`, 1);
+    return;
+  }
+  const tokens = [...new Parser(lines.addNewLine).parse(yaml)];
+  // Inspect the concrete syntax tree before the composer recurses into collections.
+  for (const token of tokens) {
+    if (token.type !== "document") continue;
+    const pending = [{ node: token.value, depth: 1 }];
+    while (pending.length) {
+      const { node, depth } = pending.pop()!;
+      if (!CST.isCollection(node)) continue;
+      if (depth > MAX_YAML_DEPTH) {
+        invalid(`Reduce YAML nesting to at most ${MAX_YAML_DEPTH} levels of mappings and lists.`, lines.linePos(node.offset).line + 1);
+        return;
+      }
+      for (const { key, value } of node.items) {
+        if (key) pending.push({ node: key, depth: depth + 1 });
+        if (value) pending.push({ node: value, depth: depth + 1 });
+      }
+    }
+  }
+  const [document, extra] = new Composer({ schema: "core", stringKeys: true }).compose(tokens, true, yaml.length);
+  if (!document || extra) {
+    invalid("Write the frontmatter as one YAML document.", 1);
+    return;
+  }
+  const lineOf = (node: unknown, fallback = 2) => isNode(node) && node.range ? lines.linePos(node.range[0]).line + 1 : fallback;
   for (const issue of [...document.errors, ...document.warnings]) {
     invalid(`Correct the YAML frontmatter. ${issue.message}`, lines.linePos(issue.pos[0]).line + 1);
   }
@@ -30,7 +60,9 @@ export function readFrontmatter(yaml: string, issues: Issue[]): Metadata | undef
       invalid("Write frontmatter as plain YAML mappings, sequences, and values. Remove anchors, aliases, and explicit tags.", lineOf(node));
       return;
     }
-    if (isCollection(node)) nodes.push(...node.items);
+    if (isCollection(node)) {
+      for (const item of node.items) nodes.push(item);
+    }
     if (isPair(node)) nodes.push(node.key, node.value);
   }
 
@@ -70,7 +102,11 @@ export function readFrontmatter(yaml: string, issues: Issue[]): Metadata | undef
 
   const root = mapping(document.contents, rootKeys, "frontmatter", 2);
   if (!root) return;
-  const title = label(root.get("title"), "title", 2);
+  const titleEntry = root.get("title");
+  const title = label(titleEntry, "title", 2);
+  if (title && webLink.test(title)) {
+    issues.push(error("TITLE_HAS_LINK", "Remove web links from title. The title appears in signing invitations.", titleEntry?.line ?? 2));
+  }
   const paperEntry = root.get("paper");
   const paper = paperEntry ? scalar(paperEntry) : "a4";
   if (paper !== "a4" && paper !== "letter") invalid("Set paper to a4 or letter.", paperEntry?.line ?? 2);
@@ -115,8 +151,8 @@ export function readFrontmatter(yaml: string, issues: Issue[]): Metadata | undef
   const variableEntry = root.get("variables");
   if (variableEntry) {
     const declarations = mapping(variableEntry.node, null, "variables", variableEntry.line);
-    if (declarations && declarations.size > 50) {
-      issues.push(error("LIMIT_EXCEEDED", "Keep at most 50 variables.", [...declarations.values()][50].line));
+    if (declarations && declarations.size > MAX_VARIABLES) {
+      issues.push(error("LIMIT_EXCEEDED", `Keep at most ${MAX_VARIABLES} variables.`, [...declarations.values()][MAX_VARIABLES].line));
     } else if (declarations) {
       for (const [id, { node, line }] of declarations) {
         if (!identifier.test(id)) {

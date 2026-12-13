@@ -14,8 +14,8 @@ import { instructions, knownTool, listTools, tools } from "./tools";
 
 const versions: readonly string[] = ["2025-11-25", "2025-06-18"];
 const methods = ["initialize", "ping", "tools/list", "tools/call", "notifications/initialized", "notifications/cancelled"];
-// Allow JSON escapes for the entire Markdown source and up to 50 multiline values.
-const MAX_BODY_BYTES = 3 * 1024 * 1024;
+// Fully escaped render inputs need 6 × (102,400 + 50 × (32 + 8,000)) bytes plus JSON framing.
+const MAX_BODY_BYTES = 3000 * 1024;
 const requestEnvelope = z.object({
   jsonrpc: z.literal("2.0"), id: z.union([z.string(), z.number().int()]).optional(),
   method: z.string().min(1), params: z.record(z.string(), z.unknown()).optional(),
