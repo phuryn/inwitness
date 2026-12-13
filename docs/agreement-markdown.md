@@ -1,0 +1,104 @@
+# Inwitness Markdown
+
+```markdown
+---
+title: Mutual NDA
+paper: a4
+signing_order: false
+roles:
+  - { id: discloser, label: Disclosing party }
+  - { id: recipient, label: Receiving party }
+  - { id: counsel, label: Counsel, kind: copy }
+variables:
+  effective_date: { label: Effective date }
+  special_terms: { label: Special terms, multiline: true, required: false, default: "" }
+---
+
+# Mutual Non-Disclosure Agreement
+
+This Agreement is effective {{effective_date}}. {{special_terms}}
+
+[[page-break]]
+
+:::keep-together
+| Disclosing party | Receiving party |
+|---|---|
+| [[signature role=discloser id=discloser-signature]] | [[signature role=recipient]] |
+| [[full_name role=discloser]] | [[full_name role=recipient]] |
+| [[date_signed role=discloser]] | [[date_signed role=recipient]] |
+:::
+```
+
+Supply values as a separate object, for example `{"effective_date":"2 Dec 2026","special_terms":"Email notices are allowed."}`. Use `parse(source)`, then `applyValues(model, values)`, then `toPrintHtml(model)` with the model returned by `applyValues`. Fix errors before proceeding. A warning still returns a model.
+
+## Frontmatter
+
+Begin on line 1 with `---`, write a YAML mapping, and close with `---` on its own line. Use YAML 1.2 strings, booleans, mappings and lists. Quote text that YAML might read as a number or boolean. Omit anchors, aliases and explicit tags. Use only these keys.
+
+| Key | Rule |
+|---|---|
+| `title` | Required. Nonblank single-line text up to 255 characters. |
+| `paper` | `a4` (default) or `letter`. |
+| `signing_order` | Boolean. Default `false`. When `true`, signer roles follow declaration order. |
+| `roles` | List of 1–100 roles with `id`, `label` and optional `kind`. Kind is `signer` (default) or `copy`. Include 1–50 signers and at most 50 copy roles. Every signer needs a required signature. |
+| `variables` | Optional mapping of up to 50 variable ids to objects with `label`, `multiline` (default `false`), `required` (default `true`) and optional string `default`. |
+
+Role and variable ids match `[a-z][a-z0-9_]{0,31}` and are unique within their own list or mapping. Labels follow the same text rules as `title`. Supply variable values by id. Required variables referenced in the body need a nonblank value or default. An omitted optional variable with no default becomes empty text. An explicit value takes precedence over a default. Keep single-line values to 255 characters and multiline values to 4,000. Remove control characters and use LF or CRLF for multiline breaks.
+
+## Body
+
+- Use CommonMark headings, paragraphs, emphasis, lists, quotes, rules, code and pipe tables. Match each table row to the header's columns and escape literal cell pipes as `\|`. Table headers repeat on subsequent pages.
+- Links print as `label (URL)`. Bare URLs stay plain text. Raw HTML prints as text. Replace images with descriptions.
+- Use `{{id}}` in body text, including headings and table cells. Values are literal text, including line breaks for multiline values. Write headings, Markdown and field tags in the source itself. Frontmatter, field attributes, link destinations and code are literal with respect to placeholders. Escape an opening brace or bracket with a backslash to print a literal marker in body text.
+- Put `:::keep-together` and its closing `:::` on their own top-level lines. Use it for short groups such as a signature table. Put `[[page-break]]` on its own top-level line outside these groups.
+- Keep the source within 102,400 UTF-8 bytes and 100 fields. Keep combined list and block quote nesting below 32, counting each list level twice.
+
+## Fields
+
+Write `[[type role=signer_id id=field-id label="Field label" required=true size=md]]`. Separate attributes with spaces and keep each tag on one line. Only `role` is required. Assign fields to signer roles. `required` defaults to `true`. `label` defaults to the field type's display name. Double-quote a custom label and escape `"` and `\` with a backslash inside it.
+
+Explicit field ids match `[a-z][a-z0-9_-]{0,63}` and must be unique. Omitted ids are allocated in body order as `field_1`, `field_2`, and so on, skipping explicit ids. Set explicit ids to preserve field identity across edits that add or reorder fields.
+
+Dimensions are fixed CSS pixel widths × heights. Use `full` in a wide block with enough room. A checkbox keeps the same dimensions for every size.
+
+| Type | Default size | `sm` | `md` | `lg` | `full` |
+|---|---|---:|---:|---:|---:|
+| `signature` | `md` | 160 × 48 | 264 × 60 | 320 × 72 | 632 × 72 |
+| `initials` | `sm` | 88 × 36 | 104 × 44 | 144 × 52 | 632 × 52 |
+| `full_name`, `email`, `company`, `job_title`, `text` | `md` | 184 × 40 | 240 × 40 | 312 × 48 | 632 × 48 |
+| `date_signed`, `date` | `sm` | 184 × 40 | 240 × 40 | 312 × 48 | 632 × 48 |
+| `checkbox` | `sm` | 36 × 36 | 36 × 36 | 36 × 36 | 36 × 36 |
+
+`toPrintHtml` returns `html`, `css`, `stylesheetName` (`print-v1.css`), and `expectedFields`. Each expected field includes `id`, `type`, `role`, `label`, `required`, `size`, `cssWidth` and `cssHeight`. The print request will include the stylesheet and `InwitnessSerif-UI.woff2` and `InwitnessSans-UI.woff2` from `src/fonts/` under those filenames. Only field boxes have anchor URLs, in the form `https://field.invalid/<id>`.
+
+## Issues
+
+Issues include `code`, `severity`, `message` and a 1-based `line` when the source has a corresponding location. A line for a value issue points to the placeholder or its declaration. Layout codes are reserved for PDF checks in stage 2.
+
+| Code | Severity | Fix |
+|---|---|---|
+| `FRONTMATTER_MISSING` | Error | Start with `---` and add the YAML frontmatter. |
+| `FRONTMATTER_INVALID` | Error | Fix YAML syntax or the named metadata value. |
+| `UNKNOWN_KEY` | Error | Remove the named key or use a supported key. |
+| `LIMIT_EXCEEDED` | Error | Reduce source size, field count, role count, variable count or nesting as indicated. |
+| `DUPLICATE_ROLE_ID` | Error | Give the role a unique id and update its field tags. |
+| `SIGNER_ROLE_REQUIRED` | Error | Declare at least one signer role. |
+| `UNDECLARED_ROLE` | Error | Declare the role or use a declared signer id. |
+| `COPY_ROLE_FIELD` | Error | Assign the field to a signer. |
+| `SIGNER_MISSING_REQUIRED_SIGNATURE` | Error | Give the signer a signature field with `required=true` or omit `required`. |
+| `UNDECLARED_VARIABLE` | Error | Declare the variable or remove the extra placeholder or supplied value. |
+| `UNUSED_VARIABLE` | Warning | Use the placeholder in the body or remove the declaration. |
+| `MISSING_VALUE` | Error | Supply nonblank text for the required variable. |
+| `INVALID_VALUE` | Error | Supply text that follows the variable's line and character rules. |
+| `VALUE_TOO_LONG` | Error | Shorten the supplied value or default to the stated limit. |
+| `UNKNOWN_FIELD_TYPE` | Error | Replace the type with one from the field table. |
+| `UNKNOWN_FIELD_ATTRIBUTE` | Error | Remove the attribute or use a supported attribute. |
+| `INVALID_FIELD_TAG` | Error | Correct the field syntax or place the page break on its own top-level line. |
+| `DUPLICATE_FIELD_ID` | Error | Change or omit one of the repeated ids. |
+| `IMAGE_NOT_SUPPORTED` | Error | Remove the image or replace it with text. |
+| `INVALID_KEEP_TOGETHER` | Error | Match the opener and closer and move any page break outside the group. |
+| `INVALID_TABLE_ROW` | Error | Match the header's column count or escape literal pipes as `\|`. |
+| `FIELD_SPLIT_ACROSS_PAGE` | Reserved | Move the field or group to a page with enough space. |
+| `FIELD_OVERLAP` | Reserved | Separate the fields or reduce their sizes. |
+| `FIELD_CLIPPED` | Reserved | Move the field away from the printable edge or reduce its size. |
+| `SIGNATURE_ALONE_ON_LAST_PAGE` | Reserved | Keep the signature with its related text and fields. |

@@ -1,0 +1,53 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`valid agreement Markdown > prints a Letter NDA with ordered signing, a copy role, tables, values, and page directives 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mutual NDA</title>
+<link rel="stylesheet" href="print-v1.css">
+</head>
+<body>
+<main>
+<h1>Mutual Non-Disclosure Agreement</h1>
+<p>This Agreement is effective <strong><span class="value">13 Dec 2026</span></strong>.</p>
+<p><span class="value">Łąka &amp; Ĭĭ Ĳĳ Ŧŧ
+All rights reserved.</span></p>
+<ol>
+<li>Keep the disclosed information confidential.</li>
+<li>Use it solely to evaluate the project.</li>
+</ol>
+<blockquote>
+<p>See the project brief (https://example.test/brief).</p>
+</blockquote>
+<div class="new-page"></div>
+<div class="keep-together">
+<table>
+<thead>
+<tr>
+<th>Disclosing party</th>
+<th>Receiving party</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><span class="field-unit" style="--field-width:264px;--field-height:60px"><span class="field-label">Signature</span><a class="field" href="https://field.invalid/studio-signature"></a></span></td>
+<td><span class="field-unit" style="--field-width:264px;--field-height:60px"><span class="field-label">Signature</span><a class="field" href="https://field.invalid/field_1"></a></span></td>
+</tr>
+<tr>
+<td><span class="field-unit" style="--field-width:240px;--field-height:40px"><span class="field-label">Full name</span><a class="field" href="https://field.invalid/field_2"></a></span></td>
+<td><span class="field-unit" style="--field-width:240px;--field-height:40px"><span class="field-label">Full name</span><a class="field" href="https://field.invalid/field_3"></a></span></td>
+</tr>
+<tr>
+<td><span class="field-unit" style="--field-width:184px;--field-height:40px"><span class="field-label">Date signed</span><a class="field" href="https://field.invalid/field_4"></a></span></td>
+<td><span class="field-unit" style="--field-width:184px;--field-height:40px"><span class="field-label">Date signed</span><a class="field" href="https://field.invalid/field_5"></a></span></td>
+</tr>
+</tbody>
+</table>
+</div>
+</main>
+</body>
+</html>
+"
+`;
