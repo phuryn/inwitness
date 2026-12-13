@@ -260,7 +260,7 @@ export const guides: readonly Guide[] = [
     steps: [
       {
         title: "guides.connect.start",
-        paragraphs: ["guides.connect.account", "guides.connect.openOrganization"],
+        paragraphs: ["guides.connect.account", "guides.connect.chooseOrganization"],
         note: { tone: "caution", text: "guides.connect.checkOrganization" },
       },
       { title: "guides.connect.chatgpt", paragraphs: ["guides.connect.chatgptPending"] },
@@ -275,9 +275,7 @@ export const guides: readonly Guide[] = [
         ],
       },
     ],
-    controls: {
-      openMenu: { label: "common.openMenu", file: "src/components/shell/AppShell.tsx" },
-    },
+    controls: {},
     numbers: {
       recentMin: mcpToolLimits.recentMin,
       recentMax: mcpToolLimits.recentMax,

@@ -1,6 +1,6 @@
 # Inwitness in the ChatGPT plugin directory
 
-**12 Dec 2026. Package built and awaiting submission.** The ZIP includes the production walkthrough video link. The tool metadata and privacy notice must be on production before the directory scan.
+**13 Dec 2026. Version 1.0.0 submitted and in OpenAI's review, not published** (estimated review completion 23 Dec 2026, on the owner's platform page). The ZIP includes the production walkthrough video link. For any later submission, the tool metadata and privacy notice must be on production before the directory scan.
 
 | Listing field | Value |
 | --- | --- |
