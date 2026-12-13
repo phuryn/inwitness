@@ -24,7 +24,7 @@ export type LandingPictureId =
   "hero" | "email" | "consent" | "fields" | "signature" | "finish" | "delivery" | "editor" | "certificate";
 
 export const landingPictures: Partial<Record<LandingPictureId, LandingPicture>> = {
-  hero: picture("pic-01-hero", 1200, 960, "landing.pictures.hero"),
+  hero: picture("pic-01-hero-seal", 1200, 960, "landing.pictures.hero"),
   email: picture("pic-02-1-email", 800, 600, "landing.pictures.email"),
   consent: picture("pic-02-2-consent", 800, 600, "landing.pictures.consent"),
   fields: picture("pic-02-3-review", 800, 600, "landing.pictures.fields"),

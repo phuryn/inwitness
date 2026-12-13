@@ -1434,7 +1434,7 @@ export const en = {
   "demo.done.certificate": "Sample certificate of completion",
   "landing.preview.alt": "Sample Inwitness certificate showing the agreement, document fingerprints and signer evidence",
   "landing.preview.caption": "Sample certificate of completion",
-  "landing.pictures.hero": "The fictional Fernhill Studio website redesign contract signed by Oliver Grant and Julia Wrona, with its certificate of completion behind it",
+  "landing.pictures.hero": "The fictional Fernhill Studio website redesign contract signed by Oliver Grant and Julia Wrona, with its certificate of completion behind it showing a PAdES seal timestamped via RFC 3161",
   "landing.pictures.email": "Julia Wrona’s sample email to Oliver Grant inviting him to review and sign the website redesign contract",
   "landing.pictures.consent": "The consent screen asking Oliver to agree to sign electronically, with the sample contract behind it",
   "landing.pictures.fields": "The sample contract on a phone, with Oliver’s company field open and a Next button",
