@@ -90,7 +90,7 @@ Run the local browser preview check with `node node_modules/@playwright/test/cli
 | Client or distribution | Status | Last verified |
 | --- | --- | --- |
 | ChatGPT custom MCP server | Verified by owner | owner, 8 Dec 2026: OAuth sign-in, tool list and read calls |
-| Claude custom connector | Verified by owner | owner, 9 Dec 2026: OAuth sign-in and the four tools served at the time, a template send included |
+| Claude custom connector | Verified by owner | owner, 13 Dec 2026 on the development server: `render_document` and `send_document` for a Markdown NDA, from Claude with Opus; 9 Dec 2026: OAuth sign-in and the four tools served at the time, a template send included |
 | Claude connectors directory | Published as a Community connector, 9 Dec 2026 ([listing](https://claude.ai/directory/connectors/inwitness)) | Anthropic's automated review approved it on 9 Dec 2026; the owner published it the same day |
 | ChatGPT plugin | Version 1.0.0 submitted by the owner, in OpenAI's review, not published | owner's platform page, 13 Dec 2026: estimated review completion 23 Dec 2026 |
 

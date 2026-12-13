@@ -36,3 +36,13 @@ Release 1 covers five phases (P1 to P5, plus the drawn-signature and handwriting
 - **Draw** (mouse, touch, pen — stored as bounded integer vectors and embedded as reusable PDF vector XObjects) and **Type** (eight OFL handwriting fonts with server-checked glyph coverage and lazy preview font loading) signature adoption.
 - Anonymous signing demo at `/try`, with downloadable sample PDFs.
 - Independent security and performance audit fixes (see `docs/audits/`).
+
+## Agent-written agreements (Done)
+
+- `render_document`: an agent writes an agreement in Inwitness Markdown (roles, signing fields, variables, tables, page breaks, keep-together blocks), Inwitness prints it to PDF and returns PNG previews, a report of roles, fields and warnings, and a signed-in preview link for the person.
+- `send_document`: sends the stored PDF and fields through the normal Send path, with the sending pause, allowances, recipient budget and a shared burst limit with `send_from_template`.
+- Refusals name what to fix: roles sharing an address, missing or unknown roles and values, and fields that need attention. A warning flags bracket placeholders such as `[Party A Name]`.
+
+## Agent-saved templates (Next)
+
+- Save an agent-written agreement as a template with versions, reuse it with new values, and view Markdown templates in the app.

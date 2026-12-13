@@ -1568,7 +1568,7 @@ export const en = {
   "legal.contact": "contact@inwitness.app",
   "privacy.title": "Privacy policy",
   "privacy.description": "What Inwitness handles when you send, sign or receive an agreement, which providers process it and how to exercise your privacy rights.",
-  "privacy.lastUpdated": "Last updated 13 Dec 2026",
+  "privacy.lastUpdated": "Last updated 14 Dec 2026",
   "privacy.intro": "Inwitness lets organizations send documents for electronic signature and deliver the signed PDF and a certificate of completion. What we handle depends on whether you use a workspace, receive an agreement, report a message or visit the site.",
   "privacy.companyHeading": "Who is responsible",
   "privacy.controller": "HURYN Sp. z o.o. operates Inwitness. We are the controller for running accounts, responding to support requests and protecting the service, including investigating abuse. You can reach us at contact@inwitness.app.",
