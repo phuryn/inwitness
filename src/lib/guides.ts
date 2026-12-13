@@ -250,7 +250,7 @@ export const guides: readonly Guide[] = [
     slug: connectGuideSlug,
     title: "guides.connect.title",
     summary: "guides.connect.summary",
-    lastModified: "2026-12-10",
+    lastModified: "2026-12-13",
     atGlance: ["guides.connect.need", "guides.connect.actions", "guides.connect.result"],
     thumbnail: { id: "connect-progress-thumbnail", width: 468, height: 219 },
     pictures: [
@@ -260,13 +260,20 @@ export const guides: readonly Guide[] = [
     steps: [
       {
         title: "guides.connect.start",
-        paragraphs: ["guides.connect.signInFirst", "guides.connect.server"],
+        paragraphs: ["guides.connect.account", "guides.connect.openOrganization"],
         note: { tone: "caution", text: "guides.connect.checkOrganization" },
       },
-      { title: "guides.connect.chatgpt", paragraphs: ["guides.connect.chatgptDesktop", "guides.connect.chatgptAuth", "guides.connect.chatgptWeb"] },
-      { title: "guides.connect.claude", paragraphs: ["guides.connect.claudeDirectory", "guides.connect.claudeDesktop", "guides.connect.claudeAlternate"] },
+      { title: "guides.connect.chatgpt", paragraphs: ["guides.connect.chatgptPending"] },
+      { title: "guides.connect.claude", paragraphs: ["guides.connect.claudeDirectory"] },
       { title: "guides.connect.access", paragraphs: ["guides.connect.can", "guides.connect.cannot", "guides.connect.identity"] },
       { title: "guides.connect.limits", paragraphs: ["guides.connect.recent", "guides.connect.progress", "guides.connect.templates", "guides.connect.send"] },
+      {
+        title: "guides.connect.advanced",
+        paragraphs: [
+          "guides.connect.server", "guides.connect.chatgptDesktop", "guides.connect.chatgptAuth", "guides.connect.chatgptWeb",
+          "guides.connect.claudeDesktop", "guides.connect.claudeAlternate",
+        ],
+      },
     ],
     controls: {
       openMenu: { label: "common.openMenu", file: "src/components/shell/AppShell.tsx" },

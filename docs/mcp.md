@@ -1,6 +1,6 @@
 # Inwitness MCP
 
-The Streamable HTTP endpoint is **https://inwitness.app/mcp**. Add it as a custom MCP server using OAuth and select a workspace you have opened in Inwitness. A connection uses Clerk's selected organization for every call and requires the app's agreement sending permission. Claude users can also add Inwitness from [Claude's connector directory](https://claude.ai/directory/connectors/inwitness). ChatGPT and Claude setup steps are in the [connect guide](https://inwitness.app/guides/connect-chatgpt-or-claude). The [ChatGPT instructions](https://developers.openai.com/api/docs/guides/custom-mcp-server) and [Claude instructions](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) describe client setup.
+Claude users add Inwitness from [Claude's connector directory](https://claude.ai/directory/connectors/inwitness). The ChatGPT plugin is in OpenAI's review; until it is published, ChatGPT users add the Streamable HTTP endpoint **https://inwitness.app/mcp** as a custom MCP server using OAuth, the advanced route Claude also supports. A connection selects a workspace you have opened in Inwitness, uses Clerk's selected organization for every call and requires the app's agreement sending permission. ChatGPT and Claude setup steps are in the [connect guide](https://inwitness.app/guides/connect-chatgpt-or-claude). The [ChatGPT instructions](https://developers.openai.com/api/docs/guides/custom-mcp-server) and [Claude instructions](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) describe client setup.
 
 ## Tools
 
@@ -53,6 +53,6 @@ After bearer verification, the server checks the method, request origin and medi
 | ChatGPT custom MCP server | Verified by owner | owner, 8 Dec 2026: OAuth sign-in, tool list and read calls |
 | Claude custom connector | Verified by owner | owner, 9 Dec 2026: OAuth sign-in and all four tools, a template send included |
 | Claude connectors directory | Published as a Community connector, 9 Dec 2026 ([listing](https://claude.ai/directory/connectors/inwitness)) | Anthropic's automated review approved it on 9 Dec 2026; the owner published it the same day |
-| ChatGPT plugin | package built, not submitted | 9 Dec 2026 |
+| ChatGPT plugin | Version 1.0.0 submitted by the owner, in OpenAI's review, not published | owner's platform page, 13 Dec 2026: estimated review completion 23 Dec 2026 |
 
 Before submission, check a template send and retry in an approved test workspace. ChatGPT uses shared OpenAI egress. The repository applies no per-IP limit to admitted `/mcp` calls. The MCP budgets are keyed by verified user, member within a workspace, and workspace. See the [directory listing runbook](chatgpt-plugin.md).

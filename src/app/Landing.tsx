@@ -168,7 +168,7 @@ function FAQ({ limits, upload }: { limits?: AgreementLimits; upload: UploadLimit
     "@type": "FAQPage",
     mainEntity: [...entries, {
       question: mcpQuestion,
-      answer: `${mcpUrl} ${mcpAnswer} ${t("guides.connect.claudeDirectoryLabel")} ${mcpGuideTitle}`,
+      answer: `${mcpAnswer} ${t("guides.connect.claudeDirectoryLabel")} ${mcpGuideTitle} ${mcpUrl}`,
     }].map(({ question, answer }) => ({
       "@type": "Question", name: question,
       acceptedAnswer: { "@type": "Answer", text: answer },
@@ -187,10 +187,10 @@ function FAQ({ limits, upload }: { limits?: AgreementLimits; upload: UploadLimit
         <details className="hb-details">
           <summary><h3>{mcpQuestion}</h3><Icon name="chevronDown" /></summary>
           <div className="hb-details-body hb-stack-xs">
-            <p><code>{mcpUrl}</code></p>
             <p>{mcpAnswer}</p>
             <p><a href={claudeDirectoryListingUrl} className="hb-link hb-tap-link">{t("guides.connect.claudeDirectoryLabel")}</a></p>
             <p><Link href={connectGuidePath} className="hb-link hb-tap-link">{mcpGuideTitle}</Link></p>
+            <p><code>{mcpUrl}</code></p>
           </div>
         </details>
       </div>

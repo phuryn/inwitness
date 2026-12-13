@@ -2,7 +2,7 @@ export const guidesIndex = {
   path: "/guides",
   title: "guides.title",
   summary: "guides.summary",
-  lastModified: "2026-12-10",
+  lastModified: "2026-12-13",
 } as const;
 
 export function guidePath(slug: string): `${typeof guidesIndex.path}/${string}` {
