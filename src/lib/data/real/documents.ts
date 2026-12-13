@@ -309,6 +309,25 @@ export async function copyFrozenDocument(workspaceId: string, sourceId: string, 
   return target;
 }
 
+export async function copyPreparedDocumentFiles(workspaceId: string, targetId: string, files: {
+  source: string; leaf: string;
+}[]) {
+  await admitUpload(workspaceId, targetId);
+  const prefix = documentPrefix(workspaceId, targetId);
+  return copyDocumentFiles(files.map(({ source, leaf }) => ({ source, target: `${prefix}/${leaf}` })));
+}
+
+export async function copyDocumentFiles(files: { source: string; target: string }[]) {
+  const bucket = getSupabaseAdmin().storage.from(DOCUMENT_BUCKET);
+  const targets = files.map(({ target }) => target);
+  const results = await Promise.all(files.map(({ source, target }) => bucket.copy(source, target)));
+  if (results.some(({ error }) => error)) {
+    await bucket.remove(targets).catch(() => undefined);
+    throw new Error(t("b2.uploadFailed"));
+  }
+  return targets;
+}
+
 async function signedDocumentUrl(path: string, errorMessage: string, fileName?: string, lifetime = 60, bucketName = DOCUMENT_BUCKET) {
   const bucket = getSupabaseAdmin().storage.from(bucketName);
   const { data, error } = await (fileName === undefined

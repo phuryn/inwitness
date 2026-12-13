@@ -21,15 +21,19 @@ This Agreement is effective {{effective_date}}. {{special_terms}}
 [[page-break]]
 
 :::keep-together
+The parties agree to be bound by the terms above and sign below.
+
 | Disclosing party | Receiving party |
 |---|---|
-| [[signature role=discloser id=discloser-signature]] | [[signature role=recipient]] |
-| [[full_name role=discloser]] | [[full_name role=recipient]] |
-| [[date_signed role=discloser]] | [[date_signed role=recipient]] |
+| [[signature role=discloser id=discloser-signature]] | [[signature role=recipient id=recipient-signature]] |
+| [[full_name role=discloser id=discloser-name]] | [[full_name role=recipient id=recipient-name]] |
+| [[date_signed role=discloser id=discloser-date]] | [[date_signed role=recipient id=recipient-date]] |
 :::
 ```
 
 Supply values as a separate object, for example `{"effective_date":"2 Dec 2026","special_terms":"Email notices are allowed."}`. Use `parse(source)`, then `applyValues(model, values)`, then `toPrintHtml(model)` with the model returned by `applyValues`. Fix errors before proceeding. A warning still returns a model.
+
+In an [MCP client](mcp.md), call `render_document` with the source and values. Fix reported issues in the source and render again. Review the report and preview pages. Request additional pages with `preview_pages` using the same source and values. Show the person every page and the recipients before calling `send_document`. The render ID is valid in that workspace for 30 minutes. Send copies the previewed signing PDF and uses the rendered field geometry.
 
 ## Frontmatter
 
@@ -75,7 +79,7 @@ Dimensions are fixed CSS pixel widths × heights. Use `full` in a wide block wit
 
 On the server, pass the model from `applyValues` to `renderAgreement` in `src/lib/agreement-markdown/render.ts`. If it succeeds, `pdf` contains the bytes to sign, with the link annotations removed. `pages` gives each PDF MediaBox's width and height in points. Chromium's A4 page is approximately 594.96 × 841.92 pt and Letter is 612 × 792 pt. Each entry in `fields` includes the expected field and a `rect` with a 1-based page number and bottom-left origin, in PDF points. Field dimensions use 0.75 points per CSS pixel with a 0.5 pt tolerance. On failure, the result contains the issues to resolve.
 
-`renderPreviews(pdf, { pages, width })` in `src/lib/agreement-markdown/previews.ts` returns `{ page, width, height, png }` for each of the first three pages at 816 px wide by default. The images show the same printed field boxes and labels as the stripped signing PDF. The orphaned-signature warning checks a required signature that is the only field on the final page of a multipage document. It warns if the field begins in the top quarter and no agreement text appears above it.
+`renderPreviews(pdf, { pages, width })` in `src/lib/agreement-markdown/previews.ts` returns `{ page, width, height, png }` for each of the first three pages at 816 px wide by default. Pass one-based page numbers to select specific pages. The images show the same printed field boxes and labels as the stripped signing PDF. The orphaned-signature warning checks a required signature that is the only field on the final page of a multipage document. It warns if the field begins in the top quarter and no agreement text appears above it.
 
 To run the Chromium compatibility tests, set `AGREEMENT_RENDER_GOTENBERG_URL` to an unauthenticated local Gotenberg 8.38 endpoint and run `npm test -- tests/agreement-render.gotenberg.test.ts`.
 
@@ -120,3 +124,4 @@ Issues include `code`, `severity`, `message` and a 1-based `line` when the sourc
 | `PDF_INVALID` | Error | Retry and contact support if the PDF remains unusable. |
 | `PDF_PAGE_LIMIT` | Error | Shorten the PDF to at most 500 pages. |
 | `PDF_TOO_LARGE` | Error | Shorten the agreement so the PDF fits within 18 MB. |
+| `PREVIEW_PAGE_OUT_OF_RANGE` | Error | Request preview pages within the reported page count. |

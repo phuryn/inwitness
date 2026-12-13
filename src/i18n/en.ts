@@ -1398,7 +1398,7 @@ export const en = {
   "templates.invalidPeople": "Enter a valid name and email address for each role.",
   "templates.invalidUse": "Check the people and values, then try again.",
   "templates.mcpValuesRequired": "Provide a value for every sender field from list_templates.",
-  "templates.mcpEmptyFirstPage": "This workspace has no templates yet. Sending starts from a template. Tell the user to [create a template]({newTemplateUrl}) in Inwitness and share the [Create and use a template]({guideUrl}) guide. List templates again after they save it.",
+  "templates.mcpEmptyFirstPage": "This workspace has no templates yet. To send from a template, ask the user to [create a template]({newTemplateUrl}) in Inwitness and share the [Create and use a template]({guideUrl}) guide. List templates again after they save it.",
   "templates.invalidValue": "Enter text that fits the “{label}” field and uses characters the PDF can display.",
   "templates.fieldOutside": "A field falls outside the document. Move or resize it before saving.",
   "templates.valueOverlap": "“{value}” overlaps “{other}” on page {page}. Move or resize one of these fields before saving.",

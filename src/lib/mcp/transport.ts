@@ -14,7 +14,8 @@ import { instructions, knownTool, listTools, tools } from "./tools";
 
 const versions: readonly string[] = ["2025-11-25", "2025-06-18"];
 const methods = ["initialize", "ping", "tools/list", "tools/call", "notifications/initialized", "notifications/cancelled"];
-const MAX_BODY_BYTES = 64 * 1024;
+// Allow JSON escapes for the entire Markdown source and up to 50 multiline values.
+const MAX_BODY_BYTES = 3 * 1024 * 1024;
 const requestEnvelope = z.object({
   jsonrpc: z.literal("2.0"), id: z.union([z.string(), z.number().int()]).optional(),
   method: z.string().min(1), params: z.record(z.string(), z.unknown()).optional(),
@@ -140,8 +141,14 @@ async function rpc(request: Request, auth: VerifiedMemberAuth, log: CallLog) {
       const parsedInput = tool.input.safeParse(input);
       if (!parsedInput.success) return rpcError(id, -32602, "Invalid tool arguments", "invalid_arguments");
       try {
-        const output = await tool.run({ auth, headers: request.headers }, input);
-        const content = [{ type: "text", text: JSON.stringify(output) }];
+        const previews: { type: "image"; data: string; mimeType: "image/png" }[] = [];
+        const output = await tool.run({
+          auth, headers: request.headers,
+          addPreview: (png) => previews.push({ type: "image", data: png.toString("base64"), mimeType: "image/png" }),
+        }, input);
+        const content: ({ type: "text"; text: string } | typeof previews[number])[] = [
+          { type: "text", text: JSON.stringify(output) }, ...previews,
+        ];
         if (params.name === "list_templates" && "offset" in parsedInput.data && parsedInput.data.offset === 0 &&
             "templates" in output && output.templates.length === 0) {
           const base = mcpResource().url;

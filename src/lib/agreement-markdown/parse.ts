@@ -4,7 +4,7 @@ import { readFrontmatter } from "./frontmatter";
 import { markdown, MarkdownSourceError } from "./markdown";
 import { error, type AgreementMarkdown, type DocumentResult, type Issue } from "./model";
 
-const MAX_SOURCE_BYTES = 100 * 1024;
+export const MAX_SOURCE_BYTES = 100 * 1024;
 const MAX_FIELDS = 100;
 
 export function parse(source: string): DocumentResult<AgreementMarkdown> {

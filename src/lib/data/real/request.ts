@@ -79,6 +79,16 @@ export function checkDb(error: { code?: string; message: string; details?: strin
   if (error.code === "PT429" && error.message === "daily_recipient_limit") {
     throw new AgreementInputError(t("organization.dailyRecipientRefusal"), error.message);
   }
+  if (error.code === "PT429" && error.message === "mcp_send_limit") {
+    let retryAt: string | undefined;
+    try {
+      const { reset_at } = JSON.parse(error.details ?? "");
+      if (typeof reset_at === "string" && Number.isFinite(Date.parse(reset_at))) retryAt = reset_at;
+    } catch {
+      // The refusal remains actionable if the reset time is unavailable.
+    }
+    throw new AgreementInputError("This workspace reached the MCP send limit. Try again after the retry interval.", error.message, retryAt);
+  }
   if (error.code === "PT429" && error.message === "completed_copy_already_requested") {
     throw new AgreementInputError(t("proof.copyDuplicate"));
   }

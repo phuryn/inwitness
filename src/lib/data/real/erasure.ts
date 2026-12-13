@@ -5,7 +5,7 @@ import { requireWorkspaceAccess } from "@/lib/auth/guards";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { ErasureJob } from "@/lib/supabase/types";
 import { PROOF_BUCKET } from "@/lib/domain/library-files";
-import { DOCUMENT_BUCKET } from "./documents";
+import { DOCUMENT_BUCKET, stagedPath } from "./documents";
 import { checkDb } from "./request";
 
 const pageSize = 100;
@@ -120,4 +120,16 @@ export async function sweepAbandonedUploads() {
     const { error: removeError } = await documentBucket().remove(paths);
     checkDb(removeError);
   }
+}
+
+export async function sweepExpiredDocumentRenders() {
+  const db = getSupabaseAdmin();
+  const now = new Date().toISOString();
+  const { data, error } = await db.from("mcp_document_renders").select("id, workspace_id")
+    .lte("expires_at", now).order("expires_at").limit(500);
+  checkDb(error);
+  if (!data?.length) return;
+  const removed = await documentBucket().remove(data.map(({ id, workspace_id }) => stagedPath(workspace_id, id, "pdf")));
+  checkDb(removed.error);
+  checkDb((await db.from("mcp_document_renders").delete().lte("expires_at", now).in("id", data.map(({ id }) => id))).error);
 }

@@ -6,6 +6,28 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[];
 
+export type McpDocumentRenderRow = {
+  id: string;
+  workspace_id: string;
+  creator_id: string;
+  created_at: string;
+  expires_at: string;
+  source_sha256: string;
+  intent_hash: string;
+  title: string;
+  paper: "a4" | "letter";
+  sign_in_order: boolean;
+  roles: { id: string; label: string; kind: "signer" | "copy" }[];
+  fields: {
+    id: string; type: import("@/lib/data/types").FieldType; signerId: string; label: string; required: boolean;
+    rect: { page: number; x: number; y: number; width: number; height: number };
+  }[];
+  warnings: { code: string; severity: "warning"; message: string; line?: number }[];
+  page_count: number;
+  byte_size: number;
+  pdf_sha256: string;
+};
+
 export type WorkspaceRow = {
   created_by_clerk_user_id?: string | null;
   id: string;
@@ -307,6 +329,7 @@ export type Database = {
   };
   public: {
     Tables: {
+      mcp_document_renders: Table<McpDocumentRenderRow>;
       mcp_send_requests: Table<{
         workspace_id: string; member_id: string; request_id: string; intent_hash: string;
         agreement_id: string; draft_revision: number; sent_at: string | null;
@@ -416,6 +439,20 @@ export type Database = {
       };
     };
     Functions: {
+      spend_mcp_render_budget: {
+        Args: { p_workspace_id: string; p_limit: number };
+        Returns: number;
+      };
+      register_mcp_document_render: {
+        Args: { p_render: Omit<McpDocumentRenderRow, "created_at" | "expires_at">; p_lifetime_seconds: number };
+        Returns: McpDocumentRenderRow;
+      };
+      start_mcp_render_agreement: {
+        Args: Omit<AgreementActor, "p_agreement_id"> & EventContext & {
+          p_request_id: string; p_intent_hash: string; p_document: Json; p_draft: Json;
+        };
+        Returns: AgreementRow;
+      };
       spend_mcp_budget: {
         Args: { p_scope: string; p_key: string };
         Returns: number;

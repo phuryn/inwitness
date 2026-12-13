@@ -5,7 +5,7 @@ import type { PDFPageProxy } from "pdfjs-dist";
 import { withPdfJsDocument } from "./pdfjs";
 
 interface PreviewOptions {
-  pages?: number;
+  pages?: number | readonly number[];
   width?: number;
 }
 
@@ -19,14 +19,19 @@ interface PagePreview {
 type RenderCanvas = Parameters<PDFPageProxy["render"]>[0]["canvas"];
 
 export async function renderPreviews(bytes: Uint8Array, { pages = 3, width = 816 }: PreviewOptions = {}) {
-  if (!Number.isSafeInteger(pages) || pages < 0 || !Number.isSafeInteger(width) || width < 1) {
-    throw new RangeError("Preview page count must be a nonnegative integer and width a positive integer.");
+  const validPages = typeof pages === "number" ? Number.isSafeInteger(pages) && pages >= 0
+    : pages.every((page) => Number.isSafeInteger(page) && page > 0);
+  if (!validPages || !Number.isSafeInteger(width) || width < 1) {
+    throw new RangeError("Use a nonnegative preview count or positive page numbers, and a positive width.");
   }
-  if (!pages) return [];
+  if (pages === 0 || (typeof pages !== "number" && pages.length === 0)) return [];
 
   return withPdfJsDocument(bytes, async (pdf) => {
     const images: PagePreview[] = [];
-    for (let page = 1; page <= Math.min(pages, pdf.numPages); page++) {
+    const selected = typeof pages === "number"
+      ? Array.from({ length: Math.min(pages, pdf.numPages) }, (_, index) => index + 1)
+      : new Set(pages);
+    for (const page of selected) {
       const source = await pdf.getPage(page);
       const viewport = source.getViewport({ scale: width / source.getViewport({ scale: 1 }).width });
       const height = Math.ceil(viewport.height);

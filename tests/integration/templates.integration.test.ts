@@ -5,19 +5,21 @@ import type { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { GET as templateFile } from "@/app/templates/[id]/file/route";
 import { en } from "@/i18n/en";
+import * as memberSession from "@/lib/auth/session";
 import { setSessionVerifierForTesting, type MemberProfile, type VerifiedMemberAuth } from "@/lib/auth/session";
 import {
   copyMemberAgreement, readAgreement, sendMemberDraft, startTemplateDraft, updateMemberDraft, voidMemberAgreement,
 } from "@/lib/data/real/agreements";
 import { generateAgreementReference } from "@/lib/data/real/agreement-reference";
 import { readFinalObject } from "@/lib/data/real/completion";
-import { copyFrozenDocument, DOCUMENT_BUCKET, saveUploadedDocument, sha256 } from "@/lib/data/real/documents";
+import { copyFrozenDocument, DOCUMENT_BUCKET, saveUploadedDocument, sha256, stagedPath } from "@/lib/data/real/documents";
 import { editFolder } from "@/lib/data/real/library";
 import { consentToSigning, finishSigning, markSigningOpened, requireMemberSigner, saveSigning } from "@/lib/data/real/signing";
 import {
   createTemplate, deleteTemplate, editTemplate, fromAgreementDocument, listTemplates, requireOwnedDocument, requireTemplate,
 } from "@/lib/data/real/templates";
 import type { TemplateSettings } from "@/lib/domain/templates";
+import { MCP_RENDER_LIMIT, RENDER_LIFETIME_SECONDS } from "@/lib/mcp/document-render";
 import { tools } from "@/lib/mcp/tools";
 import { makeSealTestIdentity, startSealTestTsa } from "../fixtures/seal-test-ca.mjs";
 import { connectDevDb, createAdminSupabaseForTest } from "./db-client";
@@ -81,6 +83,7 @@ afterAll(async () => {
       expect((await createAdminSupabaseForTest().storage.from(DOCUMENT_BUCKET).remove([...objectPaths])).error).toBeNull();
     }
     await db.query("delete from public.workspaces where id = any($1::uuid[])", [workspaces]);
+    await db.query("delete from public.mcp_budgets where scope = 'render' and bucket_key = any($1::text[])", [workspaces]);
   } finally { await db.end(); }
 });
 
@@ -253,6 +256,132 @@ it("sends an MCP template once, replays its receipt, and refuses changed or inco
     vi.unstubAllEnvs();
   }
 });
+
+it("keeps renders behind RLS and enforces a rolling render budget per workspace under concurrent calls", async () => {
+  const { rows } = await db.query(`
+    select c.relrowsecurity as rls,
+      has_table_privilege('anon', c.oid, 'select') as anonymous_read,
+      has_table_privilege('authenticated', c.oid, 'select') as authenticated_read,
+      has_function_privilege('authenticated', 'public.spend_mcp_render_budget(uuid,integer)', 'execute') as authenticated_spend,
+      has_function_privilege('anon', 'public.start_mcp_render_agreement(uuid,uuid,uuid,text,jsonb,jsonb,inet,text)', 'execute') as anonymous_send
+    from pg_class c where c.oid = 'public.mcp_document_renders'::regclass
+  `);
+  expect(rows).toEqual([{ rls: true, anonymous_read: false, authenticated_read: false, authenticated_spend: false, anonymous_send: false }]);
+  const auth = await member();
+  const spend = async (workspace: string, client = db) => (await client.query<{ retry: number }>(
+    "select public.spend_mcp_render_budget($1, $2) as retry", [workspace, MCP_RENDER_LIMIT],
+  )).rows[0].retry;
+  for (let count = 0; count < MCP_RENDER_LIMIT - 1; count++) expect(await spend(auth.workspaceId)).toBe(0);
+  const concurrent = await connectDevDb();
+  try {
+    const results = await Promise.all([spend(auth.workspaceId), spend(auth.workspaceId, concurrent)]);
+    expect(results.sort((a, b) => a - b)).toEqual([0, expect.any(Number)]);
+    expect(results[1]).toBeGreaterThan(0);
+    expect(results[1]).toBeLessThanOrEqual(600);
+  } finally { await concurrent.end(); }
+  expect(await spend(foreign.workspaceId)).toBe(0);
+  await db.query(`
+    update public.mcp_budgets set minute = clock_timestamp() - interval '10 minutes 1 second'
+     where scope = 'render' and bucket_key = $1 and minute = (
+       select min(minute) from public.mcp_budgets where scope = 'render' and bucket_key = $1
+     )
+  `, [auth.workspaceId]);
+  expect(await spend(auth.workspaceId)).toBe(0);
+});
+
+it("sends the stored bytes as a workspace colleague and shares a committed-send burst with template sends", async () => {
+  vi.stubEnv("EMAIL_TRANSPORT", "mailbox");
+  vi.stubEnv("APP_BASE_URL", "https://example.test");
+  vi.stubEnv("DEV_PREVIEW_ORIGIN", undefined);
+  const lookup = vi.spyOn(memberSession, "findWorkspaceMembersByEmail").mockResolvedValue(new Map());
+  try {
+    const creator = await member();
+    const auth = await member(creator);
+    const adminDb = createAdminSupabaseForTest();
+    const bucket = adminDb.storage.from(DOCUMENT_BUCKET);
+    const pdf = await PDFDocument.create();
+    pdf.addPage([612, 792]).drawText("The agreement as previewed.");
+    const bytes = await pdf.save();
+    const renderId = randomUUID();
+    const path = stagedPath(auth.workspaceId, renderId, "pdf");
+    objectPaths.add(path);
+    expect((await bucket.upload(path, bytes, { contentType: "application/pdf", upsert: false })).error).toBeNull();
+    const rect = { page: 1, x: 50, y: 180, width: 198, height: 45 };
+    const definition = {
+      workspace_id: auth.workspaceId, creator_id: creator.memberId, id: renderId,
+      title: "Agreement from Markdown", sign_in_order: true, paper: "letter" as const, page_count: 1,
+      byte_size: bytes.length, pdf_sha256: sha256(bytes), source_sha256: sha256(Buffer.from("Markdown")),
+      intent_hash: sha256(Buffer.from("Intent")), warnings: [],
+      roles: [{ id: "signer", label: "Signer", kind: "signer" as const }, { id: "records", label: "Records", kind: "copy" as const }],
+      fields: [{ id: "signature", signerId: "signer", type: "signature" as const, label: "Signature", required: true, rect }],
+    };
+    const register = (id: string) => adminDb.rpc("register_mcp_document_render", {
+      p_render: { ...definition, id }, p_lifetime_seconds: RENDER_LIFETIME_SECONDS,
+    });
+    const staged = await register(renderId);
+    expect(staged.error).toBeNull();
+    expect(staged.data).toMatchObject(definition);
+    expect(Date.parse(staged.data!.expires_at) - Date.parse(staged.data!.created_at)).toBe(30 * 60_000);
+    expect((await register(randomUUID())).data).toEqual(staged.data);
+
+    const { name, email } = profile(auth).member;
+    const signer = { name, email };
+    const input = {
+      request_id: randomUUID(), render_id: renderId, deadline_days: 14, message: "Please review and sign.",
+      people: { signer, records: { name: "Records Person", email: "records@example.test" } },
+    };
+    const sendDocument = (request_id: string) => tools.send_document.run({ auth, headers }, { ...input, request_id });
+    await expect(tools.send_document.run({ auth: foreign, headers }, input)).rejects.toMatchObject({ code: "render_not_found" });
+    const first = await sendDocument(input.request_id);
+    const sent = await readAgreement(first.agreement_id, auth, profile(auth));
+    expect(sent).toMatchObject({
+      status: "waiting", signInOrder: true, title: definition.title, document: { sha256: definition.pdf_sha256 },
+      fields: [{ id: "signature", signerId: "signer", type: "signature", label: "Signature", rect, required: true }],
+      copyRecipients: [{ id: "records", name: "Records Person", email: "records@example.test" }],
+    });
+    const persisted = await bucket.download(`${auth.workspaceId}/${sent.document.id}/frozen.pdf`);
+    expect(persisted.error).toBeNull();
+    expect(Buffer.from(await persisted.data!.arrayBuffer())).toEqual(Buffer.from(bytes));
+
+    const { id: template_id } = await fixture({ auth, signInOrder: true });
+    const sendTemplate = (request_id: string) => tools.send_from_template.run({ auth, headers }, {
+      template_id, request_id, people: { signer }, values: { rate: "EUR 500" },
+    });
+    await sendTemplate(randomUUID());
+    await sendDocument(randomUUID());
+    await sendDocument(randomUUID());
+    const racingIds = [randomUUID(), randomUUID()];
+    const results = await Promise.allSettled([sendDocument(racingIds[0]), sendTemplate(racingIds[1])]);
+    expect(results.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
+    const refused = results.find((result) => result.status === "rejected");
+    expect(refused).toMatchObject({ reason: { code: "mcp_send_limit", retryAt: expect.any(String) } });
+    expect(Date.parse(refused!.reason.retryAt) - Date.now()).toBeGreaterThan(0);
+    const sentAndQueued = () => db.query(`
+      select (select count(*)::int from public.mcp_send_requests where workspace_id = $1 and sent_at is not null) as sends,
+        (select count(*)::int from public.email_outbox where workspace_id = $1 and kind = 'signing_request') as invitations
+    `, [auth.workspaceId]);
+    expect((await sentAndQueued()).rows).toEqual([{ sends: 5, invitations: 5 }]);
+    expect(await sendDocument(input.request_id)).toEqual(first);
+    const blocked = results[0].status === "rejected" ? () => sendDocument(racingIds[0]) : () => sendTemplate(racingIds[1]);
+    await expect(blocked()).rejects.toMatchObject({ code: "mcp_send_limit" });
+    await db.query(`
+      update public.mcp_send_requests set sent_at = clock_timestamp() - interval '10 minutes 1 second'
+       where workspace_id = $1 and request_id = $2
+    `, [auth.workspaceId, input.request_id]);
+    await blocked();
+    expect((await sentAndQueued()).rows).toEqual([{ sends: 6, invitations: 6 }]);
+
+    await db.query(`
+      update public.mcp_document_renders set created_at = now() - interval '31 minutes', expires_at = now() - interval '1 minute'
+       where id = $1 and workspace_id = $2
+    `, [renderId, auth.workspaceId]);
+    await expect(sendDocument(randomUUID())).rejects.toMatchObject({ code: "render_not_found" });
+    expect(afterJobs).toHaveLength(6);
+  } finally {
+    lookup.mockRestore();
+    vi.unstubAllEnvs();
+  }
+}, 60_000);
 
 it("copies a sent template agreement after template deletion and signs only the changed value", async () => {
   const [{ env }, tsa] = await Promise.all([makeSealTestIdentity(), startSealTestTsa()]);

@@ -7,21 +7,30 @@ import { POST as finalize } from "@/app/api/documents/finalize/route";
 import { POST as library } from "@/app/api/library/route";
 import type { VerifiedMemberAuth } from "@/lib/auth/session";
 import { sha256 } from "@/lib/data/real/documents";
-import { sweepAbandonedUploads } from "@/lib/data/real/erasure";
+import { sweepAbandonedUploads, sweepExpiredDocumentRenders } from "@/lib/data/real/erasure";
 import { MAX_UPLOAD_BYTES, readUpload } from "@/lib/data/real/upload-body";
 import { freezePdfDocument } from "@/lib/pdf/freeze";
 
-const { storage, find, insert, requireWorkspace, rpc } = vi.hoisted(() => ({
+const { storage, find, insert, requireWorkspace, rpc, expiredRenders, removeRenderRows } = vi.hoisted(() => ({
   storage: {
     createSignedUploadUrl: vi.fn(), createSignedUrl: vi.fn(),
     upload: vi.fn(), copy: vi.fn(), remove: vi.fn(),
   },
   find: vi.fn(), insert: vi.fn(), requireWorkspace: vi.fn(), rpc: vi.fn(),
+  expiredRenders: vi.fn(), removeRenderRows: vi.fn(),
 }));
 vi.mock("@/lib/supabase/server", () => ({
   getSupabaseAdmin: () => ({
     rpc,
-    from: () => {
+    from: (table: string) => {
+      if (table === "mcp_document_renders") return {
+        select: () => ({ lte: (column: string, at: string) => ({
+          order: () => ({ limit: () => expiredRenders(column, at) }),
+        }) }),
+        delete: () => ({ lte: (column: string, at: string) => ({
+          in: (key: string, ids: string[]) => removeRenderRows(column, at, key, ids),
+        }) }),
+      };
       const read = { eq: () => read, maybeSingle: find };
       return { select: () => read, insert };
     },
@@ -90,6 +99,23 @@ it("removes only the stale upload paths returned by the database through the Sto
   await sweepAbandonedUploads();
   expect(rpc.mock.calls).toEqual([["stale_upload_objects"], ["stale_upload_objects"]]);
   expect(storage.remove).toHaveBeenCalledExactlyOnceWith(paths);
+});
+
+it("keeps expired render rows for retry until their staged PDFs are removed", async () => {
+  const rows = [{ id: "render-a", workspace_id: workspaceId }, { id: "render-b", workspace_id: "workspace-b" }];
+  expiredRenders.mockResolvedValue(success(rows));
+  removeRenderRows.mockResolvedValue(success(null));
+  storage.remove.mockResolvedValueOnce({ error: { message: "storage unavailable" } });
+  await expect(sweepExpiredDocumentRenders()).rejects.toThrow();
+  expect(removeRenderRows).not.toHaveBeenCalled();
+  await sweepExpiredDocumentRenders();
+  expect(storage.remove).toHaveBeenNthCalledWith(2, [
+    "workspace-a/render-a/incoming.pdf", "workspace-b/render-b/incoming.pdf",
+  ]);
+  expect(expiredRenders).toHaveBeenLastCalledWith("expires_at", expect.any(String));
+  expect(removeRenderRows).toHaveBeenCalledExactlyOnceWith(
+    "expires_at", expiredRenders.mock.calls[1][1], "id", ["render-a", "render-b"],
+  );
 });
 
 it.each([

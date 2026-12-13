@@ -23,7 +23,7 @@ const PRODUCT_TABLES = [
   "workspace_final_exports", "workspace_usage_milestones", "workspace_sample_sends", "workspace_correction_usage",
   "agreement_recipient_usage", "completed_copy_usage", "workspace_creation_usage", "abuse_report_tombstones",
   "document_upload_usage", "external_message_usage",
-  "mcp_send_requests", "mcp_budgets", "mcp_call_log",
+  "mcp_send_requests", "mcp_budgets", "mcp_call_log", "mcp_document_renders",
 ];
 
 describe("Schema catalog posture and deny-all backstop", () => {
@@ -305,6 +305,7 @@ describe("Schema catalog posture and deny-all backstop", () => {
       "edit_library_folder", "save_filed_agreement_draft", "start_library_agreement", "move_filed_agreement",
       "detach_replaced_library_source", "start_template_agreement", "update_template_agreement_draft",
       "send_template_agreement", "record_template_send",
+      "spend_mcp_render_budget", "register_mcp_document_render", "start_mcp_render_agreement",
     ]));
     for (const row of rows) {
       expect(row).toMatchObject({ anon_exec: false, auth_exec: false });

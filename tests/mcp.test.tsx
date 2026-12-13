@@ -1,6 +1,7 @@
 // @vitest-environment node
-import { generateKeyPairSync, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { PDFDocument, PDFName, PDFString } from "pdf-lib";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -13,11 +14,11 @@ import GuidePage from "@/app/guides/[slug]/page";
 import PrivacyPage from "@/app/privacy/page";
 import { mcpCapabilityRestrictions, mcpFaqCapabilities, en } from "@/i18n/en";
 import { createNotFoundAuthzError } from "@/lib/auth/errors";
-import { AgreementInputError, SendRequestExistsError } from "@/lib/data/real/request";
+import { AgreementInputError, checkDb, SendRequestExistsError } from "@/lib/data/real/request";
 import { signerView } from "@/lib/data/real/signing-projection";
 import { templateDefinitionSchema } from "@/lib/domain/templates";
 import { instructions, listTools, tools } from "@/lib/mcp/tools";
-import type { AgreementRow, SignerRow } from "@/lib/supabase/types";
+import type { AgreementRow, McpDocumentRenderRow, SignerRow } from "@/lib/supabase/types";
 
 const origin = "https://example.test";
 const issuer = "https://clerk.example.test";
@@ -26,6 +27,7 @@ const metadata = origin + "/.well-known/oauth-protected-resource/mcp";
 const agreementId = "9acbd30d-45e8-47d1-97b8-4a2d92316ca0";
 const templateId = "ad220226-eddd-471a-9baa-cf29572e7f70";
 const requestId = "d5499303-37d1-47d3-b9ec-facd9f296a00";
+const renderId = "1e073b66-077f-4829-b96e-aee15cb0b05a";
 const at = "2026-12-08T10:00:00Z";
 const hidden = "sb_secret_fixture_value_not_for_clients";
 const row: AgreementRow = {
@@ -45,6 +47,8 @@ const mocks = vi.hoisted(() => ({
   organization: vi.fn(), workspaceMember: vi.fn(), ensureWorkspace: vi.fn(), ensureWorkspaceMember: vi.fn(),
   profile: vi.fn(), recent: vi.fn(), agreement: vi.fn(), templates: vi.fn(), start: vi.fn(), send: vi.fn(),
   receipt: vi.fn(), pause: vi.fn(), agreementRow: vi.fn(), after: [] as (() => Promise<void>)[],
+  render: vi.fn(), register: vi.fn(), upload: vi.fn(), remove: vi.fn(), startRendered: vi.fn(),
+  signedUrl: vi.fn(),
 }));
 vi.mock("next/server", async (importOriginal) => ({
   ...await importOriginal<typeof import("next/server")>(),
@@ -60,7 +64,8 @@ vi.mock("@/lib/auth/session", () => ({
 }));
 vi.mock("@/lib/data/real/agreements", () => ({
   listRecentPersonalAgreements: mocks.recent, readAgreementProgress: mocks.agreement,
-  startTemplateDraft: mocks.start, sendMemberDraft: mocks.send, assertSendingNotPaused: mocks.pause,
+  startTemplateDraft: mocks.start, startRenderedDraft: mocks.startRendered,
+  sendMemberDraft: mocks.send, assertSendingNotPaused: mocks.pause,
 }));
 vi.mock("@/lib/data/real/templates", () => ({ listTemplateInputs: mocks.templates }));
 vi.mock("@/lib/supabase/server", () => ({
@@ -68,16 +73,23 @@ vi.mock("@/lib/supabase/server", () => ({
     rpc(name: string, args: object) {
       if (name === "ensure_workspace") return mocks.ensureWorkspace(args);
       if (name === "ensure_workspace_member") return mocks.ensureWorkspaceMember(args);
+      if (name === "register_mcp_document_render") return mocks.register(args);
+      if (name === "admit_document_upload") return { error: null };
       return mocks.budget(name, args);
     },
+    storage: { from: () => ({ upload: mocks.upload, remove: mocks.remove, createSignedUrl: mocks.signedUrl }) },
     from(table: string) {
       if (table === "mcp_call_log") return { insert: mocks.log };
       const criteria: Record<string, string> = {};
       const query = {
         eq(column: string, value: string) { criteria[column] = value; return query; },
+        gt(column: string, value: string) { criteria[column + "_after"] = value; return query; },
+        order() { return query; },
+        limit() { return query; },
         maybeSingle() {
           if (table === "workspaces") return mocks.workspace(criteria);
           if (table === "mcp_send_requests") return mocks.receipt(criteria);
+          if (table === "mcp_document_renders") return mocks.render(criteria);
           if (table === "agreements") return mocks.agreementRow(criteria);
           return mocks.workspaceMember(criteria);
         },
@@ -130,6 +142,7 @@ beforeEach(() => {
   mocks.organization.mockResolvedValue({ createdBy: "user_creator" });
   mocks.budget.mockResolvedValue({ data: 0, error: null });
   mocks.receipt.mockResolvedValue({ data: null, error: null });
+  mocks.render.mockResolvedValue({ data: null, error: null });
   mocks.log.mockResolvedValue({ error: null });
   mocks.after.length = 0;
   vi.spyOn(console, "info").mockImplementation(() => {});
@@ -398,7 +411,7 @@ it("negotiates the transport, bounds streamed bodies, and keeps JSON-RPC errors 
     [{ "content-type": "text/plain" }, 415],
     [{ origin: "https://example.com" }, 403],
   ] as const) expect((await POST(request("POST", ping, token(), headers))).status).toBe(expected);
-  const large = request("POST", "a".repeat(65_536));
+  const large = request("POST", "a".repeat(3 * 1024 * 1024));
   expect(large.headers.has("content-length")).toBe(false);
   expect((await POST(large)).status).toBe(413);
   const invalid = await POST(new Request(url, { method: "POST", headers: { ...wire, authorization: "Bearer " + token() }, body: "{" }));
@@ -418,6 +431,97 @@ const inputs = {
   request_id: requestId, template_id: templateId, people: { buyer: { name: "Example Person", email: "signer@example.test" } },
   values: { price: "100" },
 };
+const source = `---
+title: Example agreement
+signing_order: true
+roles:
+  - { id: buyer, label: Buyer }
+  - { id: records, label: Records, kind: copy }
+variables:
+  unused: { label: Unused variable, required: false }
+---
+Agreement terms.
+
+[[page-break]]
+
+:::keep-together
+The parties agree to these terms.
+
+| Buyer |
+|---|
+| [[signature role=buyer id=buyer-signature]] |
+:::
+`;
+const renderedInputs = {
+  request_id: requestId, render_id: renderId,
+  people: { ...inputs.people, records: { name: "Records Person", email: "records@example.test" } },
+};
+const renderedRow: McpDocumentRenderRow = {
+  id: renderId, workspace_id: "workspace", creator_id: "colleague", created_at: at, expires_at: "2027-01-08T10:30:00Z",
+  title: "Example agreement", paper: "a4", sign_in_order: true,
+  source_sha256: "source", pdf_sha256: "pdf", intent_hash: "intent", byte_size: 100, page_count: 2,
+  roles: [{ id: "buyer", label: "Buyer", kind: "signer" }, { id: "records", label: "Records", kind: "copy" }],
+  fields: [{
+    id: "buyer-signature", type: "signature", signerId: "buyer", label: "Signature", required: true,
+    rect: { page: 2, x: 50, y: 180, width: 198, height: 45 },
+  }],
+  warnings: [],
+};
+
+async function seedRenderer(withAnchor = true) {
+  vi.stubEnv("GOTENBERG_URL", "http://127.0.0.1:3300");
+  vi.stubEnv("GOTENBERG_USERNAME", "fixture");
+  vi.stubEnv("GOTENBERG_PASSWORD", "fixture");
+  const pdf = await PDFDocument.create();
+  pdf.addPage([594, 842]).drawText("Page one");
+  const page = pdf.addPage([594, 800]);
+  page.drawText("Closing clause");
+  if (withAnchor) {
+    page.node.set(PDFName.of("Annots"), pdf.context.obj([pdf.context.obj({
+      Type: "Annot", Subtype: "Link", Rect: [50, 180, 248, 225],
+      A: { S: "URI", URI: PDFString.of("https://field.invalid/buyer-signature") },
+    })]));
+  }
+  const bytes = await pdf.save();
+  const chromium = vi.fn(async () => new Response(new Uint8Array(bytes)));
+  let stored: Uint8Array<ArrayBuffer>;
+  mocks.upload.mockImplementation(async (_path, content) => {
+    stored = content;
+    return { error: null };
+  });
+  mocks.register.mockImplementation(async ({ p_render, p_lifetime_seconds }) => {
+    const data = {
+      ...p_render, created_at: new Date().toISOString(),
+      expires_at: new Date(Date.now() + p_lifetime_seconds * 1000).toISOString(),
+    };
+    mocks.render.mockImplementation(async (criteria) => {
+      const { workspace_id, id, intent_hash, expires_at_after } = criteria;
+      const matches = data.workspace_id === workspace_id && data.expires_at > expires_at_after &&
+        (id === data.id || intent_hash === data.intent_hash);
+      return { data: matches ? data : null, error: null };
+    });
+    return { data, error: null };
+  });
+  mocks.signedUrl.mockResolvedValue({ data: { signedUrl: "https://data.example.test/private-pdf" }, error: null });
+  vi.stubGlobal("fetch", (target: URL | string) => {
+    const targetUrl = new URL(target);
+    if (targetUrl.origin === "http://127.0.0.1:3300" &&
+        targetUrl.pathname === "/forms/chromium/convert/html") return chromium();
+    if (targetUrl.href === "https://data.example.test/private-pdf") return Promise.resolve(new Response(stored));
+    throw new Error("Unexpected fetch in MCP render test.");
+  });
+  return chromium;
+}
+
+function seedRenderedSend() {
+  mocks.render.mockImplementation(async ({ id, workspace_id, expires_at_after }) => ({
+    data: id === renderId && workspace_id === renderedRow.workspace_id &&
+      new Date(renderedRow.expires_at) > new Date(expires_at_after) ? renderedRow : null,
+    error: null,
+  }));
+  mocks.startRendered.mockResolvedValue({ id: agreementId, revision: row.revision });
+  mocks.send.mockResolvedValue({ id: agreementId, sentAt: at });
+}
 
 function seedToolResults() {
   const signer: SignerRow = {
@@ -448,17 +552,18 @@ function seedToolResults() {
 const toolArgs = {
   list_recent_agreements: {}, get_agreement: { agreement_id: agreementId }, list_templates: {}, send_from_template: inputs,
 };
-it("publishes four complete tool contracts and checks them against the real route handlers and FAQ", async () => {
+it("publishes six complete tool contracts and checks them against the real route handlers and released FAQ", async () => {
   seedToolResults();
+  await seedRenderer();
   const response = await POST(request("POST", rpc("tools/list")));
   const listed = (await response.json()).result.tools as ReturnType<typeof listTools>;
   expect(listed).toEqual(listTools());
-  expect(listed).toHaveLength(4);
+  expect(listed).toHaveLength(6);
   expect(listed.find(({ name }) => name === "send_from_template")?.inputSchema).toMatchObject({ properties: {
     values: { description: "Provide non-empty text for every sender field_id from list_templates." },
   } });
-  expect(JSON.stringify(listed).length).toBeLessThan(8000);
-  expect(listed.map(({ name }) => name).sort()).toEqual(Object.keys(mcpFaqCapabilities).sort());
+  expect(Buffer.byteLength(JSON.stringify(listed))).toBeLessThan(15_500);
+  expect(listed.filter(({ name }) => name in toolArgs).map(({ name }) => name).sort()).toEqual(Object.keys(mcpFaqCapabilities).sort());
   const html = renderToStaticMarkup(<Landing upload={{ megabytes: 18, pages: 500 }} />);
   expect(html).toContain(en["landing.faq.mcp.question"]);
   expect(html).toContain(en["landing.faq.mcp.url"]);
@@ -482,10 +587,12 @@ it("publishes four complete tool contracts and checks them against the real rout
     expect(entry.outputSchema).toMatchObject({ type: "object" });
     expect(entry.outputSchema).not.toHaveProperty("additionalProperties");
     const name = entry.name as keyof typeof tools;
-    const writes = name === "send_from_template";
+    const writes = name === "send_from_template" || name === "send_document";
     expect(entry.annotations).toEqual({ title: entry.title, readOnlyHint: !writes, destructiveHint: writes,
       openWorldHint: writes, idempotentHint: true });
-    const { result } = await call(name, toolArgs[name]);
+    const args = { ...toolArgs, render_document: { source }, send_document: renderedInputs };
+    if (name === "send_document") seedRenderedSend();
+    const { result } = await call(name, args[name]);
     expect(z.fromJSONSchema(entry.outputSchema).safeParse(result.structuredContent).success).toBe(true);
     expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
     expect(result.content[0].text).not.toContain("signer@example.test");
@@ -511,7 +618,7 @@ it("guides the agent to create a template when the first template page is empty"
   const [json, note] = result.content;
   expect(json).toEqual({ type: "text", text: JSON.stringify(result.structuredContent) });
   expect(note).toMatchObject({ type: "text", text: expect.stringContaining("This workspace has no templates yet.") });
-  expect(note.text).toContain("Sending starts from a template.");
+  expect(note.text).toContain("To send from a template, ask the user to");
   expect(note.text).toContain(`${origin}/templates/new`);
   expect(note.text).toContain(`[Create and use a template](${origin}/guides/create-and-use-a-template)`);
   expect(note.text).toContain("List templates again after they save it.");
@@ -571,7 +678,7 @@ it("matches every client-visible reply leaf to the marked privacy passage and ex
   }
   const credentialWords = /\b(?:password|passcode|secret|api[ _-]?key|token|otp|mfa|credential)\b/i;
   expect(instructions).not.toMatch(credentialWords);
-  for (const entry of listTools()) {
+  for (const entry of listTools().filter(({ name }) => name in toolArgs)) {
     expect(entry.description).not.toMatch(credentialWords);
     expect(JSON.stringify(entry.inputSchema).replace(/_/g, " ")).not.toMatch(credentialWords);
     const { response, ...reply } = await call(entry.name, toolArgs[entry.name as keyof typeof toolArgs]);
@@ -673,6 +780,183 @@ it("returns app refusals in tool results, keeps retry headers, and never logs ca
   expect(mocks.log.mock.calls.map(([log]) => log.outcome)).toEqual(["not_found", "daily_recipient_limit"]);
   expect(console.info).not.toHaveBeenCalled();
   expect(JSON.stringify(mocks.log.mock.calls)).not.toMatch(/signer@example|private|user_example|workspace|https:/);
+});
+
+it("returns the checked signing PDF report and PNGs and reuses the same render for selected pages", async () => {
+  const chromium = await seedRenderer();
+  const { result } = await call("render_document", { source });
+  const report = result.structuredContent;
+  expect(report).toEqual({
+    render_id: expect.any(String), expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
+    title: renderedRow.title, page_count: 2, roles: renderedRow.roles,
+    fields: [{ id: "buyer-signature", type: "signature", role: "buyer", label: "Signature", required: true, page: 2 }],
+    warnings: [{ code: "UNUSED_VARIABLE", line: 8, message: expect.any(String), severity: "warning" }],
+  });
+  expect(result.content[0]).toEqual({ type: "text", text: JSON.stringify(report) });
+  expect(result.content.slice(1)).toEqual([
+    { type: "image", data: expect.any(String), mimeType: "image/png" },
+    { type: "image", data: expect.any(String), mimeType: "image/png" },
+  ]);
+  for (const { data } of result.content.slice(1)) {
+    expect(Buffer.from(data, "base64").subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+  }
+  const [path, bytes, upload] = mocks.upload.mock.calls[0];
+  expect(path).toBe(`workspace/${report.render_id}/incoming.pdf`);
+  expect(upload).toEqual({ contentType: "application/pdf", upsert: false });
+  expect((await PDFDocument.load(bytes)).getPages().every(({ node }) => !node.Annots())).toBe(true);
+  expect(mocks.register).toHaveBeenCalledExactlyOnceWith({
+    p_lifetime_seconds: 1800,
+    p_render: expect.objectContaining({
+      fields: renderedRow.fields, roles: renderedRow.roles, creator_id: "member", workspace_id: "workspace",
+      paper: "a4", sign_in_order: true, byte_size: bytes.length,
+      source_sha256: createHash("sha256").update(source).digest("hex"),
+      pdf_sha256: createHash("sha256").update(bytes).digest("hex"),
+    }),
+  });
+  const selected = (await call("render_document", { source, preview_pages: [2, 1] })).result;
+  expect(selected.structuredContent).toEqual(report);
+  expect(selected.content.slice(1)).toEqual([result.content[2], result.content[1]]);
+  expect(chromium).toHaveBeenCalledTimes(1);
+  expect(mocks.upload).toHaveBeenCalledTimes(1);
+});
+
+it("returns source, value and PDF issues as normal tool results without keeping a render", async () => {
+  const chromium = await seedRenderer(false);
+  const schema = z.fromJSONSchema(listTools().find(({ name }) => name === "render_document")!.outputSchema);
+  const cases = [
+    [{ source: "x".repeat(102_400) }, "FRONTMATTER_MISSING"],
+    [{ source: "é".repeat(51_201) }, "LIMIT_EXCEEDED"],
+    [{ source, values: { unused: 4 } }, "INVALID_VALUE"],
+    [{ source }, "FIELD_MISSING"],
+  ] as const;
+  for (const [args, code] of cases) {
+    const { result } = await call("render_document", args);
+    expect(result.isError).toBeUndefined();
+    expect(result.structuredContent).toEqual({ issues: expect.arrayContaining([expect.objectContaining({ code, message: expect.any(String) })]) });
+    expect(schema.safeParse(result.structuredContent).success).toBe(true);
+    expect(result.content).toEqual([{ type: "text", text: JSON.stringify(result.structuredContent) }]);
+  }
+  expect(chromium).toHaveBeenCalledTimes(1);
+  expect(mocks.upload).not.toHaveBeenCalled();
+  expect(mocks.register).not.toHaveBeenCalled();
+});
+
+it("checks requested preview pages before storing and rejects invalid tool arguments", async () => {
+  await seedRenderer();
+  const { result } = await call("render_document", { source, preview_pages: [3] });
+  expect(result.structuredContent).toMatchObject({ issues: [{ code: "UNUSED_VARIABLE" }, { code: "PREVIEW_PAGE_OUT_OF_RANGE" }] });
+  expect(mocks.upload).not.toHaveBeenCalled();
+  for (const [name, args] of [
+    ["render_document", { source, preview_pages: [1, 2, 3, 4] }],
+    ["render_document", { source, preview_pages: [0] }],
+    ["send_document", { ...renderedInputs, deadline_days: 366 }],
+    ["send_document", { ...renderedInputs, values: {} }],
+  ] as const) {
+    expect((await call(name, args)).error.code).toBe(-32602);
+  }
+});
+
+it("refuses a render over the workspace limit before contacting Gotenberg", async () => {
+  const chromium = await seedRenderer();
+  mocks.budget.mockImplementation(async (name) => ({ data: name === "spend_mcp_render_budget" ? 43 : 0, error: null }));
+  const limited = await call("render_document", { source });
+  expect(limited.response.headers.get("retry-after")).toBe("43");
+  expect(limited.result).toMatchObject({ isError: true });
+  expect(JSON.parse(limited.result.content[0].text)).toEqual({
+    error: { code: "mcp_render_limit", message: expect.stringContaining("43 seconds"), retry_after: 43 },
+  });
+  expect(mocks.budget).toHaveBeenLastCalledWith("spend_mcp_render_budget", { p_workspace_id: "workspace", p_limit: 30 });
+  expect(chromium).not.toHaveBeenCalled();
+});
+
+it("passes the exact workspace render to the shared draft and Send functions and replays its committed receipt after expiry", async () => {
+  seedRenderedSend();
+  mocks.send.mockImplementationOnce(async () => {
+    const request = mocks.startRendered.mock.calls[0][5];
+    mocks.receipt.mockResolvedValue({ data: {
+      agreement_id: agreementId, draft_revision: row.revision, intent_hash: request.intentHash, sent_at: at,
+    }, error: null });
+    return { id: agreementId, sentAt: at };
+  });
+  const input = { ...renderedInputs, deadline_days: 365, message: "Please sign in 3.5 days." };
+  const first = (await call("send_document", input)).result;
+  expect(first.structuredContent).toEqual({ agreement_id: agreementId, url: origin + "/agreements/" + agreementId, sent_at: at });
+  expect(mocks.render).toHaveBeenCalledExactlyOnceWith({
+    workspace_id: "workspace", id: renderId, expires_at_after: new Date().toISOString(),
+  });
+  expect(mocks.startRendered).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ memberId: "member" }),
+    undefined, renderedRow, input.people, expect.any(Headers), { id: requestId, intentHash: expect.any(String), message: input.message });
+  expect(mocks.send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ workspaceId: "workspace" }), undefined,
+    agreementId, row.revision, expect.any(Headers), { deadlineDays: 365, reminderDays: 3 }, requestId);
+  vi.setSystemTime(new Date(renderedRow.expires_at));
+  expect((await call("send_document", input)).result).toEqual(first);
+  const changed = (await call("send_document", { ...input, deadline_days: 1 })).result;
+  expect(JSON.parse(changed.content[0].text).error.code).toBe("request_conflict");
+  expect(mocks.render).toHaveBeenCalledTimes(1);
+  expect(mocks.send).toHaveBeenCalledTimes(1);
+});
+
+it("refuses unknown, foreign and expired renders with the same actionable message", async () => {
+  seedRenderedSend();
+  const unknown = (await call("send_document", { ...renderedInputs, render_id: templateId })).result;
+  mocks.workspace.mockResolvedValueOnce({ data: { id: "foreign-workspace", timezone: "UTC" }, error: null });
+  const foreign = (await call("send_document", renderedInputs)).result;
+  expect(mocks.render).toHaveBeenLastCalledWith(expect.objectContaining({ workspace_id: "foreign-workspace", id: renderId }));
+  vi.setSystemTime(new Date(renderedRow.expires_at));
+  const expired = (await call("send_document", renderedInputs)).result;
+  expect(foreign).toEqual(unknown);
+  expect(expired).toEqual(unknown);
+  expect(unknown.isError).toBe(true);
+  expect(JSON.parse(unknown.content[0].text)).toMatchObject({
+    error: { code: "render_not_found", message: expect.stringContaining("Call render_document again.") },
+  });
+  expect(mocks.startRendered).not.toHaveBeenCalled();
+});
+
+it("refuses missing, extra and substituted role IDs before creating a draft", async () => {
+  seedRenderedSend();
+  const { buyer, records } = renderedInputs.people;
+  for (const people of [{ buyer }, { buyer, records, typo: records }, { buyer, typo: records }]) {
+    const { result } = await call("send_document", { ...renderedInputs, people });
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content[0].text).error.code).toBe("render_roles_mismatch");
+  }
+  expect(mocks.startRendered).not.toHaveBeenCalled();
+  expect(mocks.send).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["send_from_template", inputs], ["send_document", renderedInputs],
+] as const)("%s refuses usual web links and accepts ordinary prose", async (name, args) => {
+  seedToolResults();
+  seedRenderedSend();
+  for (const message of ["See https://example.com.", "Visit HTTP://example.com/x", "Use www.example.com",
+    "See [the terms](example.com/terms).", "Open example.co.uk:8080/path"]) {
+    const { result } = await call(name, { ...args, message });
+    expect(JSON.parse(result.content[0].text)).toEqual({
+      error: { code: "message_has_link", message: "Remove web links from message and try again." },
+    });
+  }
+  expect(mocks.send).not.toHaveBeenCalled();
+  const { result } = await call(name, { ...args, message: "Please allow, e.g., 3.5 days for Acme Sp. z o.o." });
+  expect(result.structuredContent).toMatchObject({ agreement_id: agreementId });
+});
+
+it.each([
+  ["send_from_template", inputs], ["send_document", renderedInputs],
+] as const)("%s surfaces the shared send burst refusal and its retry time", async (name, args) => {
+  seedToolResults();
+  seedRenderedSend();
+  mocks.send.mockImplementation(async () => checkDb({
+    code: "PT429", message: "mcp_send_limit",
+    details: JSON.stringify({ reset_at: new Date(Date.now() + 47_000).toISOString() }),
+  }));
+  const limited = await call(name, args);
+  expect(limited.response.headers.get("retry-after")).toBe("47");
+  expect(limited.result.isError).toBe(true);
+  expect(JSON.parse(limited.result.content[0].text)).toMatchObject({
+    error: { code: "mcp_send_limit", retry_after: 47 },
+  });
 });
 
 it("keeps the public MCP log retention disclosure tied to the scheduled database cleanup", () => {

@@ -16,7 +16,7 @@ import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { DocumentRow, LibraryDocumentRow, TemplateRow } from "@/lib/supabase/types";
 import { SenderValueError, writeSenderValues } from "@/lib/pdf/sender-values";
 import {
-  admitUpload, DOCUMENT_BUCKET, fetchDocumentObject, requireMemberDocument, storedPdfResponse, uploadFile, verifyDocumentFingerprint,
+  admitUpload, copyDocumentFiles, copyPreparedDocumentFiles, DOCUMENT_BUCKET, fetchDocumentObject, requireMemberDocument, storedPdfResponse, uploadFile, verifyDocumentFingerprint,
 } from "./documents";
 import { checkedId, requireFolder } from "./library";
 import { AgreementInputError, checkDb } from "./request";
@@ -153,18 +153,17 @@ export async function removeTemplateObjects(paths: string[]) {
 async function copySource(file: SourceFile, prefix: string) {
   const targets = objectPaths(file, prefix);
   const sources = objectPaths(file, file.prefix);
-  const bucket = getSupabaseAdmin().storage.from(DOCUMENT_BUCKET);
-  const results = await Promise.all(sources.map((source, index) => bucket.copy(source, targets[index])));
-  if (results.some(({ error }) => error)) {
-    await removeTemplateObjects(targets);
-    throw new Error(t("b2.uploadFailed"));
-  }
-  return targets;
+  return copyDocumentFiles(sources.map((source, index) => ({ source, target: targets[index] })));
 }
 
 export async function copyTemplateFile(row: TemplateRow, targetId: string) {
-  await admitUpload(row.workspace_id, targetId);
-  return copySource(storedTemplate(row), agreementFilePrefix(row.workspace_id, targetId));
+  const file = storedTemplate(row);
+  const leaves = ["frozen.pdf"];
+  const original = originalLeaf(file);
+  if (original) leaves.push(original);
+  return copyPreparedDocumentFiles(row.workspace_id, targetId, leaves.map((leaf) => ({
+    source: `${file.prefix}/${leaf}`, leaf,
+  })));
 }
 
 async function validateSettings(auth: VerifiedMemberAuth, file: SourceFile, input: unknown): Promise<TemplateSettings> {

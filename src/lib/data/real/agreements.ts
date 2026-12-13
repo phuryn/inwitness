@@ -26,8 +26,8 @@ import { getServerEnv } from "@/lib/env";
 import { MAX_PDF_PAGES } from "@/lib/pdf/freeze";
 import { validateFieldTextForPdf } from "@/lib/pdf/fit";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
-import type { AgreementRow, EventRow, LibraryDocumentRow, TemplateRow } from "@/lib/supabase/types";
-import { admitUpload, copyFrozenDocument, DOCUMENT_BUCKET, documentView, fetchFrozenDocument, requireMemberDocument, saveUploadedDocument, verifyDocumentFingerprint } from "./documents";
+import type { AgreementRow, EventRow, LibraryDocumentRow, McpDocumentRenderRow, TemplateRow } from "@/lib/supabase/types";
+import { admitUpload, copyFrozenDocument, copyPreparedDocumentFiles, DOCUMENT_BUCKET, documentView, fetchFrozenDocument, requireMemberDocument, saveUploadedDocument, stagedPath, verifyDocumentFingerprint } from "./documents";
 import { draftSchema, signerCorrectionInput, signerIdentityFieldFits, validateSend, type ParsedDraft } from "./draft-validation";
 import { AgreementInputError, checkDb, eventContext, SampleLimitError } from "./request";
 import { invitedAgreementRows, waitingAgreementAssignments } from "./visibility";
@@ -366,12 +366,15 @@ function selfSigner(member: Member) {
   };
 }
 
+type DraftSendRequest = { id: string; intentHash: string; message: string };
+
 async function saveDraft(
   auth: VerifiedMemberAuth, member: Member, draft: ParsedDraft,
   headers: Headers, revision: number | null, id: string | null, isSample = false,
   source?: LibraryDocumentRow,
   templateDraft?: { values: SenderValue[]; source?: TemplateRow; replacement?: boolean;
-    sendRequest?: { id: string; intentHash: string } },
+    sendRequest?: DraftSendRequest },
+  renderDraft?: { render: McpDocumentRenderRow; sendRequest: DraftSendRequest },
 ) {
   const signers = draft.signers ?? [];
   const copies = draft.copyRecipients ?? [];
@@ -406,6 +409,18 @@ async function saveDraft(
         })),
       },
     };
+    if (renderDraft) {
+      const { render, sendRequest } = renderDraft;
+      return db.rpc("start_mcp_render_agreement", {
+        p_workspace_id: auth.workspaceId, p_member_id: auth.memberId,
+        p_request_id: sendRequest.id, p_intent_hash: sendRequest.intentHash,
+        p_document: {
+          file_name: [...render.title].slice(0, 251).join("") + ".pdf", page_count: render.page_count,
+          byte_size: render.byte_size, sha256: render.pdf_sha256,
+        },
+        p_draft: args.p_draft, ...eventContext(headers),
+      });
+    }
     if (source) return db.rpc("start_library_agreement", {
       p_workspace_id: auth.workspaceId, p_member_id: auth.memberId,
       p_source_id: source.id, p_version_id: source.version_id, p_document_id: draft.documentId,
@@ -434,7 +449,10 @@ async function saveDraft(
     return db.rpc("save_agreement_draft", args);
   };
   const paths = source ? await copyLibraryFile(source, draft.documentId)
-    : templateDraft?.source && !templateDraft.replacement ? await copyTemplateFile(templateDraft.source, draft.documentId) : [];
+    : templateDraft?.source && !templateDraft.replacement ? await copyTemplateFile(templateDraft.source, draft.documentId)
+      : renderDraft ? await copyPreparedDocumentFiles(auth.workspaceId, draft.documentId, [{
+        source: stagedPath(auth.workspaceId, renderDraft.render.id, "pdf"), leaf: "frozen.pdf",
+      }]) : [];
   const { data, error } = await (id === null ? createWithAgreementReference(save) : save());
   if (paths.length && error?.code && /^(?:PT|23|PGRST)/.test(error.code)) {
     await db.storage.from(DOCUMENT_BUCKET).remove(paths).catch(() => undefined);
@@ -482,7 +500,7 @@ function templateValues(
 
 export async function startTemplateDraft(
   auth: VerifiedMemberAuth, profile: MemberProfile, templateId: string, input: unknown, headers: Headers,
-  sendRequest?: { id: string; intentHash: string; message: string },
+  sendRequest?: DraftSendRequest,
 ) {
   requireWorkspaceAccess(auth.workspaceId, auth, "agreements:write");
   const template = await requireTemplate(auth, templateId);
@@ -515,6 +533,20 @@ export async function startTemplateDraft(
   return saveDraft(auth, profile.member, draft.data, headers, null, null, false, undefined, {
     source: template, replacement: Boolean(params.replacementId), values: templateValues(values, params.values), sendRequest,
   });
+}
+
+export async function startRenderedDraft(
+  auth: VerifiedMemberAuth, profile: MemberProfile, render: McpDocumentRenderRow,
+  people: TemplateUse["people"], headers: Headers, sendRequest: DraftSendRequest,
+) {
+  requireWorkspaceAccess(render.workspace_id, auth, "agreements:write");
+  const draft = draftSchema.safeParse({
+    ...assignTemplateRoles(render.roles, people),
+    title: render.title, documentId: randomUUID(), fields: render.fields,
+    signInOrder: render.sign_in_order, message: sendRequest.message,
+  });
+  if (!draft.success) throw new AgreementInputError(t("templates.invalidPeople"));
+  return saveDraft(auth, profile.member, draft.data, headers, null, null, false, undefined, undefined, { render, sendRequest });
 }
 
 export async function sentTemplateSource(auth: VerifiedMemberAuth, profile: MemberProfile, id: string) {

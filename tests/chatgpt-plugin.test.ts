@@ -14,6 +14,7 @@ const source = (file: string) => readFileSync(new URL(file, root), "utf8");
 const manifest = JSON.parse(source("plugin.json"));
 const listing = manifest.extensions["com.openai"];
 const served = listTools().map(({ name }) => name).sort();
+const submittedTools = ["get_agreement", "list_recent_agreements", "list_templates", "send_from_template"];
 
 it("packages exactly the folder contents, byte for byte", () => {
   const zip = unzipSync(readFileSync(new URL("../chatgpt-plugin.zip", root)));
@@ -47,7 +48,7 @@ it.each([["composerIcon", 512], ["logo", 1024]] as const)("ships a square %s ras
   expect(image).toMatchObject({ format: "png", width: size, height: size });
 });
 
-it("keeps all review cases equal to the routing eval and names only served tools", () => {
+it("keeps the submitted review cases equal to the routing eval and the submitted tools available", () => {
   const { test_cases, execution } = JSON.parse(readFileSync(new URL("../evals/chatgpt-plugin/cases.json", import.meta.url), "utf8"));
   expect(listing.review.test_cases).toEqual(test_cases);
   expect(test_cases.positive).toHaveLength(5);
@@ -57,14 +58,15 @@ it("keeps all review cases equal to the routing eval and names only served tools
     expect(entry.prompt).toContain("Inwitness");
     for (const name of entry.tools_triggered.split(", ")) named.add(name);
   }
-  expect([...named].sort()).toEqual(served);
+  expect([...named].sort()).toEqual(submittedTools);
+  expect(served).toEqual([...submittedTools, "render_document", "send_document"].sort());
   expect(execution.P5.resume).toBe("P4");
 });
 
-it("names exactly the served tools in the agreement skill", () => {
+it("names exactly the submitted tools in the agreement skill", () => {
   const skills = readdirSync(new URL("skills/", root));
   expect(skills).toEqual(["agreements"]);
   const body = source("skills/agreements/SKILL.md");
   const names = new Set(body.match(/\b[a-z]+(?:_[a-z]+)+\b/g));
-  expect([...names].sort()).toEqual(served);
+  expect([...names].sort()).toEqual(submittedTools);
 });

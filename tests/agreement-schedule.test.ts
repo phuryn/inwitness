@@ -6,12 +6,14 @@ import { hashSignerToken } from "@/lib/auth/signer-token";
 import { signingClosure, signingClosureCopy } from "@/lib/domain/agreement-closure";
 import { renderScheduleSenderEmail, renderSigningReminderEmail } from "@/lib/email/templates";
 
-const { rpc, scheduleUpdates, drainErasure, sweepUploads } = vi.hoisted(() => ({
-  rpc: vi.fn(), scheduleUpdates: vi.fn(), drainErasure: vi.fn(), sweepUploads: vi.fn(),
+const { rpc, scheduleUpdates, drainErasure, sweepUploads, sweepRenders } = vi.hoisted(() => ({
+  rpc: vi.fn(), scheduleUpdates: vi.fn(), drainErasure: vi.fn(), sweepUploads: vi.fn(), sweepRenders: vi.fn(),
 }));
 vi.mock("@/lib/supabase/server", () => ({ getSupabaseAdmin: () => ({ rpc }) }));
 vi.mock("@/lib/email/signing-outbox", () => ({ scheduleAgreementUpdates: scheduleUpdates }));
-vi.mock("@/lib/data/real/erasure", () => ({ drainErasureJobs: drainErasure, sweepAbandonedUploads: sweepUploads }));
+vi.mock("@/lib/data/real/erasure", () => ({
+  drainErasureJobs: drainErasure, sweepAbandonedUploads: sweepUploads, sweepExpiredDocumentRenders: sweepRenders,
+}));
 
 const invited = "2026-12-01T10:00:00Z";
 const first: AgreementSigner = {
@@ -30,6 +32,7 @@ afterEach(() => {
   scheduleUpdates.mockReset();
   drainErasure.mockReset();
   sweepUploads.mockReset();
+  sweepRenders.mockReset();
   vi.unstubAllEnvs();
 });
 
@@ -155,6 +158,7 @@ it("authorizes the schedule independently of the mail bearer and returns bounded
   }
   expect(rpc).not.toHaveBeenCalled();
   expect(sweepUploads).not.toHaveBeenCalled();
+  expect(sweepRenders).not.toHaveBeenCalled();
   rpc.mockResolvedValue({ data: { expired: 1, reminders: 2 }, error: null });
   const response = await schedule(new Request("http://local/api/internal/agreement-schedule", {
     headers: { authorization: `Bearer ${"s".repeat(32)}` },
@@ -164,6 +168,7 @@ it("authorizes the schedule independently of the mail bearer and returns bounded
   expect(rpc.mock.calls).toEqual([["run_agreement_schedule"], ["prune_mcp_records"]]);
   expect(drainErasure).toHaveBeenCalledOnce();
   expect(sweepUploads).toHaveBeenCalledOnce();
+  expect(sweepRenders).toHaveBeenCalledOnce();
 });
 
 it("acknowledges handled and unknown provider IDs the same way", async () => {
