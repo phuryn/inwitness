@@ -164,6 +164,22 @@ describe("Markdown render limits", () => {
     expectIssue(source(`${signature}\n${"[[page-break]]\n".repeat(101)}`), "PAGE_BREAK_LIMIT", 107);
   });
 
+  it("prints tables up to 12 columns and refuses wider tables on the header line", () => {
+    const table = (columns: number) => ["Column", "---", "Text"]
+      .map((cell) => `|${`${cell}|`.repeat(columns)}`).join("\n");
+    expect(printed(parsed(source(`${signature}\n\n${table(12)}`))).html).toContain("<table>");
+    expectIssue(source(`${signature}\n\n${table(13)}`), "TABLE_COLUMN_LIMIT", 8);
+  });
+
+  it.each([
+    ["> ".repeat(6), "> ".repeat(7)],
+    ["- ".repeat(6), "- ".repeat(7)],
+    ["> > > > > - ", "> > > > > - - "],
+  ])("prints six list or block quote levels and refuses seven (%s)", (allowed, refused) => {
+    expect(printed(parsed(source(`${signature}\n\n${allowed}Clause`))).html).toContain("Clause");
+    expectIssue(source(`${signature}\n\n${refused}Clause`), "BLOCK_NESTING_LIMIT", 8);
+  });
+
   it("accepts a source at the byte limit with a full-length multiline value", () => {
     const paragraph = "The parties agree to the terms in this agreement. ".repeat(15).trimEnd() + "\n\n";
     const input = source(`${signature}\n\n{{text}}\n\n`, variables);
@@ -194,6 +210,16 @@ it.each(["https://example.com", "www.example.com", "example.com/terms", "192.0.2
 it("keeps a bare company domain in the title", () => {
   expect(parsed(header.replace("Agreement", "Acme.com Agreement") + signature).title).toBe("Acme.com Agreement");
 });
+
+it.each(["рау.com/verify", "żółć.pl/login", "пример.рф/login", "acme.com:8080"])(
+  "refuses international or port-only links in invitation titles (%s)",
+  (link) => expectIssue(header.replace("Agreement", `Agreement at ${link}`) + signature, "TITLE_HAS_LINK", 2),
+);
+
+it.each(["Proszę podpisać umowę do środy.", "Пожалуйста, подпишите договор до среды."])(
+  "keeps ordinary international prose in invitation titles (%s)",
+  (title) => expect(parsed(header.replace("Agreement", title) + signature).title).toBe(title),
+);
 
 describe("source issues", () => {
   it.each(["signature", "initials"])("refuses an optional %s on its source line even with a required signature", (type) => {
@@ -280,7 +306,7 @@ describe("document limits", () => {
 
   it("returns a limit issue for deeply nested lists instead of silently dropping content", () => {
     const deepList = Array.from({ length: 200 }, (_, i) => `${"  ".repeat(i)}- Level ${i}`).join("\n");
-    expectIssue(source(`${signature}\n\n${deepList}`), "LIMIT_EXCEEDED", 23);
+    expectIssue(source(`${signature}\n\n${deepList}`), "BLOCK_NESTING_LIMIT", 14);
   });
 });
 

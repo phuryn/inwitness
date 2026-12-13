@@ -15,6 +15,7 @@ vi.mock("@/lib/env", () => ({
 }));
 
 const nda = readFileSync(new URL("./fixtures/agreement-markdown/nda.md", import.meta.url), "utf8");
+const guide = readFileSync(new URL("../docs/agreement-markdown.md", import.meta.url), "utf8");
 const header = "---\ntitle: Render test\nroles:\n  - { id: signer, label: Signer }\n---\n\n";
 const field = "[[signature role=signer id=sign]]";
 
@@ -27,6 +28,18 @@ function resolveAgreement(source: string, values?: Record<string, unknown>) {
 }
 
 describe.runIf(Boolean(process.env.AGREEMENT_RENDER_GOTENBERG_URL))("private Gotenberg agreement conversion", () => {
+  it("renders the agreement from the Markdown guide", async () => {
+    const example = /```markdown\r?\n([\s\S]+?)\r?\n```/.exec(guide)?.[1];
+    if (!example) throw new Error("Expected a Markdown agreement in the guide");
+    const result = await renderAgreement(resolveAgreement(example, {
+      effective_date: "2 Dec 2026", special_terms: "Email notices are allowed.",
+    }));
+    if (!result.ok) throw new Error(JSON.stringify(result.issues));
+    expect(result.issues).toEqual([]);
+    expect(result.pages).toHaveLength(2);
+    expect(result.fields).toHaveLength(6);
+  });
+
   it.each([
     { paper: "a4", width: 594.95996, height: 841.91998, pngHeight: 1155 },
     { paper: "letter", width: 612, height: 792, pngHeight: 1056 },

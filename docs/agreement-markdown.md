@@ -51,11 +51,11 @@ Role and variable ids match `[a-z][a-z0-9_]{0,31}` and are unique within their o
 
 ## Body
 
-- Use CommonMark headings, paragraphs, emphasis, lists, quotes, rules, code and pipe tables. Match each table row to the header's columns and escape literal cell pipes as `\|`. Put fields in body rows because table headers repeat on subsequent pages.
+- Use CommonMark headings, paragraphs, emphasis, lists, quotes, rules, code and pipe tables. Use at most 12 columns per table. Match each table row to the header's columns and escape literal cell pipes as `\|`. Put fields in body rows because table headers repeat on subsequent pages.
 - Links print as `label (URL)`. Bare URLs stay plain text. Raw HTML prints as text. Replace images with descriptions.
 - Use `{{id}}` in body text, including headings and table cells. Values are literal text, including line breaks for multiline values. Write headings, Markdown and field tags in the source itself. Frontmatter, field attributes, link destinations and code are literal with respect to placeholders. Escape an opening brace or bracket with a backslash to print a literal marker in body text.
 - Put `:::keep-together` and its closing `:::` on their own top-level lines. Use it for short groups such as a signature table. Put `[[page-break]]` on its own top-level line outside these groups.
-- Keep the source within 102,400 UTF-8 bytes and 100 fields. Keep combined list and block quote nesting below 32, counting each list level twice.
+- Keep the source within 102,400 UTF-8 bytes and 100 fields. Use at most six levels of nesting, counting lists and block quotes together. Each list or block quote adds one level.
 - Use at most 1,000 placeholder occurrences and 100 explicit page breaks. After substitution the body may have at most 524,288 UTF-8 bytes of text and 5,000 line breaks. Repeated values count each time they appear. Line breaks in the source body and each substituted value count toward the same limit, including Unicode line and paragraph separators.
 
 ## Fields
@@ -94,13 +94,15 @@ Issues include `code`, `severity`, `message` and a 1-based `line` when the sourc
 | `FRONTMATTER_INVALID` | Error | Correct the YAML or the named metadata value, shorten the frontmatter to 65,536 UTF-8 bytes, or reduce collection nesting to eight levels. |
 | `TITLE_HAS_LINK` | Error | Remove web links from the title. |
 | `MARKDOWN_INVALID` | Error | Correct or simplify the Markdown body. |
+| `TABLE_COLUMN_LIMIT` | Error | Remove columns or split the table to stay within 12 columns per table. The line points to the table header. |
+| `BLOCK_NESTING_LIMIT` | Error | Flatten the list or block quote to stay within six combined levels. The line points to where the nesting exceeds the limit. |
 | `PLACEHOLDER_LIMIT` | Error | Remove repeated placeholders or split the agreement to stay within 1,000 occurrences. |
 | `EXPANDED_TEXT_LIMIT` | Error | Shorten the body or substituted values, or split the agreement to stay within 524,288 UTF-8 bytes of text. |
 | `EXPANDED_LINE_BREAK_LIMIT` | Error | Remove line breaks from the body or multiline values, or split the agreement to stay within 5,000 line breaks. |
 | `PAGE_BREAK_LIMIT` | Error | Remove explicit page breaks or split the agreement to stay within 100 explicit page breaks. |
 | `ISSUES_TRUNCATED` | Warning | Fix the displayed issues and render again to see any remaining issues. |
 | `UNKNOWN_KEY` | Error | Remove the named key or use a supported key. |
-| `LIMIT_EXCEEDED` | Error | Reduce source size, field count, role count, variable count or nesting as indicated. |
+| `LIMIT_EXCEEDED` | Error | Reduce source size, field count, role count or variable count as indicated. |
 | `DUPLICATE_ROLE_ID` | Error | Give the role a unique id and update its field tags. |
 | `SIGNER_ROLE_REQUIRED` | Error | Declare at least one signer role. |
 | `UNDECLARED_ROLE` | Error | Declare the role or use a declared signer id. |

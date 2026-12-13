@@ -14,10 +14,12 @@ import GuidePage from "@/app/guides/[slug]/page";
 import PrivacyPage from "@/app/privacy/page";
 import { mcpCapabilityRestrictions, mcpFaqCapabilities, en } from "@/i18n/en";
 import { createNotFoundAuthzError } from "@/lib/auth/errors";
+import { withPreparationSlot } from "@/lib/data/real/upload-capacity";
 import { AgreementInputError, checkDb, SendRequestExistsError } from "@/lib/data/real/request";
 import { signerView } from "@/lib/data/real/signing-projection";
 import { templateDefinitionSchema } from "@/lib/domain/templates";
 import { opaqueKey } from "@/lib/mcp/access";
+import { renderDocument } from "@/lib/mcp/document-render";
 import { instructions, listTools, tools } from "@/lib/mcp/tools";
 import type { AgreementRow, McpDocumentRenderRow, SignerRow } from "@/lib/supabase/types";
 
@@ -900,6 +902,99 @@ it("refuses a render over the workspace limit before contacting Gotenberg", asyn
     p_workspace_id: "workspace", p_bucket_key: opaqueKey("workspace", "workspace"), p_limit: 30,
   });
   expect(chromium).not.toHaveBeenCalled();
+});
+
+function renderFor(workspaceId: string) {
+  return renderDocument({
+    kind: "active", clerkUserId: "user_example", clerkOrgId: workspaceId,
+    orgRole: "org:member", workspaceId, workspaceTimezone: "UTC", memberId: "member",
+  }, { source });
+}
+
+it("refuses a second workspace render immediately, even while the first is checking the database", async () => {
+  await seedRenderer();
+  const release = Promise.withResolvers<void>();
+  mocks.pause.mockImplementation(() => release.promise);
+  const first = renderFor("workspace");
+  const observe = vi.fn();
+  const second = renderFor("workspace").then(observe);
+  try {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(observe).toHaveBeenCalledWith({ issues: [expect.objectContaining({ code: "RENDER_BUSY" })] });
+    expect(mocks.pause).toHaveBeenCalledTimes(1);
+    expect(mocks.budget).not.toHaveBeenCalled();
+  } finally {
+    release.resolve();
+    await Promise.all([first, second]);
+  }
+  expect(await renderFor("workspace")).toHaveProperty("render_id");
+});
+
+it("leaves the third preparation slot for an upload and briefly waits for a render place", async () => {
+  const chromium = await seedRenderer();
+  const twoRendering = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const convert = chromium.getMockImplementation()!;
+  chromium.mockImplementation(async () => {
+    if (chromium.mock.calls.length === 2) twoRendering.resolve();
+    await release.promise;
+    return convert();
+  });
+  const checkedThird = Promise.withResolvers<void>();
+  mocks.uploadBudget.mockImplementation(async ({ p_workspace_id, p_upload_id }) => {
+    if (p_workspace_id === "workspace-c" && p_upload_id === null) checkedThird.resolve();
+    return { error: null };
+  });
+  const active = [renderFor("workspace-a"), renderFor("workspace-b")];
+  let third: ReturnType<typeof renderFor> | undefined;
+  let upload: Promise<void> | undefined;
+  const finishedThird = vi.fn();
+  try {
+    await twoRendering.promise;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    third = renderFor("workspace-c").then((result) => {
+      finishedThird();
+      return result;
+    });
+    await checkedThird.promise;
+    const prepareUpload = vi.fn(async () => {});
+    upload = withPreparationSlot(prepareUpload);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(prepareUpload).toHaveBeenCalledTimes(1);
+    expect(chromium).toHaveBeenCalledTimes(2);
+    expect(finishedThird).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await third).toMatchObject({ issues: expect.arrayContaining([expect.objectContaining({ code: "RENDER_BUSY" })]) });
+    expect(chromium).toHaveBeenCalledTimes(2);
+  } finally {
+    release.resolve();
+    await Promise.all([...active, third, upload]);
+  }
+  for (const result of await Promise.all(active)) expect(result).toHaveProperty("render_id");
+});
+
+it("releases the render preparation slot before storing the PDF", async () => {
+  await seedRenderer();
+  const storing = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  mocks.upload.mockImplementation(async () => {
+    storing.resolve();
+    await release.promise;
+    return { error: null };
+  });
+  const render = renderFor("workspace");
+  const prepareUpload = vi.fn(() => release.promise);
+  let uploads: Promise<void>[] = [];
+  try {
+    await storing.promise;
+    uploads = Array.from({ length: 3 }, () => withPreparationSlot(prepareUpload));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(prepareUpload).toHaveBeenCalledTimes(3);
+  } finally {
+    release.resolve();
+    await Promise.all([render, ...uploads]);
+  }
+  expect(await render).toHaveProperty("render_id");
 });
 
 it("refuses a paused workspace before checking its render budget, cache or Chromium", async () => {

@@ -1,7 +1,8 @@
 import MarkdownIt, { type StateBlock, type StateInline } from "markdown-it";
 import type { IssueCode } from "./model";
 
-const MAX_BLOCK_NESTING = 32;
+const MAX_BLOCK_NESTING = 6;
+const MAX_TABLE_COLUMNS = 12;
 export const markdown = new MarkdownIt("commonmark", { html: false, linkify: false, maxNesting: 64 }).enable("table");
 
 export class MarkdownSourceError extends Error {
@@ -10,13 +11,19 @@ export class MarkdownSourceError extends Error {
   }
 }
 
-// markdown-it silently stops parsing blocks when it reaches maxNesting. Stop with a source line first.
-const tokenize = markdown.block.tokenize;
-markdown.block.tokenize = function (state, startLine, endLine) {
-  if (state.level >= MAX_BLOCK_NESTING) {
-    throw new MarkdownSourceError("LIMIT_EXCEEDED", "Reduce list and block quote nesting. The Markdown body is nested too deeply here.", startLine);
+markdown.block.State = class extends markdown.block.State {
+  private layoutDepth = 0;
+
+  override push(type: string, tag: string, nesting: -1 | 0 | 1) {
+    if (tag === "ul" || tag === "ol" || tag === "blockquote") {
+      this.layoutDepth += nesting;
+      if (this.layoutDepth > MAX_BLOCK_NESTING) {
+        throw new MarkdownSourceError("BLOCK_NESTING_LIMIT",
+          `Flatten this list or block quote. Use at most ${MAX_BLOCK_NESTING} levels of list and block quote nesting combined.`, this.line);
+      }
+    }
+    return super.push(type, tag, nesting);
   }
-  tokenize.call(this, state, startLine, endLine);
 };
 
 function tableColumns(state: StateBlock, line: number) {
@@ -32,6 +39,10 @@ markdown.block.ruler.at("table", (state, startLine, endLine, silent) => {
   const matched = parseTable(state, startLine, endLine, silent);
   if (matched && !silent) {
     const columns = tableColumns(state, startLine);
+    if (columns > MAX_TABLE_COLUMNS) {
+      throw new MarkdownSourceError("TABLE_COLUMN_LIMIT",
+        `Remove columns or split this table. Use at most ${MAX_TABLE_COLUMNS} columns per table.`, startLine);
+    }
     for (let line = startLine + 2; line < state.line; line++) {
       if (tableColumns(state, line) > columns) {
         throw new MarkdownSourceError("INVALID_TABLE_ROW", `Bring this row down to ${columns} cells or add matching columns to the header and separator. Escape literal pipes as \\|.`, line);

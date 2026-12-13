@@ -13,7 +13,7 @@ import type { VerifiedMemberAuth } from "@/lib/auth/session";
 import { assertSendingNotPaused } from "@/lib/data/real/agreements";
 import { admitUpload, assertUploadAllowed, DOCUMENT_BUCKET, fetchDocumentObject, sha256, stagedPath, verifyDocumentFingerprint } from "@/lib/data/real/documents";
 import { checkDb } from "@/lib/data/real/request";
-import { UploadBudgetError, UploadBusyError, withPreparationSlot } from "@/lib/data/real/upload-capacity";
+import { reserveWorkspaceRender, UploadBudgetError, UploadBusyError, withRenderPreparationSlot } from "@/lib/data/real/upload-capacity";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { McpDocumentRenderRow } from "@/lib/supabase/types";
 import { McpError, opaqueKey } from "./access";
@@ -85,7 +85,21 @@ async function previewPdf(row: McpDocumentRenderRow) {
   return pdf;
 }
 
+const renderBusy = () => error("RENDER_BUSY", "The agreement renderer is busy. Try again shortly.");
+
 export async function renderDocument(
+  auth: VerifiedMemberAuth, input: z.infer<typeof renderInput>, addPreview?: (png: Buffer) => void,
+): Promise<z.infer<typeof renderOutput>> {
+  const release = reserveWorkspaceRender(auth.workspaceId);
+  if (!release) return { issues: [renderBusy()] };
+  try {
+    return await renderForWorkspace(auth, input, addPreview);
+  } finally {
+    release();
+  }
+}
+
+async function renderForWorkspace(
   auth: VerifiedMemberAuth, input: z.infer<typeof renderInput>, addPreview?: (png: Buffer) => void,
 ): Promise<z.infer<typeof renderOutput>> {
   await assertSendingNotPaused(auth.workspaceId);
@@ -124,59 +138,63 @@ export async function renderDocument(
       warnings: reportIssues(row.warnings),
     };
   };
+  const previewStored = async (row: McpDocumentRenderRow) => {
+    const invalid = pageIssue(row.page_count);
+    if (invalid) return { issues: [invalid] };
+    const pdf = await previewPdf(row);
+    const previews = await withRenderPreparationSlot(() => renderPreviews(pdf, { pages }));
+    return response(row, previews);
+  };
 
   try {
-    return await withPreparationSlot(async () => {
-      const cached = await db.from("mcp_document_renders").select().eq("workspace_id", auth.workspaceId)
-        .eq("intent_hash", intentHash).gt("expires_at", new Date().toISOString())
-        .order("expires_at", { ascending: false }).limit(1).maybeSingle();
-      checkDb(cached.error);
-      if (cached.data) {
-        const invalid = pageIssue(cached.data.page_count);
-        if (invalid) return { issues: [invalid] };
-        return response(cached.data, await renderPreviews(await previewPdf(cached.data), { pages }));
-      }
+    const cached = await db.from("mcp_document_renders").select().eq("workspace_id", auth.workspaceId)
+      .eq("intent_hash", intentHash).gt("expires_at", new Date().toISOString())
+      .order("expires_at", { ascending: false }).limit(1).maybeSingle();
+    checkDb(cached.error);
+    if (cached.data) return await previewStored(cached.data);
 
-      await assertUploadAllowed(auth.workspaceId);
+    await assertUploadAllowed(auth.workspaceId);
+    const prepared = await withRenderPreparationSlot(async () => {
       const rendered = await renderAgreement(model);
       issues.push(...rendered.issues);
       if (!rendered.ok) return { issues: reportIssues(issues) };
       const invalid = pageIssue(rendered.pages.length);
       if (invalid) return { issues: reportIssues([...issues, invalid]) };
       const previews = await renderPreviews(rendered.pdf, { pages });
-
-      const id = randomUUID();
-      const path = stagedPath(auth.workspaceId, id, "pdf");
-      await admitUpload(auth.workspaceId, id);
-      const bucket = db.storage.from(DOCUMENT_BUCKET);
-      checkDb((await bucket.upload(path, rendered.pdf, { contentType: "application/pdf", upsert: false })).error);
-      const stored = await db.rpc("register_mcp_document_render", {
-        p_lifetime_seconds: RENDER_LIFETIME_SECONDS,
-        p_render: {
-          id, workspace_id: auth.workspaceId, creator_id: auth.memberId,
-          source_sha256: sourceHash, intent_hash: intentHash, title: model.title, paper: model.paper,
-          sign_in_order: model.signInOrder, roles: model.roles.map((role) => ({ ...role })),
-          fields: rendered.fields.map(({ id, type, role, label, required, rect }) => ({
-            id, type, signerId: role, label, required, rect: { ...rect },
-          })),
-          warnings: issues.filter(({ severity }) => severity === "warning").map((warning) => ({ ...warning, severity: "warning" })),
-          page_count: rendered.pages.length, byte_size: rendered.pdf.length, pdf_sha256: sha256(rendered.pdf),
-        },
-      });
-      if (stored.error?.code && /^(?:PT|23|PGRST)/.test(stored.error.code)) {
-        await bucket.remove([path]).catch(() => undefined);
-      }
-      checkDb(stored.error);
-      if (!stored.data) throw new Error("Could not record the render.");
-      if (stored.data.id === id) return response(stored.data, previews);
-      await bucket.remove([path]).catch(() => undefined);
-      const invalidCanonical = pageIssue(stored.data.page_count);
-      if (invalidCanonical) return { issues: [invalidCanonical] };
-      return response(stored.data, await renderPreviews(await previewPdf(stored.data), { pages }));
+      return { rendered, previews };
     });
+    if (!prepared.rendered) return { issues: prepared.issues };
+    const { rendered, previews } = prepared;
+
+    const id = randomUUID();
+    const path = stagedPath(auth.workspaceId, id, "pdf");
+    await admitUpload(auth.workspaceId, id);
+    const bucket = db.storage.from(DOCUMENT_BUCKET);
+    checkDb((await bucket.upload(path, rendered.pdf, { contentType: "application/pdf", upsert: false })).error);
+    const stored = await db.rpc("register_mcp_document_render", {
+      p_lifetime_seconds: RENDER_LIFETIME_SECONDS,
+      p_render: {
+        id, workspace_id: auth.workspaceId, creator_id: auth.memberId,
+        source_sha256: sourceHash, intent_hash: intentHash, title: model.title, paper: model.paper,
+        sign_in_order: model.signInOrder, roles: model.roles.map((role) => ({ ...role })),
+        fields: rendered.fields.map(({ id, type, role, label, required, rect }) => ({
+          id, type, signerId: role, label, required, rect: { ...rect },
+        })),
+        warnings: issues.filter(({ severity }) => severity === "warning").map((warning) => ({ ...warning, severity: "warning" })),
+        page_count: rendered.pages.length, byte_size: rendered.pdf.length, pdf_sha256: sha256(rendered.pdf),
+      },
+    });
+    if (stored.error?.code && /^(?:PT|23|PGRST)/.test(stored.error.code)) {
+      await bucket.remove([path]).catch(() => undefined);
+    }
+    checkDb(stored.error);
+    if (!stored.data) throw new Error("Could not record the render.");
+    if (stored.data.id === id) return response(stored.data, previews);
+    await bucket.remove([path]).catch(() => undefined);
+    return await previewStored(stored.data);
   } catch (cause) {
     if (cause instanceof UploadBusyError) {
-      return { issues: reportIssues([...issues, error("RENDER_BUSY", "The agreement renderer is busy. Try again shortly.")]) };
+      return { issues: reportIssues([...issues, renderBusy()]) };
     }
     if (cause instanceof UploadBudgetError) throw cause;
     return { issues: reportIssues([...issues, error("RENDER_FAILED", "The preview could not be prepared. Try again shortly.")]) };
