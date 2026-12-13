@@ -45,9 +45,12 @@ export function parse(source: string): DocumentResult<AgreementMarkdown> {
   const signatures = new Set<string>();
   const keepLines: number[] = [];
   let fieldCount = 0;
+  let inTableHeader = false;
 
   for (const block of body) {
     const blockLine = bodyStart + (block.map?.[0] ?? 0);
+    if (block.type === "thead_open") inTableHeader = true;
+    if (block.type === "thead_close") inTableHeader = false;
     if (block.type === "agreement_keep_open") keepLines.push(blockLine);
     if (block.type === "agreement_keep_close" && keepLines.pop() === undefined) {
       issues.push(error("INVALID_KEEP_TOGETHER", "Remove this closing ::: or insert a matching :::keep-together before it.", blockLine));
@@ -70,6 +73,10 @@ export function parse(source: string): DocumentResult<AgreementMarkdown> {
           issues.push(error("INVALID_FIELD_TAG", 'Close the field with ]] on the same line and close any quoted label with ".', line));
           break;
         case "agreement_field": {
+          if (inTableHeader) {
+            issues.push(error("FIELD_IN_TABLE_HEADER", "Move the field to a table body row. Headers repeat on each page.", line));
+            break;
+          }
           fieldCount++;
           if (fieldCount === MAX_FIELDS + 1) {
             issues.push(error("LIMIT_EXCEEDED", `Keep at most ${MAX_FIELDS} fields. Remove fields or split the agreement.`, line));

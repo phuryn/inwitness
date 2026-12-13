@@ -2,6 +2,8 @@ import { markdown } from "./markdown";
 import type { ExpectedField, ResolvedAgreementMarkdown } from "./model";
 
 export const PRINT_STYLESHEET_VERSION = "print-v1";
+export const FIELD_ANCHOR_PREFIX = "https://field.invalid/";
+export const FIELD_LABEL_FONT_PX = 11;
 const stylesheetName = `${PRINT_STYLESHEET_VERSION}.css`;
 const escape = markdown.utils.escapeHtml;
 
@@ -15,7 +17,7 @@ markdown.renderer.rules.agreement_keep_close = () => "</div>\n";
 markdown.renderer.rules.agreement_page_break = () => '<div class="new-page"></div>\n';
 markdown.renderer.rules.agreement_field = (tokens, index, _options, env) => {
   const { id, label, cssWidth, cssHeight } = (env?.expectedFields as ReadonlyMap<string, ExpectedField>).get(tokens[index].content)!;
-  return `<span class="field-unit" style="--field-width:${cssWidth}px;--field-height:${cssHeight}px"><span class="field-label">${escape(label)}</span><a class="field" href="https://field.invalid/${escape(id)}"></a></span>`;
+  return `<span class="field-unit" style="--field-width:${cssWidth}px;--field-height:${cssHeight}px"><span class="field-label">${escape(label)}</span><a class="field" href="${FIELD_ANCHOR_PREFIX}${escape(id)}"></a></span>`;
 };
 
 function printStyles(paper: ResolvedAgreementMarkdown["paper"]): string {
@@ -62,18 +64,20 @@ hr { border: 0; border-top: 1px solid #bcc5cf; margin: 24px 0; }
 .field-unit {
   display: inline-block;
   width: var(--field-width);
+  max-width: 100%;
   line-height: 0;
   vertical-align: middle;
 }
 .field-label {
   display: block;
   margin-block-end: 4px;
-  font-size: 11px;
+  font-size: ${FIELD_LABEL_FONT_PX}px;
   line-height: 14px;
 }
 .field {
   display: inline-block;
   width: var(--field-width);
+  max-width: 100%;
   height: var(--field-height);
   vertical-align: middle;
   background: transparent;

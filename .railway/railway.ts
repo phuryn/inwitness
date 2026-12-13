@@ -31,7 +31,9 @@ exit "\${schedule_status:-0}"'`;
 const GOTENBERG_START = [
   "/usr/bin/tini -- gotenberg",
   "--api-bind-ip= --api-port=3000 --api-enable-basic-auth --api-timeout=35s --api-body-limit=19MB",
-  "--api-disable-download-from --chromium-disable-routes --webhook-disable --prometheus-disable-collect",
+  "--api-disable-download-from --webhook-disable --prometheus-disable-collect",
+  "--chromium-disable-javascript=true --chromium-deny-private-ips --chromium-deny-public-ips",
+  "--chromium-max-concurrency=2 --chromium-max-queue-size=8 --chromium-restart-after=100",
   "--pdfengines-disable-routes --libreoffice-max-queue-size=4 --libreoffice-start-timeout=20s",
   "--libreoffice-restart-after=10 --libreoffice-deny-list=.* --libreoffice-deny-private-ips",
   "--libreoffice-deny-public-ips",

@@ -47,7 +47,7 @@ Role and variable ids match `[a-z][a-z0-9_]{0,31}` and are unique within their o
 
 ## Body
 
-- Use CommonMark headings, paragraphs, emphasis, lists, quotes, rules, code and pipe tables. Match each table row to the header's columns and escape literal cell pipes as `\|`. Table headers repeat on subsequent pages.
+- Use CommonMark headings, paragraphs, emphasis, lists, quotes, rules, code and pipe tables. Match each table row to the header's columns and escape literal cell pipes as `\|`. Put fields in body rows because table headers repeat on subsequent pages.
 - Links print as `label (URL)`. Bare URLs stay plain text. Raw HTML prints as text. Replace images with descriptions.
 - Use `{{id}}` in body text, including headings and table cells. Values are literal text, including line breaks for multiline values. Write headings, Markdown and field tags in the source itself. Frontmatter, field attributes, link destinations and code are literal with respect to placeholders. Escape an opening brace or bracket with a backslash to print a literal marker in body text.
 - Put `:::keep-together` and its closing `:::` on their own top-level lines. Use it for short groups such as a signature table. Put `[[page-break]]` on its own top-level line outside these groups.
@@ -69,11 +69,19 @@ Dimensions are fixed CSS pixel widths × heights. Use `full` in a wide block wit
 | `date_signed`, `date` | `sm` | 184 × 40 | 240 × 40 | 312 × 48 | 632 × 48 |
 | `checkbox` | `sm` | 36 × 36 | 36 × 36 | 36 × 36 | 36 × 36 |
 
-`toPrintHtml` returns `html`, `css`, `stylesheetName` (`print-v1.css`), and `expectedFields`. Each expected field includes `id`, `type`, `role`, `label`, `required`, `size`, `cssWidth` and `cssHeight`. The print request will include the stylesheet and `InwitnessSerif-UI.woff2` and `InwitnessSans-UI.woff2` from `src/fonts/` under those filenames. Only field boxes have anchor URLs, in the form `https://field.invalid/<id>`.
+`toPrintHtml` returns `html`, `css`, `stylesheetName` (`print-v1.css`), and `expectedFields`. Each expected field includes `id`, `type`, `role`, `label`, `required`, `size`, `cssWidth` and `cssHeight`. The print request includes the stylesheet and `InwitnessSerif-UI.woff2` and `InwitnessSans-UI.woff2` from `src/fonts/` under those filenames. Only field boxes have anchor URLs, in the form `https://field.invalid/<id>`.
+
+## PDF and previews
+
+On the server, pass the model from `applyValues` to `renderAgreement` in `src/lib/agreement-markdown/render.ts`. If it succeeds, `pdf` contains the bytes to sign, with the link annotations removed. `pages` gives each PDF MediaBox's width and height in points. Chromium's A4 page is approximately 594.96 × 841.92 pt and Letter is 612 × 792 pt. Each entry in `fields` includes the expected field and a `rect` with a 1-based page number and bottom-left origin, in PDF points. Field dimensions use 0.75 points per CSS pixel with a 0.5 pt tolerance. On failure, the result contains the issues to resolve.
+
+`renderPreviews(pdf, { pages, width })` in `src/lib/agreement-markdown/previews.ts` returns `{ page, width, height, png }` for each of the first three pages at 816 px wide by default. The images show the same printed field boxes and labels as the stripped signing PDF. The orphaned-signature warning checks a required signature that is the only field on the final page of a multipage document. It warns if the field begins in the top quarter and no agreement text appears above it.
+
+To run the Chromium compatibility tests, set `AGREEMENT_RENDER_GOTENBERG_URL` to an unauthenticated local Gotenberg 8.38 endpoint and run `npm test -- tests/agreement-render.gotenberg.test.ts`.
 
 ## Issues
 
-Issues include `code`, `severity`, `message` and a 1-based `line` when the source has a corresponding location. A line for a value issue points to the placeholder or its declaration. Layout codes are reserved for PDF checks in stage 2.
+Issues include `code`, `severity`, `message` and a 1-based `line` when the source has a corresponding location. A line for a value issue points to the placeholder or its declaration. PDF layout issues name the affected fields where available.
 
 | Code | Severity | Fix |
 |---|---|---|
@@ -98,7 +106,17 @@ Issues include `code`, `severity`, `message` and a 1-based `line` when the sourc
 | `IMAGE_NOT_SUPPORTED` | Error | Remove the image or replace it with text. |
 | `INVALID_KEEP_TOGETHER` | Error | Match the opener and closer and move any page break outside the group. |
 | `INVALID_TABLE_ROW` | Error | Match the header's column count or escape literal pipes as `\|`. |
-| `FIELD_SPLIT_ACROSS_PAGE` | Reserved | Move the field or group to a page with enough space. |
-| `FIELD_OVERLAP` | Reserved | Separate the fields or reduce their sizes. |
-| `FIELD_CLIPPED` | Reserved | Move the field away from the printable edge or reduce its size. |
-| `SIGNATURE_ALONE_ON_LAST_PAGE` | Reserved | Keep the signature with its related text and fields. |
+| `FIELD_IN_TABLE_HEADER` | Error | Move the field to a table body row. |
+| `FIELD_MISSING` | Error | Move the field into a visible, wider part of the page. |
+| `UNEXPECTED_FIELD` | Error | Check the field tags and render again. |
+| `FIELD_OUT_OF_BOUNDS` | Error | Place the field inside the page margins. |
+| `FIELD_TOO_SMALL` | Error | Give the field enough space to meet the app's minimum dimensions. |
+| `FIELD_SPLIT_ACROSS_PAGE` | Error | Use `:::keep-together`, shorten the table, or insert `[[page-break]]` before the field. |
+| `FIELD_OVERLAP` | Error | Separate the fields or reduce their sizes. |
+| `FIELD_CLIPPED` | Error | Use a smaller size or a wider column, or move the field away from the page break. |
+| `SIGNATURE_ALONE_ON_LAST_PAGE` | Warning | Keep the signature with related agreement text on the same page. |
+| `RENDER_BUSY` | Error | Retry shortly. |
+| `RENDER_FAILED` | Error | Retry and contact support if it keeps failing. |
+| `PDF_INVALID` | Error | Retry and contact support if the PDF remains unusable. |
+| `PDF_PAGE_LIMIT` | Error | Shorten the PDF to at most 500 pages. |
+| `PDF_TOO_LARGE` | Error | Shorten the agreement so the PDF fits within 18 MB. |

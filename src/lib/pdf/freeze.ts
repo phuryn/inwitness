@@ -3,6 +3,12 @@ import { PDFArray, PDFDocument, PDFName, type PDFPage, degrees } from "pdf-lib";
 export const MAX_PDF_PAGES = 500;
 export class PdfPageLimitError extends Error {}
 
+export async function loadPdfWithinPageLimit(bytes: Uint8Array, updateMetadata = true) {
+  const pdf = await PDFDocument.load(bytes, { ignoreEncryption: false, updateMetadata });
+  if (pdf.getPageCount() > MAX_PDF_PAGES) throw new PdfPageLimitError();
+  return pdf;
+}
+
 export interface FrozenPdfResult {
   bytes: Uint8Array;
   pageCount: number;
@@ -60,10 +66,7 @@ export async function freezePdfDocument(
   rawBytes: Uint8Array,
   digest: (bytes: Uint8Array) => string | Promise<string> = computeSha256Hex
 ): Promise<FrozenPdfResult> {
-  const srcDoc = await PDFDocument.load(rawBytes, {
-    ignoreEncryption: false,
-  });
-  if (srcDoc.getPageCount() > MAX_PDF_PAGES) throw new PdfPageLimitError();
+  const srcDoc = await loadPdfWithinPageLimit(rawBytes);
 
   // Flatten AcroForm fields into page content streams before re-embedding.
   try {

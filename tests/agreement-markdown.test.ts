@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { applyValues, parse, toPrintHtml, type AgreementMarkdown, type IssueCode } from "@/lib/agreement-markdown";
 import { templateDefinitionSchema } from "@/lib/domain/templates";
+import { MIN_FIELD_DIMENSIONS_PT } from "@/lib/pdf/geometry";
 
 const nda = readFileSync(resolve(import.meta.dirname, "fixtures/agreement-markdown/nda.md"), "utf8");
 const header = "---\ntitle: Agreement\nroles:\n  - { id: x, label: Signer }\n---\n";
@@ -88,6 +89,19 @@ describe("valid agreement Markdown", () => {
     ]);
   });
 
+  it("meets the app's minimum dimensions for every field type and size", () => {
+    const tags = Object.keys(MIN_FIELD_DIMENSIONS_PT).flatMap((type) =>
+      ["sm", "md", "lg", "full"].map((size) => `[[${type} role=x size=${size}]]`),
+    );
+    const fields = parsed(source(tags.join("\n\n"))).fields;
+    expect(fields).toHaveLength(40);
+    for (const field of fields) {
+      const minimum = MIN_FIELD_DIMENSIONS_PT[field.type];
+      expect(field.cssWidth * 0.75, `${field.type} ${field.size} width`).toBeGreaterThanOrEqual(minimum.width);
+      expect(field.cssHeight * 0.75, `${field.type} ${field.size} height`).toBeGreaterThanOrEqual(minimum.height);
+    }
+  });
+
   it("keeps CommonMark headings, emphasis, lists, quotes, rules, and code", () => {
     const { html } = printed(parsed(source([
       "# Heading", "", "Paragraph with *emphasis* and `[[signature role=ghost]] {{unknown}}`.", "",
@@ -143,6 +157,8 @@ describe("source issues", () => {
     { name: "image on a continuation line", input: source(`${signature}\n![alt](javascript:bad)`), code: "IMAGE_NOT_SUPPORTED", line: 7 },
     { name: "referenced image in a table", input: source(`| A |\n|--|\n| ![alt][asset] |\n\n${signature}\n\n[asset]: photo.png`), code: "IMAGE_NOT_SUPPORTED", line: 8 },
     { name: "field in a table", input: source(`| A | B |\n|--|--|\n| ${signature} | [[text role=ghost]] |`), code: "UNDECLARED_ROLE", line: 8 },
+    { name: "field in a table header", input: source(`| ${signature} | B |\n|--|--|\n| ${signature} | Text |`), code: "FIELD_IN_TABLE_HEADER", line: 6 },
+    { name: "field in a quoted table header", input: source(`> | ${signature} |\n> |--|\n> | Text |\n\n${signature}`), code: "FIELD_IN_TABLE_HEADER", line: 6 },
     { name: "surplus cell in a quoted table", input: source(`> | A |\n> |--|\n> | Body | ${signature} |`), code: "INVALID_TABLE_ROW", line: 8 },
     { name: "variable in a multiline link label", input: source(`> [one\n> {{unknown}}](https://example.test)\n\n${signature}`), code: "UNDECLARED_VARIABLE", line: 7 },
     { name: "duplicate YAML key", input: source().replace("roles:", "title: Other\nroles:"), code: "FRONTMATTER_INVALID", line: 3 },

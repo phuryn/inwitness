@@ -14,6 +14,7 @@ const nextConfig: NextConfig = {
   // Serve canonical and robots metadata in the initial head for every crawler.
   htmlLimitedBots: /.*/,
   experimental: { proxyClientMaxBodySize: "26mb" },
+  serverExternalPackages: ["@napi-rs/canvas", "pdfjs-dist"],
   logging: { incomingRequests: { ignore: [/^\/sign\//, /^\/download\//, /^\/report\//, /^\/mcp(?:[/?]|$)/] } },
   outputFileTracingIncludes: {
     "/*": ["./src/fonts/**/*", "./design/logo/logo.svg"],

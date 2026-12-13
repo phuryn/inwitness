@@ -14,7 +14,7 @@ describe("public processing disclosures", () => {
       .replace(/\bhref: "(?:https:\/\/status\.staygreen\.io\/inwitness|https:\/\/github\.com\/phuryn\/inwitness|https:\/\/help\.openai\.com\/en\/articles\/12584461-connecting-custom-mcp-servers-in-chatgpt|https:\/\/support\.claude\.com\/en\/articles\/11175166-get-started-with-custom-connectors-using-remote-mcp)"/gu, "")
       .replace(/<a\s+href="https:\/\/github\.com\/phuryn\/inwitness\/(?:issues|blob\/main\/SECURITY\.md)"\s+target="_blank"\s+rel="noopener noreferrer"/gu, "<a")
       // Chromium records this generated anchor as a field rectangle in the printed PDF.
-      .replace('href="https://field.invalid/${escape(id)}"', "")
+      .replace('export const FIELD_ANCHOR_PREFIX = "https://field.invalid/";', "")
       .replace('if (clientId === "https://chatgpt.com/oauth/client.json") return "ChatGPT";', "")
       .replace('export const claudeDirectoryListingUrl = "https://claude.ai/directory/connectors/inwitness";', "");
     const externalHosts = [...new Set([...requestSource.matchAll(/https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/giu)].map((match) => match[1]))]
@@ -29,7 +29,8 @@ describe("public processing disclosures", () => {
     expect(read("src/proxy.ts")).toContain("getSupabaseOrigin()");
     expect(read("src/lib/supabase/server.ts")).toContain('from "@supabase/supabase-js"');
     expect(read("src/lib/data/real/documents.ts")).toContain("GOTENBERG_URL");
-    expect(read("src/lib/data/real/converter.ts")).toContain("fetch(");
+    expect(read("src/lib/data/real/chromium.ts")).toContain("GOTENBERG_URL");
+    expect(read("src/lib/data/real/gotenberg.ts")).toContain("fetch(");
     expect(read(".railway/railway.ts")).toContain("cloudflared");
     expect(read("docs/integrations.md")).toContain("Email with password, Google");
     expect(providers.map(({ id }) => id).sort()).toEqual(
