@@ -415,7 +415,8 @@ it("sends the stored bytes as a workspace colleague and shares a committed-send 
       update public.mcp_send_requests set sent_at = clock_timestamp() - interval '10 minutes 1 second'
        where workspace_id = $1 and request_id = $2
     `, [auth.workspaceId, templateRequestId]);
-    await expect(sendDocument(randomUUID())).rejects.toMatchObject({ code: "render_not_found" });
+    await expect(tools.send_document.run({ auth, headers }, { ...input, request_id: randomUUID() }))
+      .rejects.toMatchObject({ code: "render_not_found" });
     expect(afterJobs).toHaveLength(6);
   } finally {
     lookup.mockRestore();
