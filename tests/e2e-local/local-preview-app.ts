@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join, resolve } from "node:path";
@@ -45,10 +45,11 @@ export async function withLocalPreviewApp(
   const appDirectory = await mkdtemp(join(scratchDirectory, "inwitness-preview-"));
   if (dirname(appDirectory) !== scratchDirectory) throw new Error("Preview copy must stay within the local build directory");
   const appSource = resolve(process.env.MCP_PREVIEW_APP_SOURCE ?? ".");
+  const dependencies = await realpath(resolve("node_modules"));
   await Promise.all([
     ...["src", "design", "public", "package.json", "next.config.ts", "tsconfig.json"].map((name) =>
       cp(join(appSource, name), join(appDirectory, name), { recursive: true })),
-    cp(resolve("node_modules"), join(appDirectory, "node_modules"), { recursive: true, verbatimSymlinks: true }),
+    cp(dependencies, join(appDirectory, "node_modules"), { recursive: true, verbatimSymlinks: true }),
   ]);
   if (options.webTemplates) {
     const seedPath = join(appDirectory, "src/app/local-preview-fixture");

@@ -554,6 +554,10 @@ export type Database = {
         Args: { p_workspace_id: string; p_upload_id: string | null; p_conversion_slot: number };
         Returns: undefined;
       };
+      assert_document_storage_allowed: {
+        Args: { p_workspace_id: string };
+        Returns: undefined;
+      };
       admit_external_email: {
         Args: { p_workspace_id: string; p_agreement_id: string; p_receipt_id: string; p_claim_token: string; p_address_hash: string | null };
         Returns: "allowed" | "held" | "stale";

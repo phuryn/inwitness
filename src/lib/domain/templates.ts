@@ -40,7 +40,9 @@ export const templateDefinitionSchema = z.object({
 });
 export const markdownTemplateDefinitionSchema = z.object({
   roles: z.array(templateDefinitionSchema.shape.roles.element.omit({ defaultPerson: true })),
-  variables: z.array(z.object({ id: z.string(), label: z.string(), multiline: z.boolean(), required: z.boolean() })),
+  variables: z.array(z.object({
+    id: z.string(), label: z.string(), multiline: z.boolean(), required: z.boolean(), default: z.string().optional(),
+  })),
 });
 export const templateSettingsSchema = z.object({
   name: line, language: line, folderId, saveFolderId: folderId.optional(),

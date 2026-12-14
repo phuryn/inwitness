@@ -1,6 +1,7 @@
 import "server-only";
 
 import { z } from "zod";
+import { t } from "@/i18n";
 import { parse } from "@/lib/agreement-markdown/parse";
 import { AuthzError } from "@/lib/auth/errors";
 import { requireWorkspaceAccess } from "@/lib/auth/guards";
@@ -104,7 +105,9 @@ export async function saveTemplate(auth: VerifiedMemberAuth, input: z.infer<type
   const { title, roles, variables } = parsed.model;
   const definition = {
     roles: roles.map((role) => ({ ...role })),
-    variables: variables.map(({ id, label, multiline, required }) => ({ id, label, multiline, required })),
+    variables: variables.map(({ id, label, multiline, required, default: defaultValue }) => ({
+      id, label, multiline, required, ...(defaultValue === undefined ? {} : { default: defaultValue }),
+    })),
   };
   const warnings = reportIssues(parsed.issues).map((warning) => ({ ...warning, severity: "warning" as const }));
   const { member } = await getMemberProfile(auth);
@@ -117,6 +120,8 @@ export async function saveTemplate(auth: VerifiedMemberAuth, input: z.infer<type
     case "template_not_found": throw templateNotFound(true);
     case "template_not_markdown": throw templateNotMarkdown();
     case "request_conflict": throw requestConflict();
+    case "daily_upload_limit": throw new McpError(429, "daily_upload_limit", t("b2.dailyUploadLimit"));
+    case "template_limit": throw new McpError(409, "template_limit", t("templates.markdownLimit"));
     case "template_version_limit": throw new McpError(409, "template_version_limit",
       `This template already has ${MAX_TEMPLATE_VERSIONS} versions. Omit template_id and use a new request_id to save a new template.`);
   }

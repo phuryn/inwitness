@@ -43,7 +43,9 @@ export default async function TemplatePage({ params }: { params: Promise<{ id: s
   const preview = await (async () => {
     try {
       const { source } = await readTemplateVersion(ctx.auth, row.id, row.revision);
-      const values = Object.fromEntries(variables.map(({ id, label }) => [id, `[${[...label].slice(0, 253).join("")}]`]));
+      const values = Object.fromEntries(variables.map(({ id, label, default: defaultValue }) => [
+        id, defaultValue ?? `[${[...label].slice(0, 253).join("")}]`,
+      ]));
       const result = await renderTemplatePreview(ctx.auth, row, { source, values });
       return "row" in result ? { render: result.row } : {};
     } catch (error) {
@@ -91,9 +93,13 @@ export default async function TemplatePage({ params }: { params: Promise<{ id: s
             </Card>
             {variables.length > 0 && <Card labelledBy="template-variables">
               <h2 className="hb-h2" id="template-variables">{t("templates.askedWhenSending")}</h2>
-              <ul className="hb-stack-xs">{variables.map(({ id, label, required }) =>
-                <li className="hb-inline" key={id}>{label}
-                  {required && <span className="hb-meta">{t("mcpPreview.required")}</span>}
+              <ul className="hb-stack-xs">{variables.map(({ id, label, required, default: defaultValue }) =>
+                <li key={id}>
+                  <div className="hb-inline">{label}
+                    {required && <span className="hb-meta">{t("mcpPreview.required")}</span>}
+                  </div>
+                  {defaultValue !== undefined && <p className="hb-meta hb-reason">{defaultValue === ""
+                    ? t("templates.variableDefaultEmpty") : `${t("templates.variableDefault")} · ${defaultValue}`}</p>}
                 </li>)}</ul>
             </Card>}
             <p className="hb-help">{t("templates.markdownHelp")}</p>

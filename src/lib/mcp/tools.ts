@@ -78,7 +78,7 @@ const receiptInput = z.strictObject({
     z.string().max(mcpToolLimits.valueLength).describe("Literal text for a PDF field or Markdown variable."),
     MAX_TEMPLATE_SENDER_FIELDS,
   )
-    .describe("Map sender field IDs or Markdown variable IDs from list_templates to text. Supply every required value."),
+    .describe("Map sender field IDs or Markdown variable IDs from list_templates to text. Supply required values without defaults."),
   message: z.string().trim().max(mcpToolLimits.messageLength).optional().describe("Optional note included in signing invitations."),
   deadline_days: z.number().int().min(mcpToolLimits.deadlineMin).max(mcpToolLimits.deadlineMax).optional()
     .describe("Days from sending until signing closes. Defaults to " + mcpToolLimits.deadlineDefault + "."),
@@ -312,7 +312,7 @@ export const tools = {
   ),
   send_from_template: tool(
     "Send agreement from template",
-    "Reuse a workspace template and queue invitations using your sending allowance. Get IDs from list_templates and confirm people and values with the user. For Markdown, supply variable values to render the latest version and fix any reported issues. Retry the same send with the same request_id. " + sendLimits,
+    "Reuse a workspace template and queue invitations using your sending allowance. Get IDs from list_templates and confirm people and values with the user. For Markdown, supply variable values to render the latest version and fix any reported issues. Omitted variables use defaults shown by get_template_source. Retry the same send with the same request_id. " + sendLimits,
     receiptInput, sendResult, sendFromTemplate, "send",
   ),
   render_document: tool(

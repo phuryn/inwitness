@@ -50,7 +50,7 @@ The member signing action supplies the resolved signing name and email to the se
 
 Every `public` table has RLS with zero policies. The browser roles and PUBLIC have no grants on the app's tables or functions. The server credential bypasses RLS, so app guards, SQL predicates and composite keys enforce tenant scope. The catalog integration suite checks grants, RLS, the private bucket and actual Data API refusals.
 
-Functions are security invoker apart from the four security definer functions below. The app server holds no direct `DELETE` grant on agreements or documents. The two erasure RPCs are the app's delete paths for those records and enforce their rules inside the database transaction.
+The app server holds no direct `DELETE` grant on agreements or documents. The two erasure RPCs are the app's delete paths for those records and enforce their rules inside the database transaction. These erasure and report functions run as security definer.
 
 | Security definer function | Why it runs with the owner's privileges |
 |---|---|
@@ -59,7 +59,7 @@ Functions are security invoker apart from the four security definer functions be
 | `record_workspace_final_export` | Writes the export record without granting the app server direct write access to the export table. It checks that the export fingerprint matches the workspace's completed agreements. The app calls it for the verified admin when the export stream finishes. |
 | `record_abuse_report` | Inserts a report and its outbox receipt in one transaction without granting the app server direct write access to the reports table. It resolves the sent agreement inside the function and queues only the first report of each reason for that agreement. The app verifies the report link before calling it. |
 
-The catalog integration suite pins the exact four function signatures and checks that browser roles cannot call them.
+The catalog integration suite pins the exact signatures of the security definer functions and checks that browser roles cannot call them.
 
 Folders and library documents are shared with workspace members. Opening a folder uses the agreement read capability and the caller's sender and signer scope. An admin can see all filed sent agreements. Members see their personal selection, and drafts belong to their sender. Library upload tickets bind the workspace, member, file and requested destination or replacement version. The browser can upload only to that staging path. Library file downloads recheck the active workspace and document on every request.
 
@@ -67,9 +67,9 @@ After checking source access, a member operation that creates a document copy us
 
 Takeover checks the admin capability in the active Clerk session and passes that verified role to the server-only RPC. The RPC checks the member and agreement workspace, the sender shown in the confirmation, and the signing state under the agreement lock. Sender rights follow the current sender. The previous sender retains access through any independent signer or copy recipient assignment and through their active Clerk role. A document uploaded by the previous sender follows the agreement's read check. Clerk membership removal leaves the app member row as an identity reference for agreements, uploads, templates and evidence.
 
-Markdown versions use deny-all RLS for browser roles. The version-save RPC checks the scoped member and template and takes the template lock before assigning a version. It receives the admin capability from the live authorization check. Deleting a template or closing its workspace cascades to its source versions.
+Markdown versions use deny-all RLS for browser roles. The version-save RPC checks the scoped member and template, receives the admin capability from the live authorization check, and takes the workspace lock before the template lock. A new save records one daily upload start in the version transaction. The workspace lock also protects the limit of 500 Markdown templates. Deleting a template or closing its workspace cascades to its source versions.
 
-A template PDF URL can be shared with another member who can read the template. The file route validates the render's workspace, expiry and placeholder intent for that template's current version. Agents have no template delete tool.
+A template PDF URL can be shared with another member who can read the template. The file route validates the render's workspace, expiry and intent for that template's current version and print stylesheet. Preview creation checks the storage allowance and render budget. Agents have no template delete tool.
 
 `canEditTemplate` in the permission module checks the workspace and the author or admin capability. The template data reader applies it for editing, and edit and delete read through that check before writing. File serving and Use check membership and fetch by active workspace and template ID. A default person supplies contact details for an agreement draft. The normal Send still binds verified workspace identities and issues personal invitations under the existing rules.
 

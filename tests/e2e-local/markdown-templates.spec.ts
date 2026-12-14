@@ -12,11 +12,17 @@ const source = `---
 title: ${title}
 roles:
   - { id: studio, label: Fernhill Studio }
-  - { id: client, label: Client }
+  - { id: constructor, label: Client }
   - { id: records, kind: copy, label: Records }
 variables:
   project: { label: Project name }
-  scope: { label: Project scope, multiline: true }
+  constructor:
+    label: Project scope
+    multiline: true
+    required: false
+    default: |-
+      Brand concept
+      Delivery of design assets
 ---
 # Design Services Agreement
 
@@ -24,7 +30,7 @@ Fernhill Studio and the Client agree to the following terms for {{project}}.
 
 ## Scope of work
 
-{{scope}}
+{{constructor}}
 
 ## Review and delivery
 
@@ -35,7 +41,7 @@ will provide the final design files after the Client approves the work.
 
 | Fernhill Studio | Client |
 |---|---|
-| [[signature role=studio id=studio-signature]] | [[signature role=client id=client-signature]] |
+| [[signature role=studio id=studio-signature]] | [[signature role=constructor id=client-signature]] |
 `;
 
 async function pdfText(bytes: Buffer) {
@@ -91,13 +97,16 @@ test("views, downloads and uses an agent-saved Markdown template in the web app"
       await expect(page.locator(".hb-placed-field-readonly").filter({ hasText: "Client" })).toHaveAttribute("data-signer", "2");
       await expect(page.getByText("Version 1")).toBeVisible();
       await expect(page.getByRole("heading", { name: "Asked when sending" })).toBeVisible();
+      await expect(page.getByText(/Default value · Brand concept/)).toBeVisible();
       await fits();
       await page.screenshot({ ...screenshots, path: `${screenshotPrefix}-detail.png` });
       expect(renders.filter((row) => row.title === title)).toHaveLength(1);
       if (width === 390 && colorScheme === "light") {
         const bytes = [...pdfObjects].find(([path]) => path.endsWith(`/${renders[0].id}/incoming.pdf`))![1];
         expect(await pdfText(bytes)).toContain("[Project name]");
-        expect(await pdfText(bytes)).toContain("[Project scope]");
+        expect(await pdfText(bytes)).toMatch(/Brand concept.*Delivery of design assets/);
+        expect(serviceRequests.filter((call) => call === "POST /rest/v1/rpc/admit_document_upload")).toHaveLength(0);
+        expect(serviceRequests.filter((call) => call === "POST /rest/v1/rpc/assert_document_storage_allowed")).toHaveLength(1);
         const downloadPromise = page.waitForEvent("download");
         await page.getByRole("link", { name: "Download .md" }).click();
         const download = await downloadPromise;
@@ -109,7 +118,8 @@ test("views, downloads and uses an agent-saved Markdown template in the web app"
       const scope = page.getByRole("textbox", { name: "Project scope" });
       const project = page.getByRole("textbox", { name: "Project name" });
       await expect(scope).toHaveJSProperty("tagName", "TEXTAREA");
-      await expect(scope).toHaveJSProperty("required", true);
+      await expect(scope).toHaveJSProperty("required", false);
+      await expect(scope).toHaveValue(projectScope);
       await expect(project).toHaveJSProperty("required", true);
       async function fillExample() {
         for (const [role, name, email] of [
@@ -122,7 +132,6 @@ test("views, downloads and uses an agent-saved Markdown template in the web app"
           await group.getByRole("textbox", { name: "Email", exact: true }).fill(email);
         }
         await project.fill(projectName);
-        await scope.fill(projectScope);
       }
       await fillExample();
       await fits();

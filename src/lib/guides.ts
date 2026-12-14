@@ -148,7 +148,7 @@ export const guides: readonly Guide[] = [
     slug: "create-and-use-a-template",
     title: "guides.template.title",
     summary: "guides.template.summary",
-    lastModified: "2026-12-09",
+    lastModified: "2026-12-14",
     atGlance: ["guides.template.need", "guides.template.actions", "guides.template.result"],
     thumbnail: { id: "template-roles-thumbnail", width: 720, height: 367 },
     pictures: [

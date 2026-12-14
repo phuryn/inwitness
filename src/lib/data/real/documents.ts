@@ -123,10 +123,19 @@ export async function assertUploadAllowed(workspaceId: string) {
   await checkUploadBudget(workspaceId, null, 0);
 }
 
+export async function assertDocumentStorageAllowed(workspaceId: string) {
+  const { error } = await getSupabaseAdmin().rpc("assert_document_storage_allowed", { p_workspace_id: workspaceId });
+  checkUploadBudgetError(error);
+}
+
 async function checkUploadBudget(workspaceId: string, id: string | null, conversionSlot: number) {
   const { error } = await getSupabaseAdmin().rpc("admit_document_upload", {
     p_workspace_id: workspaceId, p_upload_id: id, p_conversion_slot: conversionSlot,
   });
+  checkUploadBudgetError(error);
+}
+
+function checkUploadBudgetError(error: Parameters<typeof checkDb>[0]) {
   if (error?.code === "PT429" && Object.hasOwn(budgetMessages, error.message)) {
     throw new UploadBudgetError(t(budgetMessages[error.message as keyof typeof budgetMessages]), error.message);
   }

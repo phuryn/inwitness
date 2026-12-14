@@ -25,17 +25,19 @@ export function UseTemplateForm({ workspace, folders, template }: {
 }) {
   const router = useRouter();
   const agreements = useAgreementsRepository();
+  const markdown = "markdown" in template ? template.markdown : null;
+  const definition = "definition" in template ? template.definition : null;
   const uploadRef = useRef<HTMLInputElement>(null);
   const [people, setPeople] = useState<TemplateUse["people"]>({});
-  const [values, setValues] = useState<TemplateUse["values"]>({});
+  const [values, setValues] = useState<TemplateUse["values"]>(() => Object.fromEntries(
+    markdown?.variables.map(({ id, default: defaultValue }) => [id, defaultValue ?? ""]) ?? [],
+  ));
   const [folder, setFolder] = useState<string | null>();
   const [showFolders, setShowFolders] = useState(false);
   const [replacement, setReplacement] = useState<{ id: string; name: string; pages: PdfPageSize[] }>();
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string[] | undefined>>({});
-  const markdown = "markdown" in template ? template.markdown : null;
-  const definition = "definition" in template ? template.definition : null;
+  const [fieldErrors, setFieldErrors] = useState(() => new Map<string, string[]>());
   const backHref = markdown ? `/templates/${template.id}` : "/templates";
   const destination = templateAgreementFolder(template, folder);
   const folderPath = folderDestinations(folders).find(({ id }) => id === destination)?.path ?? t("library.top");
@@ -51,7 +53,7 @@ export function UseTemplateForm({ workspace, folders, template }: {
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setErrors([]);
-    setFieldErrors({});
+    setFieldErrors(new Map());
     try { await action(); } catch (issue) {
       setErrors([issue instanceof Error ? issue.message : t("auth.actionFailed")]);
     } finally { setBusy(false); }
@@ -67,7 +69,7 @@ export function UseTemplateForm({ workspace, folders, template }: {
   }
 
   async function createDraft(saveOnly: boolean) {
-    const empty = !saveOnly && valueFields.find(({ id }) => !values[id]?.trim());
+    const empty = !saveOnly && valueFields.find(({ id }) => !Object.hasOwn(values, id) || !values[id].trim());
     if (empty) {
       setErrors([t("templates.invalidValue", { label: empty.label })]);
       return;
@@ -80,9 +82,12 @@ export function UseTemplateForm({ workspace, folders, template }: {
         if (!result.ok) throw new Error(result.error);
         if (result.data.issues) {
           setErrors(result.data.issues.filter(({ variableId }) => !variableId).map(({ message }) => message));
-          const byVariable: Record<string, string[]> = {};
+          const byVariable = new Map<string, string[]>();
           for (const { variableId, message } of result.data.issues) {
-            if (variableId) (byVariable[variableId] ??= []).push(message);
+            if (!variableId) continue;
+            const messages = byVariable.get(variableId);
+            if (messages) messages.push(message);
+            else byVariable.set(variableId, [message]);
           }
           setFieldErrors(byVariable);
           return;
@@ -101,8 +106,8 @@ export function UseTemplateForm({ workspace, folders, template }: {
   }
 
   function roleRow(role: TemplateRole) {
-    const person = people[role.id] ?? role.defaultPerson ?? { name: "", email: "" };
     const showDefault = role.defaultPerson && !Object.hasOwn(people, role.id);
+    const person = (Object.hasOwn(people, role.id) ? people[role.id] : role.defaultPerson) ?? { name: "", email: "" };
     return <fieldset className="hb-role-row" aria-label={role.label} key={role.id}>
       <span className="hb-label">{role.label}</span>
       {showDefault ? <div className="hb-row">
@@ -174,16 +179,20 @@ export function UseTemplateForm({ workspace, folders, template }: {
           {variables.length > 0 && <section className="hb-card">
             <h2 className="hb-h2">{t("templates.values")}</h2>
             {variables.map(({ id, label, multiline, required }) => {
-              const errors = fieldErrors[id];
+              const errors = fieldErrors.get(id);
               const errorId = `template-value-${id}-error`;
               const control = {
-                className: "hb-input", required, value: values[id] ?? "",
+                className: "hb-input", required, value: Object.hasOwn(values, id) ? values[id] : "",
                 maxLength: markdown ? (multiline ? MAX_MULTILINE_VALUE : 255) * 2 : 255,
                 "aria-invalid": errors ? true : undefined,
                 "aria-describedby": errors ? errorId : undefined,
                 onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
                   setValues({ ...values, [id]: event.target.value });
-                  if (errors) setFieldErrors({ ...fieldErrors, [id]: undefined });
+                  if (errors) setFieldErrors((previous) => {
+                    const next = new Map(previous);
+                    next.delete(id);
+                    return next;
+                  });
                 },
               };
               return <div className="hb-stack-xs" key={id}>

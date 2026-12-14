@@ -501,6 +501,9 @@ exports[`pins the reviewed discovery snapshot and the documented tool hints 1`] 
           "variables": {
             "items": {
               "properties": {
+                "default": {
+                  "type": "string",
+                },
                 "id": {
                   "type": "string",
                 },
@@ -682,7 +685,7 @@ exports[`pins the reviewed discovery snapshot and the documented tool hints 1`] 
         "readOnlyHint": false,
         "title": "Send agreement from template",
       },
-      "description": "Reuse a workspace template and queue invitations using your sending allowance. Get IDs from list_templates and confirm people and values with the user. For Markdown, supply variable values to render the latest version and fix any reported issues. Retry the same send with the same request_id. The two MCP send tools share a limit of 5 sends per workspace in any 10 minutes. Leave web links out of message and people's names.",
+      "description": "Reuse a workspace template and queue invitations using your sending allowance. Get IDs from list_templates and confirm people and values with the user. For Markdown, supply variable values to render the latest version and fix any reported issues. Omitted variables use defaults shown by get_template_source. Retry the same send with the same request_id. The two MCP send tools share a limit of 5 sends per workspace in any 10 minutes. Leave web links out of message and people's names.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -750,7 +753,7 @@ exports[`pins the reviewed discovery snapshot and the documented tool hints 1`] 
               "maxLength": 8000,
               "type": "string",
             },
-            "description": "Map sender field IDs or Markdown variable IDs from list_templates to text. Supply every required value.",
+            "description": "Map sender field IDs or Markdown variable IDs from list_templates to text. Supply required values without defaults.",
             "maxProperties": 1000,
             "propertyNames": {
               "maxLength": 128,

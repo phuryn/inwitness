@@ -53,6 +53,83 @@ async function save(args: SaveArgs) {
   return data;
 }
 
+async function dailyStarts() {
+  const { rows } = await db.query(`select count(*)::int as starts from public.document_upload_usage
+    where workspace_id = $1 and utc_day = (clock_timestamp() at time zone 'UTC')::date`, [workspaceId]);
+  return rows[0].starts as number;
+}
+
+it("counts a new template and each new version once even with concurrent retries", async () => {
+  const before = await dailyStarts();
+  const create = saveArgs(null, 1);
+  const [first, replay] = await Promise.all([save(create), save(create)]);
+  expect(replay).toEqual(first);
+  expect(await dailyStarts()).toBe(before + 1);
+  const revise = saveArgs(first.template_id, 2);
+  const second = await save(revise);
+  expect(await save(revise)).toEqual(second);
+  expect(await dailyStarts()).toBe(before + 2);
+});
+
+it("shares the daily limit with uploads and refuses a new template or version without writing", async () => {
+  const args = saveArgs(null, 1);
+  const first = await save(args);
+  const starts = await dailyStarts();
+  const savedCounts = () => db.query(`select
+    (select count(*)::int from public.templates where workspace_id = $1) as templates,
+    (select count(*)::int from public.markdown_template_versions where workspace_id = $1) as versions`, [workspaceId]);
+  const { rows: before } = await savedCounts();
+  await db.query(`insert into public.workspace_agreement_limits (workspace_id, daily_upload_limit) values ($1,$2)`,
+    [workspaceId, starts + 1]);
+  try {
+    const upload = await admin.rpc("admit_document_upload", {
+      p_workspace_id: workspaceId, p_upload_id: randomUUID(), p_conversion_slot: 0,
+    });
+    expect(upload.error).toBeNull();
+    const rejected = [saveArgs(null, 1), saveArgs(first.template_id, 2)];
+    for (const attempt of rejected) {
+      await expect(save(attempt)).rejects.toMatchObject({ code: "PT429", message: "daily_upload_limit" });
+    }
+    expect(await save(args)).toEqual(first);
+    expect(await dailyStarts()).toBe(starts + 1);
+    expect((await savedCounts()).rows).toEqual(before);
+    expect((await db.query(`select revision from public.templates where id = $1`, [first.template_id])).rows)
+      .toEqual([{ revision: 1 }]);
+    expect((await db.query(`select version from public.markdown_template_versions where workspace_id = $1 and template_id = $2`,
+      [workspaceId, first.template_id])).rows).toEqual([{ version: 1 }]);
+    expect((await db.query(`select request_id from public.markdown_template_save_requests
+      where workspace_id = $1 and request_id = any($2::uuid[])`, [workspaceId, rejected.map(({ p_request_id }) => p_request_id)])).rows)
+      .toEqual([]);
+    const checkStorage = () => admin.rpc("assert_document_storage_allowed", { p_workspace_id: workspaceId });
+    expect((await checkStorage()).error).toBeNull();
+    await db.query("update public.workspace_agreement_limits set document_storage_limit_bytes = 0 where workspace_id = $1", [workspaceId]);
+    expect((await checkStorage()).error).toMatchObject({ code: "PT429", message: "document_storage_limit" });
+    expect(await dailyStarts()).toBe(starts + 1);
+  } finally {
+    await db.query("delete from public.workspace_agreement_limits where workspace_id = $1", [workspaceId]);
+  }
+});
+
+it("allows 500 Markdown templates, refuses another, and allows a new version at the cap", async () => {
+  await db.query(`insert into public.templates
+    (id, workspace_id, author_id, author_name, editor_name, name, format, definition, revision)
+    select gen_random_uuid(), $1, $2, 'Fixture author', 'Fixture author', 'Cap fixture', 'markdown', $3, 1
+    from generate_series(1, 499 - (select count(*)::int from public.templates where workspace_id = $1 and format = 'markdown'))`,
+  [workspaceId, memberId, definition]);
+  try {
+    const first = await save(saveArgs(null, 1));
+    const before = await dailyStarts();
+    await expect(save(saveArgs(null, 1))).rejects.toMatchObject({ code: "PT409", message: "template_limit" });
+    expect(await dailyStarts()).toBe(before);
+    expect(await save(saveArgs(first.template_id, 2))).toMatchObject({ template_id: first.template_id, version: 2 });
+    const { rows } = await db.query("select count(*)::int as total from public.templates where workspace_id = $1 and format = 'markdown'",
+      [workspaceId]);
+    expect(rows[0].total).toBe(500);
+  } finally {
+    await db.query("delete from public.templates where workspace_id = $1 and name = 'Cap fixture'", [workspaceId]);
+  }
+});
+
 it("keeps numbered sources with their authors, replays the original save and erases history with the template", async () => {
   const firstArgs = saveArgs(null, 1);
   const first = await save(firstArgs);
@@ -190,9 +267,11 @@ it("denies browser roles all source access and execution of the save and rendere
     has_function_privilege('authenticated', p.oid, 'execute') as authenticated_execute,
     has_function_privilege('service_role', p.oid, 'execute') as service_execute
     from pg_proc p where p.pronamespace = 'public'::regnamespace
-    and p.proname in ('save_markdown_template_version', 'start_mcp_markdown_template_agreement', 'start_markdown_template_agreement')`);
-  expect(grants.rows).toHaveLength(3);
+    and p.proname in ('save_markdown_template_version', 'start_mcp_markdown_template_agreement', 'start_markdown_template_agreement',
+      'assert_daily_document_upload_allowed', 'assert_document_storage_allowed')`);
+  expect(grants.rows).toHaveLength(5);
   for (const grant of grants.rows) {
-    expect(grant).toMatchObject({ anon_execute: false, authenticated_execute: false, service_execute: true });
+    expect(grant).toMatchObject({ anon_execute: false, authenticated_execute: false,
+      service_execute: grant.proname !== "assert_daily_document_upload_allowed" });
   }
 });

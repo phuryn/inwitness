@@ -33,9 +33,6 @@ export async function startMarkdownTemplateDraft(
   if (template.revision !== revision) throw new AgreementInputError(t("templates.stale"));
   const { roles, variables } = markdownTemplateDefinitionSchema.parse(template.definition);
   if (roleAssignmentMessage(roles, people)) throw new AgreementInputError(t("templates.invalidPeople"));
-  for (const { id, required } of variables) {
-    if (required && !Object.hasOwn(values, id)) values[id] = "";
-  }
   const { source } = await readTemplateVersion(auth, template.id, template.revision);
   try {
     const render = await renderTemplate(auth, { source, values }, randomUUID());

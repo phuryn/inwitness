@@ -21,7 +21,7 @@ import { AgreementInputError, checkDb, SendRequestExistsError } from "@/lib/data
 import { signerView } from "@/lib/data/real/signing-projection";
 import { templateDefinitionSchema } from "@/lib/domain/templates";
 import { opaqueKey } from "@/lib/mcp/access";
-import { renderDocument } from "@/lib/mcp/document-render";
+import { readTemplatePreview, renderDocument, renderTemplatePreview } from "@/lib/mcp/document-render";
 import { documentPreviewUrl } from "@/lib/mcp/render-preview";
 import { instructions, listTools, tools } from "@/lib/mcp/tools";
 import type { AgreementRow, McpDocumentRenderRow, SignerRow } from "@/lib/supabase/types";
@@ -55,7 +55,7 @@ const mocks = vi.hoisted(() => ({
   profile: vi.fn(), recent: vi.fn(), agreement: vi.fn(), templates: vi.fn(), start: vi.fn(), send: vi.fn(),
   receipt: vi.fn(), pause: vi.fn(), agreementRow: vi.fn(), after: [] as (() => Promise<void>)[],
   render: vi.fn(), register: vi.fn(), upload: vi.fn(), remove: vi.fn(), startRendered: vi.fn(),
-  signedUrl: vi.fn(), uploadBudget: vi.fn(), sendWindow: vi.fn(),
+  signedUrl: vi.fn(), uploadBudget: vi.fn(), storageBudget: vi.fn(), sendWindow: vi.fn(),
   browserSession: vi.fn(), renderUse: vi.fn(), invitationProfile: vi.fn(), templateSource: vi.fn(),
   templateRow: vi.fn(), templateVersion: vi.fn(), saveVersion: vi.fn(),
   templatePage: vi.fn(), templateReceipt: vi.fn(),
@@ -99,6 +99,7 @@ vi.mock("@/lib/supabase/server", () => ({
       if (name === "ensure_workspace_member") return mocks.ensureWorkspaceMember(args);
       if (name === "register_mcp_document_render") return mocks.register(args);
       if (name === "admit_document_upload") return mocks.uploadBudget(args);
+      if (name === "assert_document_storage_allowed") return mocks.storageBudget(args);
       if (name === "save_markdown_template_version") return mocks.saveVersion(args);
       return mocks.budget(name, args);
     },
@@ -182,6 +183,7 @@ beforeEach(() => {
   mocks.invitationProfile.mockResolvedValue(senderProfile);
   mocks.renderUse.mockResolvedValue({ data: null, error: null });
   mocks.uploadBudget.mockResolvedValue({ error: null });
+  mocks.storageBudget.mockResolvedValue({ error: null });
   mocks.render.mockResolvedValue({ data: null, error: null });
   mocks.log.mockResolvedValue({ error: null });
   mocks.templateRow.mockImplementation(async ({ id }) => ({
@@ -571,7 +573,7 @@ async function seedRenderer(withAnchor = true) {
     )));
   }
   const bytes = await pdf.save();
-  const chromium = vi.fn(async () => new Response(new Uint8Array(bytes)));
+  const chromium = vi.fn<(init?: RequestInit) => Promise<Response>>(async () => new Response(new Uint8Array(bytes)));
   let stored: Uint8Array<ArrayBuffer>;
   const rows: McpDocumentRenderRow[] = [];
   mocks.upload.mockImplementation(async (_path, content) => {
@@ -593,10 +595,10 @@ async function seedRenderer(withAnchor = true) {
     return { data, error: null };
   });
   mocks.signedUrl.mockResolvedValue({ data: { signedUrl: "https://data.example.test/private-pdf" }, error: null });
-  vi.stubGlobal("fetch", (target: URL | string) => {
+  vi.stubGlobal("fetch", (target: URL | string, init?: RequestInit) => {
     const targetUrl = new URL(target);
     if (targetUrl.origin === "http://127.0.0.1:3300" &&
-        targetUrl.pathname === "/forms/chromium/convert/html") return chromium();
+        targetUrl.pathname === "/forms/chromium/convert/html") return chromium(init);
     if (targetUrl.href === "https://data.example.test/private-pdf") return Promise.resolve(new Response(stored));
     throw new Error("Unexpected fetch in MCP render test.");
   });
@@ -635,16 +637,17 @@ function seedToolResults() {
   mocks.recent.mockResolvedValue([{ row, status: "waiting" }]);
   mocks.agreement.mockResolvedValue({ row, status: "waiting", people: [first, second], next: [first] });
   mocks.templates.mockResolvedValue({ templates: [{ id: templateId, name: "Example template", format: "pdf", roles, values }], nextOffset: 10 });
-  mocks.saveVersion.mockResolvedValue({ data: { ...savedVersion, warnings: [{
+  mocks.saveVersion.mockImplementation(async ({ p_definition }) => ({ data: { ...savedVersion, definition: p_definition, warnings: [{
     code: "BRACKET_PLACEHOLDER", severity: "warning", message: "Review the placeholder", line: 10, text: "[Effective Date]",
-  }] }, error: null });
+  }] }, error: null }));
   mocks.start.mockResolvedValue({ ...row, status: "draft", sent_at: null });
   mocks.send.mockResolvedValue({ id: agreementId, sentAt: at });
 }
 
 const toolArgs = {
   list_recent_agreements: {}, get_agreement: { agreement_id: agreementId }, list_templates: {}, send_from_template: inputs,
-  save_template: { request_id: requestId, source }, get_template_source: { template_id: templateId },
+  save_template: { request_id: requestId, source: source.replace("label: Unused variable", "label: Unused variable, default: Example text") },
+  get_template_source: { template_id: templateId },
 };
 const allToolArgs = {
   ...toolArgs, render_document: { source }, send_document: renderedInputs,
@@ -772,6 +775,16 @@ it("s27 replays the original template version and refuses conflicting request ID
   expect(mocks.saveVersion).toHaveBeenCalledOnce();
 });
 
+it.each([
+  ["PT429", "daily_upload_limit", en["b2.dailyUploadLimit"]],
+  ["PT409", "template_limit", en["templates.markdownLimit"]],
+])("returns %s %s from a refused save", async (sqlCode, code, message) => {
+  mocks.profile.mockResolvedValue(senderProfile);
+  mocks.saveVersion.mockResolvedValue({ data: null, error: { code: sqlCode, message: code } });
+  const { result } = await call("save_template", { request_id: requestId, source: markdownSource });
+  expect(toolRefusal(result)).toMatchObject({ code, message });
+});
+
 it("s27 refuses parser errors before saving and reports the render issue shape", async () => {
   const { result } = await call("save_template", { request_id: requestId, source: "No frontmatter" });
   expect(result).toBeDefined();
@@ -853,6 +866,51 @@ it("s27 uses checked rendered fields for a template send and resumes its existin
   expect(mocks.budget.mock.calls.filter(([name]) => name === "spend_mcp_render_budget")).toHaveLength(1);
   expect(mocks.sendWindow).toHaveBeenCalledOnce();
   expect(mocks.startRendered).toHaveBeenCalledOnce();
+});
+
+it("keeps Markdown defaults in the saved definition and applies an omitted variable on send", async () => {
+  seedMarkdownTemplate();
+  const chromium = await seedRenderer();
+  const defaultValue = "One revision included";
+  const source = markdownSource.replace("multiline: true", `multiline: true, default: ${defaultValue}`);
+  const definition = { roles: markdownRoles, variables: [{ ...markdownVariables[0], default: defaultValue }] };
+  const saved = { ...savedVersion, definition, source: "\\x" + Buffer.from(source).toString("hex") };
+  mocks.profile.mockResolvedValue(senderProfile);
+  mocks.saveVersion.mockResolvedValue({ data: saved, error: null });
+  expect((await call("save_template", { request_id: requestId, source })).result.structuredContent).toMatchObject(definition);
+  expect(mocks.saveVersion).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ p_definition: definition }));
+
+  mocks.templateVersion.mockResolvedValue({ data: saved, error: null });
+  expect((await call("get_template_source", { template_id: templateId })).result.structuredContent.source).toBe(source);
+  mocks.startRendered.mockResolvedValue({ id: agreementId, revision: row.revision });
+  mocks.send.mockResolvedValue({ id: agreementId, sentAt: at });
+  expect((await call("send_from_template", { ...inputs, people: renderedInputs.people, values: {} })).result.structuredContent)
+    .toMatchObject({ agreement_id: agreementId });
+  const form = chromium.mock.calls[0][0]?.body as FormData;
+  expect(await (form.get("files") as File).text()).toContain(`Agreement terms. <span class="value">${defaultValue}</span>`);
+});
+
+it("shares a live template preview across members and binds file reads to its workspace and revision", async () => {
+  const chromium = await seedRenderer();
+  const author = { kind: "active" as const, workspaceId: "workspace", workspaceTimezone: "UTC", memberId: "member",
+    clerkUserId: "user_example", clerkOrgId: "org_example", orgRole: "org:admin" };
+  const colleague = { ...author, memberId: "colleague" };
+  const template = { id: templateId, revision: 1 };
+  const [first, concurrent] = await Promise.all([
+    renderTemplatePreview(author, template, { source }), renderTemplatePreview(colleague, template, { source }),
+  ]);
+  expect(first).toHaveProperty("row");
+  if (!("row" in first)) throw new Error("Expected a template preview");
+  expect(concurrent).toEqual(first);
+  expect(await renderTemplatePreview(colleague, template, { source })).toEqual(first);
+  expect(await readTemplatePreview(colleague, template, first.row.id)).toEqual(first.row);
+  expect(await readTemplatePreview(colleague, { ...template, revision: 2 }, first.row.id)).toBeNull();
+  expect(await readTemplatePreview(colleague, { ...template, id: renderId }, first.row.id)).toBeNull();
+  expect(await readTemplatePreview({ ...colleague, workspaceId: "foreign" }, template, first.row.id)).toBeNull();
+  expect(chromium).toHaveBeenCalledOnce();
+  expect(mocks.storageBudget).toHaveBeenCalledExactlyOnceWith({ p_workspace_id: author.workspaceId });
+  expect(mocks.budget).toHaveBeenCalledExactlyOnceWith("spend_mcp_render_budget", expect.anything());
+  expect(mocks.uploadBudget).not.toHaveBeenCalled();
 });
 
 it.each(["missing", "layout"])("s27 refuses %s values/layout with the report before creating a draft", async (kind) => {

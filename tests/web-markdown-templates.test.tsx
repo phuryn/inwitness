@@ -7,6 +7,7 @@ import UseTemplatePage from "@/app/templates/[id]/use/page";
 import { GET as templateFile } from "@/app/templates/[id]/file/route";
 import { GET as templateSource } from "@/app/templates/[id]/source/route";
 import { TemplatesWorkspace } from "@/components/templates/TemplatesWorkspace";
+import { applyValues, parse } from "@/lib/agreement-markdown";
 import type { MemberProfile, VerifiedMemberAuth } from "@/lib/auth/session";
 import { deleteTemplate, listTemplates } from "@/lib/data/real/templates";
 import { McpError } from "@/lib/mcp/access";
@@ -77,12 +78,34 @@ const markdown: TemplateRow = {
   id, workspace_id: workspace, author_id: "author", author_name: "Alex Morgan", editor_name: "Alex Morgan",
   name: "Design & review", revision: 3, format: "markdown", folder_id: null, save_folder_id: folderId,
   created_at: date, updated_at: date, last_used_at: null, used_count: 0,
-  definition: { roles: [role], variables: [{ id: "scope", label: "Scope", multiline: true, required: true }] },
+  definition: { roles: [role], variables: [
+    { id: "scope", label: "Scope", multiline: true, required: true, default: "Design review\nTwo revisions" },
+    { id: "notes", label: "Notes", multiline: false, required: false },
+  ] },
   language: null, file_name: null, original_name: null, page_count: null, byte_size: null, sha256: null,
 };
 const pdf = { ...markdown, id: pdfId, format: "pdf", name: "Paper design", folder_id: folderId,
   language: "English", file_name: "design.pdf", definition: { roles: [role], values: [], fields: [field], signInOrder: false } };
-const source = "# Agreement\n\n{{scope}}\n";
+const source = `---
+title: Design & review
+roles:
+  - { id: client, label: Client }
+variables:
+  scope:
+    label: Scope
+    multiline: true
+    default: |-
+      Design review
+      Two revisions
+  notes: { label: Notes, required: false }
+---
+# Agreement
+
+{{scope}}
+{{notes}}
+
+[[signature role=client]]
+`;
 const auth = (memberId = "author", orgRole = "org:member"): VerifiedMemberAuth => ({
   kind: "active", workspaceId: workspace, workspaceTimezone: "Europe/Warsaw",
   clerkUserId: `user_${memberId}`, clerkOrgId: "org_fern", memberId, orgRole,
@@ -145,6 +168,14 @@ it("leaves Use and download available with a retry time when rendering is limite
   expect(html).toContain(`href="/templates/${id}/source"`);
 });
 
+it("shows the saved default on the template page and uses a placeholder only where there is no default", async () => {
+  const html = renderToStaticMarkup(await TemplatePage(params()));
+  expect(html).toContain("Default value · Design review\nTwo revisions");
+  expect(mocks.preview).toHaveBeenCalledExactlyOnceWith(auth(), markdown, {
+    source, values: { scope: "Design review\nTwo revisions", notes: "[Notes]" },
+  });
+});
+
 it("refuses a foreign template on both the Use page and the file route", async () => {
   await expect(UseTemplatePage(params(foreignId))).rejects.toThrow("404");
   expect((await templateFile(request, params(foreignId))).status).toBe(404);
@@ -170,6 +201,18 @@ it.each([pdfId, foreignId])("returns the same 404 for PDF and foreign source IDs
 const input = { revision: 3, people: { client: { name: "Jamie Lee", email: "jamie@example.test" } },
   values: { scope: "Design review\nTwo revisions" } };
 const use = (templateId = id) => startMarkdownTemplateDraftAction(workspace, templateId, input);
+
+it("refuses an explicitly cleared required default before writing a draft", async () => {
+  mocks.render.mockImplementation(async (_auth, input) => {
+    const parsed = parse(input.source);
+    if (!parsed.model) throw new Error("Invalid Markdown fixture");
+    const { issues } = applyValues(parsed.model, input.values);
+    throw new McpIssueError("template_render_issues", "Fix the issues.", issues);
+  });
+  await expect(startMarkdownTemplateDraftAction(workspace, id, { ...input, values: { scope: "", notes: "" } }))
+    .resolves.toMatchObject({ ok: true, data: { issues: [{ variableId: "scope", message: expect.stringContaining("required") }] } });
+  expect(mocks.start).not.toHaveBeenCalled();
+});
 
 it("returns value and layout issues on Use without creating a draft", async () => {
   mocks.render.mockRejectedValue(new McpIssueError("template_render_issues", "Fix the issues.", [

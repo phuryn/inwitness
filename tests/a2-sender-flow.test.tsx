@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { PDFDocument } from "pdf-lib";
 import { parse } from "postcss";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { startMarkdownTemplateDraftAction, startTemplateDraftAction } from "@/app/actions/agreements";
 import { AgreementDetailView } from "@/components/agreements/AgreementDetailView";
 import { TemplateFieldEditor } from "@/components/templates/TemplateFieldEditor";
 import { UseTemplateForm } from "@/components/templates/UseTemplateForm";
@@ -18,6 +19,11 @@ import { DRAWN_FIELD_VALUE, drawingPath, type DrawingStrokes } from "@/lib/domai
 const pushMock = vi.fn();
 const replaceMock = vi.fn();
 let currentSearchParams = new URLSearchParams();
+
+vi.mock("@/app/actions/agreements", async (original) => ({
+  ...await original<typeof import("@/app/actions/agreements")>(),
+  startMarkdownTemplateDraftAction: vi.fn(), startTemplateDraftAction: vi.fn(),
+}));
 
 vi.mock("@/components/shell/ClerkShellControls", () => ({
   ClerkDesktopOrgControls: () => null,
@@ -109,13 +115,78 @@ describe("Stage A2 sender flow", () => {
       <UseTemplateForm workspace="brightline" folders={[]} template={{
         id: "nda", name: "Mutual NDA", revision: 0, folderId: null, fileName: "nda.pdf",
         definition: {
-          roles: [{ id: "client", label: "Client", kind: "signer", defaultPerson: person }],
+          roles: [{ id: "constructor", label: "Client", kind: "signer", defaultPerson: person }],
           fields: [], values: [], signInOrder: false,
         },
       }} />
     </DataProvider>);
     const role = within(screen.getByRole("group", { name: "Client" }));
     expect(role.getByText(person.name).nextElementSibling).toHaveTextContent(person.email);
+  });
+
+  it("submits a Markdown role and variable named constructor and keeps the optional default as shown", async () => {
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const start = vi.mocked(startMarkdownTemplateDraftAction).mockResolvedValue({ ok: true, data: { issues: [
+      { variableId: "constructor", message: "Value for {{constructor}} is required. Supply nonblank text." },
+    ] } });
+    render(<DataProvider store={store}>
+      <UseTemplateForm workspace="brightline" folders={[]} template={{
+        id: "contract", name: "Construction contract", revision: 1, folderId: null,
+        markdown: {
+          roles: [{ id: "constructor", label: "Constructor", kind: "signer" }],
+          variables: [
+            { id: "constructor", label: "Company", multiline: false, required: true, default: "Fernhill Studio" },
+            { id: "scope", label: "Scope", multiline: true, required: false, default: "Design\nDelivery" },
+            { id: "notes", label: "Notes", multiline: false, required: false },
+          ],
+        },
+      }} />
+    </DataProvider>);
+    const role = within(screen.getByRole("group", { name: "Constructor" }));
+    const name = role.getByRole("textbox", { name: "Name" });
+    const company = screen.getByRole("textbox", { name: "Company" });
+    const scope = screen.getByRole("textbox", { name: "Scope" });
+    expect(name).toHaveValue("");
+    expect(company).toHaveValue("Fernhill Studio");
+    expect(scope).toHaveValue("Design\nDelivery");
+    fireEvent.change(name, { target: { value: "Jamie Lee" } });
+    fireEvent.change(role.getByRole("textbox", { name: "Email" }), { target: { value: "jamie@example.test" } });
+    fireEvent.change(company, { target: { value: "" } });
+    // Submit deliberately bypasses browser constraints to exercise the action's field refusal.
+    fireEvent.submit(company.closest("form")!);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Value for {{constructor}} is required");
+    expect(company).toHaveAttribute("aria-invalid", "true");
+    expect(start).toHaveBeenCalledExactlyOnceWith("brightline", "contract", {
+      revision: 1, folderId: undefined, people: { constructor: { name: "Jamie Lee", email: "jamie@example.test" } },
+      values: { constructor: "", scope: "Design\nDelivery", notes: "" },
+    });
+  });
+
+  it("checks and submits a PDF template value named constructor", async () => {
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const start = vi.mocked(startTemplateDraftAction).mockResolvedValue({ ok: false, error: "Expected fixture refusal" });
+    render(<DataProvider store={store}>
+      <UseTemplateForm workspace="brightline" folders={[]} template={{
+        id: "contract", name: "Construction contract", revision: 1, folderId: null, fileName: "contract.pdf",
+        definition: {
+          roles: [{ id: "constructor", label: "Constructor", kind: "signer",
+            defaultPerson: { name: "Jamie Lee", email: "jamie@example.test" } }],
+          fields: [], signInOrder: false,
+          values: [{ id: "constructor", label: "Company", rect: { page: 1, x: 50, y: 80, width: 120, height: 24 } }],
+        },
+      }} />
+    </DataProvider>);
+    const company = screen.getByRole("textbox", { name: "Company" });
+    expect(company).toHaveValue("");
+    fireEvent.submit(company.closest("form")!);
+    expect(screen.getByRole("alert")).toHaveTextContent("Company");
+    expect(start).not.toHaveBeenCalled();
+    fireEvent.change(company, { target: { value: "Fernhill Studio" } });
+    fireEvent.submit(company.closest("form")!);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Expected fixture refusal");
+    expect(start).toHaveBeenCalledExactlyOnceWith("brightline", "contract", expect.objectContaining({
+      values: { constructor: "Fernhill Studio" },
+    }));
   });
 
   it("keeps a template checkbox label ahead of its role chip at the minimum field width", async () => {
