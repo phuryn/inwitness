@@ -57,6 +57,8 @@ const mocks = vi.hoisted(() => ({
   render: vi.fn(), register: vi.fn(), upload: vi.fn(), remove: vi.fn(), startRendered: vi.fn(),
   signedUrl: vi.fn(), uploadBudget: vi.fn(), sendWindow: vi.fn(),
   browserSession: vi.fn(), renderUse: vi.fn(), invitationProfile: vi.fn(), templateSource: vi.fn(),
+  templateRow: vi.fn(), templateVersion: vi.fn(), saveVersion: vi.fn(),
+  templatePage: vi.fn(), templateReceipt: vi.fn(),
 }));
 vi.mock("next/server", async (importOriginal) => ({
   ...await importOriginal<typeof import("next/server")>(),
@@ -82,7 +84,14 @@ vi.mock("@/lib/data/real/agreements", () => ({
   startTemplateDraft: mocks.start, startRenderedDraft: mocks.startRendered,
   sendMemberDraft: mocks.send, assertSendingNotPaused: mocks.pause,
 }));
-vi.mock("@/lib/data/real/templates", () => ({ listTemplateInputs: mocks.templates, requireTemplate: mocks.templateSource }));
+vi.mock("@/lib/data/real/templates", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/data/real/templates")>(),
+  listTemplateInputs: mocks.templates,
+  requireTemplate: async (...args: Parameters<typeof import("@/lib/data/real/templates").requireTemplate>) => {
+    if (mocks.templateSource.getMockImplementation()) return mocks.templateSource(...args);
+    return (await importOriginal<typeof import("@/lib/data/real/templates")>()).requireTemplate(...args);
+  },
+}));
 vi.mock("@/lib/supabase/server", () => ({
   getSupabaseAdmin: () => ({
     rpc(name: string, args: object) {
@@ -90,6 +99,7 @@ vi.mock("@/lib/supabase/server", () => ({
       if (name === "ensure_workspace_member") return mocks.ensureWorkspaceMember(args);
       if (name === "register_mcp_document_render") return mocks.register(args);
       if (name === "admit_document_upload") return mocks.uploadBudget(args);
+      if (name === "save_markdown_template_version") return mocks.saveVersion(args);
       return mocks.budget(name, args);
     },
     storage: { from: () => ({ upload: mocks.upload, remove: mocks.remove, createSignedUrl: mocks.signedUrl }) },
@@ -104,12 +114,19 @@ vi.mock("@/lib/supabase/server", () => ({
         order() { return query; },
         limit() { return query; },
         range(from: number, to: number) { range = [from, to]; return query; },
+        then(resolve: (value: unknown) => void) {
+          if (table === "templates") return Promise.resolve(mocks.templatePage(criteria, range)).then(resolve);
+          return Promise.resolve({ data: [], error: null }).then(resolve);
+        },
         maybeSingle() {
           if (table === "workspaces") return mocks.workspace(criteria);
           if (table === "mcp_send_requests") return criteria.intent_hash_like ? mocks.renderUse(criteria)
             : range ? mocks.sendWindow(criteria, range) : mocks.receipt(criteria);
           if (table === "mcp_document_renders") return mocks.render(criteria);
           if (table === "agreements") return mocks.agreementRow(criteria);
+          if (table === "templates") return mocks.templateRow(criteria);
+          if (table === "markdown_template_versions") return mocks.templateVersion(criteria);
+          if (table === "markdown_template_save_requests") return mocks.templateReceipt(criteria);
           return mocks.workspaceMember(criteria);
         },
       };
@@ -167,6 +184,12 @@ beforeEach(() => {
   mocks.uploadBudget.mockResolvedValue({ error: null });
   mocks.render.mockResolvedValue({ data: null, error: null });
   mocks.log.mockResolvedValue({ error: null });
+  mocks.templateRow.mockImplementation(async ({ id }) => ({
+    data: id === templateId ? { id, format: "pdf", workspace_id: "workspace", author_id: "member" } : null, error: null,
+  }));
+  mocks.templateVersion.mockResolvedValue({ data: null, error: null });
+  mocks.templateReceipt.mockResolvedValue({ data: null, error: null });
+  mocks.templatePage.mockResolvedValue({ data: [], error: null });
   mocks.after.length = 0;
   vi.spyOn(console, "info").mockImplementation(() => {});
 });
@@ -611,29 +634,33 @@ function seedToolResults() {
   });
   mocks.recent.mockResolvedValue([{ row, status: "waiting" }]);
   mocks.agreement.mockResolvedValue({ row, status: "waiting", people: [first, second], next: [first] });
-  mocks.templates.mockResolvedValue({ templates: [{ id: templateId, name: "Example template", roles, values }], nextOffset: 10 });
+  mocks.templates.mockResolvedValue({ templates: [{ id: templateId, name: "Example template", format: "pdf", roles, values }], nextOffset: 10 });
+  mocks.saveVersion.mockResolvedValue({ data: { ...savedVersion, warnings: [{
+    code: "BRACKET_PLACEHOLDER", severity: "warning", message: "Review the placeholder", line: 10, text: "[Effective Date]",
+  }] }, error: null });
   mocks.start.mockResolvedValue({ ...row, status: "draft", sent_at: null });
   mocks.send.mockResolvedValue({ id: agreementId, sentAt: at });
 }
 
 const toolArgs = {
   list_recent_agreements: {}, get_agreement: { agreement_id: agreementId }, list_templates: {}, send_from_template: inputs,
+  save_template: { request_id: requestId, source }, get_template_source: { template_id: templateId },
 };
 const allToolArgs = {
   ...toolArgs, render_document: { source }, send_document: renderedInputs,
 } satisfies Record<keyof typeof tools, object>;
 
-it("publishes six complete tool contracts and checks them against the real route handlers and released FAQ", async () => {
+it("publishes eight complete tool contracts and checks them against the real route handlers and released FAQ", async () => {
   seedToolResults();
   await seedRenderer();
   const response = await POST(request("POST", rpc("tools/list")));
   const listed = (await response.json()).result.tools as ReturnType<typeof listTools>;
   expect(listed).toEqual(listTools());
-  expect(listed).toHaveLength(6);
+  expect(listed).toHaveLength(8);
   expect(listed.find(({ name }) => name === "send_from_template")?.inputSchema).toMatchObject({ properties: {
-    values: { description: "Provide non-empty text for every sender field_id from list_templates." },
+    values: { description: expect.stringContaining("Markdown variable IDs from list_templates") },
   } });
-  expect(Buffer.byteLength(JSON.stringify(listed))).toBeLessThan(15_600);
+  expect(Buffer.byteLength(JSON.stringify(listed))).toBeLessThan(20_000);
   expect(listed.filter(({ name }) => name in toolArgs).map(({ name }) => name).sort()).toEqual(Object.keys(mcpFaqCapabilities).sort());
   const html = renderToStaticMarkup(<Landing upload={{ megabytes: 18, pages: 500 }} />);
   expect(html).toContain(en["landing.faq.mcp.question"]);
@@ -659,8 +686,11 @@ it("publishes six complete tool contracts and checks them against the real route
     expect(entry.outputSchema).not.toHaveProperty("additionalProperties");
     const name = entry.name as keyof typeof tools;
     const writes = name === "send_from_template" || name === "send_document";
-    expect(entry.annotations).toEqual({ title: entry.title, readOnlyHint: !writes, destructiveHint: writes,
+    expect(entry.annotations).toEqual({ title: entry.title, readOnlyHint: !writes && name !== "save_template", destructiveHint: writes,
       openWorldHint: writes, idempotentHint: true });
+    if (name === "save_template") mocks.profile.mockResolvedValue(senderProfile);
+    if (name === "get_template_source") seedMarkdownTemplate();
+    if (name === "send_from_template") mocks.templateRow.mockResolvedValue({ data: { ...markdownRow, format: "pdf" }, error: null });
     if (name === "send_document") seedRenderedSend();
     const { result } = await call(name, allToolArgs[name]);
     expect(z.fromJSONSchema(entry.outputSchema).safeParse(result.structuredContent).success).toBe(true);
@@ -671,6 +701,193 @@ it("publishes six complete tool contracts and checks them against the real route
   expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ memberId: "member" }), senderProfile,
     agreementId, row.revision, expect.any(Headers), { deadlineDays: 30, reminderDays: 3 }, requestId);
   expect((await call("send_from_template", { ...inputs, people: { buyer: { ...inputs.people.buyer, admin: true } } })).error.code).toBe(-32602);
+});
+
+const markdownSource = source.replace("unused: { label: Unused variable, required: false }",
+  "terms: { label: Terms, multiline: true }").replace("Agreement terms.", "Agreement terms. {{terms}}");
+const markdownRoles = [
+  { id: "buyer", label: "Buyer", kind: "signer" }, { id: "records", label: "Records", kind: "copy" },
+];
+const markdownVariables = [{ id: "terms", label: "Terms", required: true, multiline: true }];
+const markdownRow = {
+  id: templateId, format: "markdown", revision: 2, workspace_id: "workspace", author_id: "member",
+  definition: { roles: markdownRoles, variables: markdownVariables },
+};
+const savedVersion = {
+  template_id: templateId, version: 1, name: "Example agreement", created_at: at,
+  definition: markdownRow.definition, warnings: [], source: "\\x" + Buffer.from(markdownSource).toString("hex"),
+};
+
+function seedMarkdownTemplate() {
+  mocks.templateRow.mockImplementation(async ({ id, workspace_id }) => ({
+    data: id === templateId && workspace_id === "workspace" ? markdownRow : null, error: null,
+  }));
+  mocks.templateVersion.mockImplementation(async ({ workspace_id, template_id, version }) => ({
+    data: workspace_id === "workspace" && template_id === templateId && [1, 2].includes(Number(version))
+      ? { ...savedVersion, version: Number(version) } : null, error: null,
+  }));
+}
+
+function toolRefusal(result: { isError?: boolean; content: { text: string }[] }) {
+  expect(result).toHaveProperty("isError", true);
+  expect(result).not.toHaveProperty("structuredContent");
+  return JSON.parse(result.content[0].text).error;
+}
+
+it("s27 saves a new Markdown template and appends a version without rendering", async () => {
+  mocks.profile.mockResolvedValue(senderProfile);
+  mocks.saveVersion.mockResolvedValueOnce({ data: savedVersion, error: null });
+  const first = await call("save_template", { request_id: requestId, source: markdownSource });
+  expect(first.result?.structuredContent).toEqual({
+    template_id: templateId, version: 1, name: "Example agreement", roles: markdownRoles, variables: markdownVariables, warnings: [],
+  });
+  seedMarkdownTemplate();
+  const revised = markdownSource.replace("Example agreement", "Revised agreement").replace("Agreement terms.", "Effective [Effective Date].");
+  const warnings = [{ code: "BRACKET_PLACEHOLDER", severity: "warning", message: "Review the placeholder", line: 10, text: "[Effective Date]" }];
+  mocks.saveVersion.mockResolvedValueOnce({ data: { ...savedVersion, name: "Revised agreement", version: 3, warnings }, error: null });
+  const second = await call("save_template", { request_id: renderId, template_id: templateId, source: revised });
+  expect(second.result.structuredContent).toMatchObject({ template_id: templateId, version: 3, name: "Revised agreement", warnings });
+  expect(mocks.saveVersion.mock.calls[0][0]).toMatchObject({ p_template_id: null, p_request_id: requestId, p_source: savedVersion.source });
+  expect(mocks.saveVersion.mock.calls[1][0]).toMatchObject({ p_template_id: templateId, p_request_id: renderId, p_warnings: [expect.objectContaining({ code: "BRACKET_PLACEHOLDER" })] });
+  expect(mocks.register).not.toHaveBeenCalled();
+  expect(mocks.upload).not.toHaveBeenCalled();
+  expect(mocks.budget).not.toHaveBeenCalledWith("spend_mcp_render_budget", expect.anything());
+});
+
+it("s27 replays the original template version and refuses conflicting request IDs", async () => {
+  mocks.profile.mockResolvedValue(senderProfile);
+  mocks.saveVersion.mockImplementation(async (args) => {
+    mocks.templateReceipt.mockResolvedValue({ data: { template_id: templateId, version: 1, intent_hash: args.p_intent_hash }, error: null });
+    mocks.templateVersion.mockResolvedValue({ data: savedVersion, error: null });
+    return { data: savedVersion, error: null };
+  });
+  const args = { request_id: requestId, source: markdownSource };
+  const first = (await call("save_template", args)).result;
+  expect(first?.structuredContent?.version).toBe(1);
+  expect((await call("save_template", args)).result).toEqual(first);
+  expect(toolRefusal((await call("save_template", { ...args, source: "Different, invalid source" })).result).code).toBe("request_conflict");
+  mocks.templateVersion.mockResolvedValueOnce({ data: null, error: null });
+  expect(toolRefusal((await call("save_template", args)).result).code).toBe("template_not_found");
+  expect(mocks.templateReceipt).toHaveBeenLastCalledWith({ workspace_id: "workspace", member_id: "member", request_id: requestId });
+  expect(mocks.saveVersion).toHaveBeenCalledOnce();
+});
+
+it("s27 refuses parser errors before saving and reports the render issue shape", async () => {
+  const { result } = await call("save_template", { request_id: requestId, source: "No frontmatter" });
+  expect(result).toBeDefined();
+  expect(toolRefusal(result)).toMatchObject({
+    code: "template_source_issues", issues: [{ code: "FRONTMATTER_MISSING", severity: "error", line: 1, message: expect.any(String) }],
+  });
+  expect(mocks.saveVersion).not.toHaveBeenCalled();
+});
+
+it("s27 refuses non-author, foreign and PDF updates and handles the version cap", async () => {
+  mocks.profile.mockResolvedValue(senderProfile);
+  const args = { request_id: requestId, source: markdownSource, template_id: templateId };
+  expect((await call("save_template", args)).result).toBeDefined();
+  expect(toolRefusal((await call("save_template", args)).result).code).toBe("template_not_markdown");
+  seedMarkdownTemplate();
+  mocks.templateRow.mockResolvedValueOnce({ data: { ...markdownRow, author_id: "colleague" }, error: null });
+  const nonAuthor = toolRefusal((await call("save_template", args)).result);
+  expect(nonAuthor.code).toBe("template_not_found");
+  expect(toolRefusal((await call("save_template", { ...args, template_id: renderId })).result).code).toBe(nonAuthor.code);
+  expect(mocks.saveVersion).not.toHaveBeenCalled();
+  mocks.saveVersion.mockResolvedValue({ data: null, error: { code: "PT409", message: "template_version_limit" } });
+  expect(toolRefusal((await call("save_template", args)).result)).toMatchObject({
+    code: "template_version_limit", message: expect.stringContaining("50"),
+  });
+});
+
+it("s27 reads the latest or a selected source and refuses PDF or foreign IDs", async () => {
+  expect((await call("get_template_source", { template_id: templateId })).result).toBeDefined();
+  expect(toolRefusal((await call("get_template_source", { template_id: templateId })).result).code).toBe("template_not_markdown");
+  seedMarkdownTemplate();
+  for (const version of [undefined, 1]) {
+    expect((await call("get_template_source", { template_id: templateId, version })).result.structuredContent).toEqual({
+      template_id: templateId, version: version ?? 2, latest_version: 2, name: savedVersion.name, source: markdownSource, updated_at: at,
+    });
+  }
+  expect(toolRefusal((await call("get_template_source", { template_id: renderId })).result).code).toBe("template_not_found");
+});
+
+it("s27 lists PDF and Markdown templates and maps variables to sender fields", async () => {
+  const { listTemplateInputs, listTemplates } = await vi.importActual<typeof import("@/lib/data/real/templates")>("@/lib/data/real/templates");
+  const rect = { page: 1, x: 10, y: 10, width: 120, height: 24 };
+  const pdf = { ...markdownRow, id: renderId, name: "PDF", language: "English", format: "pdf", definition: {
+    roles: markdownRoles, fields: [{ id: "signature", type: "signature", signerId: "buyer", required: true, rect }],
+    values: [{ id: "price", label: "Price", rect }], signInOrder: false,
+  } };
+  mocks.templatePage.mockImplementation(async ({ format }) => ({
+    data: format === "pdf" ? [pdf] : [pdf, { ...markdownRow, name: "Markdown" }], error: null,
+  }));
+  mocks.templates.mockImplementation(listTemplateInputs);
+  expect((await call("list_templates")).result.structuredContent.templates).toMatchObject([
+    { format: "pdf", sender_fields: [{ field_id: "price", label: "Price" }] },
+    { format: "markdown", sender_fields: [{ field_id: "terms", label: "Terms" }] },
+  ]);
+  const auth = mocks.templates.mock.calls[0][0];
+  expect(await listTemplates(auth)).toMatchObject([{ id: renderId, name: "PDF" }]);
+  expect(mocks.templatePage).toHaveBeenLastCalledWith({ format: "pdf", workspace_id: "workspace" }, [0, 499]);
+});
+
+it("s27 uses checked rendered fields for a template send and resumes its existing draft", async () => {
+  seedMarkdownTemplate();
+  const chromium = await seedRenderer();
+  const args = { ...inputs, people: renderedInputs.people, values: { terms: "Multiline terms.\n".repeat(20) } };
+  mocks.startRendered.mockResolvedValue({ id: agreementId, revision: row.revision });
+  mocks.send.mockImplementationOnce(async () => {
+    const request = mocks.startRendered.mock.calls[0][5];
+    mocks.receipt.mockResolvedValue({ data: {
+      agreement_id: agreementId, draft_revision: row.revision, intent_hash: request.intentHash, sent_at: null,
+    }, error: null });
+    throw new AgreementInputError("Please retry.");
+  }).mockResolvedValue({ id: agreementId, sentAt: at });
+  expect((await call("send_from_template", args)).result.isError).toBe(true);
+  expect(chromium).toHaveBeenCalledOnce();
+  expect(mocks.startRendered).toHaveBeenCalledWith(expect.objectContaining({ memberId: "member" }), senderProfile,
+    expect.objectContaining({ fields: expect.arrayContaining([expect.objectContaining({ id: "buyer-signature" })]) }),
+    args.people, expect.any(Headers), expect.any(Object), expect.objectContaining({ id: templateId, revision: 2 }));
+  expect(mocks.upload).toHaveBeenCalledOnce();
+  expect(mocks.templateVersion).toHaveBeenCalledExactlyOnceWith({ workspace_id: "workspace", template_id: templateId, version: 2 });
+  expect(mocks.start).not.toHaveBeenCalled();
+  expect((await call("send_from_template", args)).result.structuredContent).toMatchObject({ agreement_id: agreementId });
+  expect(chromium).toHaveBeenCalledOnce();
+  expect(mocks.budget.mock.calls.filter(([name]) => name === "spend_mcp_render_budget")).toHaveLength(1);
+  expect(mocks.sendWindow).toHaveBeenCalledOnce();
+  expect(mocks.startRendered).toHaveBeenCalledOnce();
+});
+
+it.each(["missing", "layout"])("s27 refuses %s values/layout with the report before creating a draft", async (kind) => {
+  seedMarkdownTemplate();
+  const chromium = await seedRenderer();
+  if (kind === "layout") {
+    const pdf = await PDFDocument.create();
+    pdf.addPage();
+    chromium.mockResolvedValueOnce(new Response(new Uint8Array(await pdf.save())));
+  }
+  const { result } = await call("send_from_template", {
+    ...inputs, people: renderedInputs.people, values: kind === "missing" ? {} : { terms: "Example terms" },
+  });
+  expect(toolRefusal(result)).toMatchObject({ code: "template_render_issues", issues: expect.arrayContaining([
+    expect.objectContaining({ code: kind === "missing" ? "MISSING_VALUE" : "FIELD_MISSING", severity: "error" }),
+  ]) });
+  expect(mocks.startRendered).not.toHaveBeenCalled();
+  expect(mocks.start).not.toHaveBeenCalled();
+  expect(mocks.upload).not.toHaveBeenCalled();
+});
+
+it("s27 returns not found on the web template settings, Use and file routes", async () => {
+  seedMarkdownTemplate();
+  mocks.browserSession.mockResolvedValue({ kind: "active", workspaceId: "workspace", memberId: "member", orgRole: "org:admin" });
+  mocks.profile.mockResolvedValue(senderProfile);
+  const { default: settings } = await import("@/app/templates/[id]/page");
+  const { default: use } = await import("@/app/templates/[id]/use/page");
+  const { GET: file } = await import("@/app/templates/[id]/file/route");
+  const context = { params: Promise.resolve({ id: templateId }) };
+  for (const page of [settings, use]) {
+    await expect(page(context)).rejects.toMatchObject({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
+  }
+  expect((await file(new Request(`${origin}/templates/${templateId}/file`), context)).status).toBe(404);
 });
 
 it("gives the member a preview link and the agent the sender identity and review instructions", async () => {
@@ -994,6 +1211,9 @@ it("matches every client-visible reply leaf to the marked privacy passage and ex
     expect(description).not.toMatch(credentialWords);
     expect(JSON.stringify(inputSchema).replace(/_/g, " ")).not.toMatch(credentialWords);
     if (name === "send_document") seedRenderedSend();
+    if (name === "save_template") mocks.profile.mockResolvedValue(senderProfile);
+    if (name === "get_template_source") seedMarkdownTemplate();
+    if (name === "send_from_template") mocks.templateRow.mockResolvedValue({ data: { ...markdownRow, format: "pdf" }, error: null });
     const args = name === "render_document" ? { source: source.replace("Agreement terms.", "Effective [Effective Date].") }
       : allToolArgs[name as keyof typeof allToolArgs];
     const structuredContent = recordToolResult(name, await call(name, args));
@@ -1017,9 +1237,13 @@ it("matches every client-visible reply leaf to the marked privacy passage and ex
   mocks.pause.mockRejectedValue(new AgreementInputError("Sending limit reached.", "daily_recipient_limit"));
   mocks.recent.mockRejectedValue(new Error(hidden));
   mocks.templates.mockRejectedValue(new Error(hidden));
+  mocks.templateRow.mockResolvedValue({ data: null, error: null });
   mocks.budget.mockImplementation(async (name) => ({ data: name === "spend_mcp_render_budget" ? 43 : 0, error: null }));
   for (const [name, args] of Object.entries(allToolArgs)) {
-    const { response, ...reply } = await call(name, args);
+    const failingArgs = name === "save_template"
+      ? { ...args, source: source.replace("Agreement terms.", "Effective [Effective Date] under {{unknown}}.") }
+      : args;
+    const { response, ...reply } = await call(name, failingArgs);
     expect(response.status).toBe(200);
     expect(reply.result.isError).toBe(true);
     expect(reply.result).not.toHaveProperty("structuredContent");
@@ -1373,7 +1597,7 @@ it("bounds template value entries and both send tools' people entries", async ()
   const people = Object.fromEntries(Array.from({ length: 101 }, (_, index) => [`role${index}`, inputs.people.buyer]));
   const values = Object.fromEntries(Array.from({ length: 1001 }, (_, index) => [`field${index}`, "text"]));
   expect((await call("send_from_template", { ...inputs, values })).error).toMatchObject({ code: -32602 });
-  expect((await call("send_from_template", { ...inputs, values: { price: "a".repeat(256) } })).error).toMatchObject({ code: -32602 });
+  expect((await call("send_from_template", { ...inputs, values: { price: "a".repeat(8001) } })).error).toMatchObject({ code: -32602 });
   expect((await call("send_from_template", { ...inputs, values: { ["a".repeat(129)]: "text" } })).error).toMatchObject({ code: -32602 });
   for (const [name, args] of [["send_from_template", inputs], ["send_document", renderedInputs]] as const) {
     expect((await call(name, { ...args, people })).error).toMatchObject({ code: -32602 });

@@ -108,18 +108,49 @@ export type TemplateRow = {
   folder_id: string | null;
   save_folder_id: string | null;
   name: string;
-  language: string;
-  file_name: string;
+  format: "pdf" | "markdown";
+  language: string | null;
+  file_name: string | null;
   original_name: string | null;
-  page_count: number;
-  byte_size: number;
-  sha256: string;
+  page_count: number | null;
+  byte_size: number | null;
+  sha256: string | null;
   definition: Json;
   revision: number;
   used_count: number;
   last_used_at: string | null;
   created_at: string;
   updated_at: string;
+};
+
+export type PdfTemplateRow = TemplateRow & {
+  format: "pdf";
+  language: string;
+  file_name: string;
+  page_count: number;
+  byte_size: number;
+  sha256: string;
+};
+
+export type MarkdownTemplateVersionRow = {
+  workspace_id: string;
+  template_id: string;
+  version: number;
+  author_id: string;
+  name: string;
+  source: string;
+  definition: Json;
+  warnings: McpDocumentRenderRow["warnings"];
+  created_at: string;
+};
+
+type MarkdownTemplateSaveRequestRow = {
+  workspace_id: string;
+  member_id: string;
+  request_id: string;
+  template_id: string;
+  version: number;
+  intent_hash: string;
 };
 
 export type AgreementRow = {
@@ -352,6 +383,8 @@ export type Database = {
       folders: Table<FolderRow>;
       library_documents: Table<LibraryDocumentRow>;
       templates: Table<TemplateRow>;
+      markdown_template_versions: Table<MarkdownTemplateVersionRow>;
+      markdown_template_save_requests: Table<MarkdownTemplateSaveRequestRow>;
       agreements: Table<AgreementRow>;
       agreement_signers: Omit<Table<SignerRow>, "Relationships"> & {
         Relationships: [{
@@ -450,6 +483,21 @@ export type Database = {
       start_mcp_render_agreement: {
         Args: Omit<AgreementActor, "p_agreement_id"> & EventContext & {
           p_request_id: string; p_intent_hash: string; p_document: Json; p_draft: Json;
+        };
+        Returns: AgreementRow;
+      };
+      save_markdown_template_version: {
+        Args: {
+          p_workspace_id: string; p_member_id: string; p_edit_all: boolean; p_author_name: string;
+          p_template_id: string | null; p_request_id: string; p_intent_hash: string; p_name: string;
+          p_source: string; p_definition: Json; p_warnings: MarkdownTemplateVersionRow["warnings"];
+        };
+        Returns: MarkdownTemplateVersionRow;
+      };
+      start_mcp_markdown_template_agreement: {
+        Args: Omit<AgreementActor, "p_agreement_id"> & EventContext & {
+          p_request_id: string; p_intent_hash: string; p_document: Json; p_draft: Json;
+          p_template_id: string; p_template_version: number;
         };
         Returns: AgreementRow;
       };

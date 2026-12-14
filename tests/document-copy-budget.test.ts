@@ -93,7 +93,7 @@ beforeEach(() => {
       id: libraryId, workspace_id: auth.workspaceId, name: "agreement.pdf", version_id: documentId, extension: "pdf",
     },
     templates: {
-      id: templateId, workspace_id: auth.workspaceId, name: settings.name, definition: settings.definition, revision: 1,
+      id: templateId, workspace_id: auth.workspaceId, format: "pdf", name: settings.name, definition: settings.definition, revision: 1,
       file_name: document.file_name, original_name: document.original_file_name,
     },
   };

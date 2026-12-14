@@ -26,7 +26,7 @@ import { getServerEnv } from "@/lib/env";
 import { MAX_PDF_PAGES } from "@/lib/pdf/freeze";
 import { validateFieldTextForPdf } from "@/lib/pdf/fit";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
-import type { AgreementRow, EventRow, LibraryDocumentRow, McpDocumentRenderRow, TemplateRow } from "@/lib/supabase/types";
+import type { AgreementRow, EventRow, LibraryDocumentRow, McpDocumentRenderRow, PdfTemplateRow, TemplateRow } from "@/lib/supabase/types";
 import { admitUpload, copyFrozenDocument, copyPreparedDocumentFiles, DOCUMENT_BUCKET, documentView, fetchFrozenDocument, requireMemberDocument, saveUploadedDocument, stagedPath, verifyDocumentFingerprint } from "./documents";
 import {
   checkDraftAssignments, draftSchema, roleAssignmentMessage, sendDraftProblem, signerCorrectionInput,
@@ -370,6 +370,7 @@ function selfSigner(member: Member) {
 }
 
 type DraftSendRequest = { id: string; intentHash: string; message: string };
+type RenderTemplateSource = Pick<TemplateRow, "id" | "revision">;
 
 function draftProblemError(problem: DraftProblem) {
   return new AgreementInputError(problem.webMessage, problem.code, undefined, problem.message);
@@ -398,9 +399,9 @@ async function saveDraft(
   auth: VerifiedMemberAuth, member: Member, draft: ParsedDraft,
   headers: Headers, revision: number | null, id: string | null, isSample = false,
   source?: LibraryDocumentRow,
-  templateDraft?: { values: SenderValue[]; source?: TemplateRow; replacement?: boolean;
+  templateDraft?: { values: SenderValue[]; source?: PdfTemplateRow; replacement?: boolean;
     sendRequest?: DraftSendRequest },
-  renderDraft?: { render: McpDocumentRenderRow; sendRequest: DraftSendRequest },
+  renderDraft?: { render: McpDocumentRenderRow; sendRequest: DraftSendRequest; template?: RenderTemplateSource },
 ) {
   const signers = draft.signers ?? [];
   const copies = draft.copyRecipients ?? [];
@@ -433,8 +434,8 @@ async function saveDraft(
       },
     };
     if (renderDraft) {
-      const { render, sendRequest } = renderDraft;
-      return db.rpc("start_mcp_render_agreement", {
+      const { render, sendRequest, template } = renderDraft;
+      const rendered = {
         p_workspace_id: auth.workspaceId, p_member_id: auth.memberId,
         p_request_id: sendRequest.id, p_intent_hash: sendRequest.intentHash,
         p_document: {
@@ -442,7 +443,10 @@ async function saveDraft(
           byte_size: render.byte_size, sha256: render.pdf_sha256,
         },
         p_draft: args.p_draft, ...eventContext(headers),
-      });
+      };
+      return template ? db.rpc("start_mcp_markdown_template_agreement", {
+        ...rendered, p_template_id: template.id, p_template_version: template.revision,
+      }) : db.rpc("start_mcp_render_agreement", rendered);
     }
     if (source) return db.rpc("start_library_agreement", {
       p_workspace_id: auth.workspaceId, p_member_id: auth.memberId,
@@ -482,6 +486,10 @@ async function saveDraft(
   }
   if (error?.code === "23503" && draft.folderId !== undefined) {
     throw new AgreementInputError(t("library.folderChanged"));
+  }
+  if (renderDraft?.template && error?.code === "PT404" && error.message === "template_not_found") {
+    throw new AgreementInputError("Not found.", "template_not_found", undefined,
+      "This template is unavailable. Use list_templates to get a current template_id you can access.");
   }
   checkDb(error);
   if (!data) throw new Error(t("auth.actionFailed"));
@@ -581,7 +589,7 @@ export async function startTemplateDraft(
 
 export async function startRenderedDraft(
   auth: VerifiedMemberAuth, profile: MemberProfile, render: McpDocumentRenderRow,
-  people: TemplateUse["people"], headers: Headers, sendRequest: DraftSendRequest,
+  people: TemplateUse["people"], headers: Headers, sendRequest: DraftSendRequest, template?: RenderTemplateSource,
 ) {
   requireWorkspaceAccess(render.workspace_id, auth, "agreements:write");
   const candidate = {
@@ -591,7 +599,7 @@ export async function startRenderedDraft(
   };
   const draft = draftSchema.safeParse(candidate);
   if (!draft.success) throw sourceDraftProblem(candidate, draft.error.issues[0].path);
-  return saveDraft(auth, profile.member, draft.data, headers, null, null, false, undefined, undefined, { render, sendRequest });
+  return saveDraft(auth, profile.member, draft.data, headers, null, null, false, undefined, undefined, { render, sendRequest, template });
 }
 
 export async function sentTemplateSource(auth: VerifiedMemberAuth, profile: MemberProfile, id: string) {

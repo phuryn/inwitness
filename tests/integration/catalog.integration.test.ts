@@ -12,7 +12,8 @@ const PINNED_SECURITY_DEFINER_FUNCTIONS = [
   "begin_workspace_erasure(uuid,uuid,text,text)", "erase_agreement(uuid,uuid,uuid,text,boolean)",
   "prune_closed_workspace_reports(timestamp with time zone)",
   "record_abuse_report(uuid,text,jsonb)", "record_workspace_final_export(uuid,uuid,text)",
-  "retain_agreement_for_abuse_reports()", "stale_upload_objects()",
+  "retain_agreement_for_abuse_reports()",
+  "save_markdown_template_version(uuid,uuid,boolean,text,uuid,uuid,text,text,bytea,jsonb,jsonb)", "stale_upload_objects()",
 ];
 const PRODUCT_TABLES = [
   "workspaces", "workspace_members", "documents", "agreements", "agreement_signers",
@@ -23,7 +24,7 @@ const PRODUCT_TABLES = [
   "workspace_final_exports", "workspace_usage_milestones", "workspace_sample_sends", "workspace_correction_usage",
   "agreement_recipient_usage", "completed_copy_usage", "workspace_creation_usage", "abuse_report_tombstones",
   "document_upload_usage", "external_message_usage",
-  "mcp_send_requests", "mcp_budgets", "mcp_call_log", "mcp_document_renders",
+  "mcp_send_requests", "mcp_budgets", "mcp_call_log", "mcp_document_renders", "markdown_template_versions", "markdown_template_save_requests",
 ];
 
 describe("Schema catalog posture and deny-all backstop", () => {
@@ -306,6 +307,7 @@ describe("Schema catalog posture and deny-all backstop", () => {
       "detach_replaced_library_source", "start_template_agreement", "update_template_agreement_draft",
       "send_template_agreement", "record_template_send",
       "spend_mcp_render_budget", "register_mcp_document_render", "start_mcp_render_agreement",
+      "save_markdown_template_version", "start_mcp_markdown_template_agreement",
     ]));
     for (const row of rows) {
       expect(row).toMatchObject({ anon_exec: false, auth_exec: false });

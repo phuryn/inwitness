@@ -35,6 +35,8 @@ Supply values as a separate object, for example `{"effective_date":"2 Dec 2026",
 
 In an [MCP client](mcp.md), call `render_document` with the source and values. Review the report and PNG previews, fix reported issues and render again. Request additional PNGs with `preview_pages` using the same source and values. Give the person `preview_url` when they ask to see the pages and include the link and recipients when asking them to confirm a send. The creator can open the link while signed in, until the render is sent or expires after 30 minutes. Send copies the previewed signing PDF and uses the rendered field geometry.
 
+Call `save_template` to keep Markdown for reuse. The source's title names the template, and saving checks the source syntax and reports warnings. To edit, use `get_template_source` to read the latest or a selected version, then call `save_template` with the template ID and revised source. Inwitness keeps up to 50 saved versions. `list_templates` shows variables as `sender_fields`. Use their IDs to supply `values` when calling `send_from_template`. The send renders the latest saved source with those values and returns issues before draft creation if the values or printed fields need correction.
+
 ## Frontmatter
 
 Begin on line 1 with `---`, write a YAML mapping, and close with `---` on its own line. Keep the YAML between the delimiters to 65,536 UTF-8 bytes after line ending normalization and at most eight nested mappings or lists, including the root. Use YAML 1.2 strings, booleans, mappings and lists. Quote text that YAML might read as a number or boolean. Omit anchors, aliases and explicit tags. Use only these keys.

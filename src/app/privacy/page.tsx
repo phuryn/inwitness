@@ -15,16 +15,19 @@ export default function PrivacyPage() {
     <section id="agent-connections" aria-labelledby="agent-connections-heading">
       <h2 id="agent-connections-heading">{t("privacy.mcpHeading")}</h2>
       <LegalSection paragraphs={[
-        "privacy.mcpAccess", "privacy.mcpDocumentAccess", "privacy.mcpMetadata", "privacy.keepMcp", "privacy.keepMcpRenders", "privacy.mcpReplies",
+        "privacy.mcpAccess", "privacy.mcpDocumentAccess", "privacy.mcpMetadata", "privacy.keepMcp", "privacy.keepMcpRenders",
+        "privacy.keepMcpTemplates", "privacy.mcpReplies",
       ]} />
       <ul>
         <li data-agent-reply="list_recent_agreements"><code>list_recent_agreements</code> {t("privacy.mcpRecentFields")}</li>
         <li data-agent-reply="get_agreement"><code>get_agreement</code> {t("privacy.mcpProgressFields")}</li>
         <li data-agent-reply="list_templates"><code>list_templates</code> {t("privacy.mcpTemplateFields")}</li>
+        <li data-agent-reply="save_template"><code>save_template</code> {t("privacy.mcpSaveTemplateFields")}</li>
+        <li data-agent-reply="get_template_source"><code>get_template_source</code> {t("privacy.mcpTemplateSourceFields")}</li>
         <li data-agent-reply="send_from_template"><code>send_from_template</code> {t("privacy.mcpSendFields")}</li>
         <li data-agent-reply="render_document"><code>render_document</code> {t("privacy.mcpRenderFields")}</li>
         <li data-agent-reply="send_document"><code>send_document</code> {t("privacy.mcpSendDocumentFields")}</li>
-        <li data-agent-reply="tool_error">{t("privacy.mcpToolError")} <span>{t("privacy.mcpErrorFields")}</span></li>
+        <li data-agent-reply="tool_error">{t("privacy.mcpToolError")} <span>{t("privacy.mcpToolErrorFields")}</span></li>
         <li data-agent-reply="tool_envelope">{t("privacy.mcpToolEnvelope")} <span>{t("privacy.mcpEnvelopeFields")}</span></li>
         <li data-agent-reply="rpc_error">{t("privacy.mcpRpcError")} <span>{t("privacy.mcpRpcFields")}</span></li>
         <li data-agent-reply="http_error">{t("privacy.mcpHttpError")} <span>{t("privacy.mcpErrorFields")}</span></li>

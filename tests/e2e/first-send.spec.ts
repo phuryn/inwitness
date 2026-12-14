@@ -2832,8 +2832,10 @@ test("P5 stage 3 reports signing mail, deletes a completed agreement, pauses Sen
     const [membership] = await memberships(user);
     const organization = membership.organization.id;
     expect(membership.role).toBe("org:admin");
-    const [workspace] = await workspaces(organization);
-    workspaceId = workspace.id;
+    await expect.poll(async () => {
+      workspaceId = (await workspaces(organization))[0]?.id;
+      return workspaceId;
+    }, { timeout: 15_000 }).toBeTruthy();
 
     await page.goto("/");
     await expect(page.getByRole("banner").getByRole("link", { name: "Agreements", exact: true })).toBeVisible();
@@ -2877,7 +2879,7 @@ test("P5 stage 3 reports signing mail, deletes a completed agreement, pauses Sen
     const pausedSend = await prepareClosureFixture(page, "P5 stage 3 paused draft", false);
     const draftId = new URL(page.url()).searchParams.get("draft");
     const operator = (operation: "abuse-pause" | "abuse-unpause") => promisify(execFile)(
-      process.execPath, ["tests/e2e/clean-team-fixture.mjs", workspace.id, organization, user.id, email, operation],
+      process.execPath, ["tests/e2e/clean-team-fixture.mjs", workspaceId!, organization, user.id, email, operation],
       { windowsHide: true },
     );
     await operator("abuse-pause");

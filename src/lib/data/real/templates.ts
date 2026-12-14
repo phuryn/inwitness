@@ -8,12 +8,12 @@ import { requireWorkspaceAccess } from "@/lib/auth/guards";
 import { canEditTemplate, hasPermission } from "@/lib/auth/permissions";
 import type { VerifiedMemberAuth } from "@/lib/auth/session";
 import {
-  carryTemplateFields, templateAgreementFolder, templateDefinitionSchema, templateSettingsSchema,
+  carryTemplateFields, markdownTemplateDefinitionSchema, templateAgreementFolder, templateDefinitionSchema, templateSettingsSchema,
   type SenderValue, type TemplateSettings,
 } from "@/lib/domain/templates";
 import { agreementFilePrefix } from "@/lib/domain/library-files";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
-import type { DocumentRow, LibraryDocumentRow, TemplateRow } from "@/lib/supabase/types";
+import type { DocumentRow, LibraryDocumentRow, PdfTemplateRow, TemplateRow } from "@/lib/supabase/types";
 import { SenderValueError, writeSenderValues } from "@/lib/pdf/sender-values";
 import {
   admitUpload, copyDocumentFiles, copyPreparedDocumentFiles, DOCUMENT_BUCKET, fetchDocumentObject, requireMemberDocument, storedPdfResponse, uploadFile, verifyDocumentFingerprint,
@@ -21,8 +21,8 @@ import {
 import { checkedId, requireFolder } from "./library";
 import { AgreementInputError, checkDb } from "./request";
 
-const cardColumns = "id,workspace_id,author_id,author_name,editor_name,folder_id,name,language,definition,used_count,last_used_at,created_at,updated_at";
-type CardRow = Pick<TemplateRow, "id" | "workspace_id" | "author_id" | "author_name" | "folder_id" | "name" |
+const cardColumns = "id,workspace_id,author_id,author_name,editor_name,folder_id,name,language,format,definition,used_count,last_used_at,created_at,updated_at";
+type CardRow = Pick<PdfTemplateRow, "id" | "workspace_id" | "author_id" | "author_name" | "folder_id" | "name" |
   "language" | "definition" | "used_count" | "last_used_at" | "created_at" | "editor_name" | "updated_at">;
 
 export function templateCard(auth: VerifiedMemberAuth, row: CardRow) {
@@ -40,11 +40,12 @@ export function templateCard(auth: VerifiedMemberAuth, row: CardRow) {
 
 export type TemplateCard = ReturnType<typeof templateCard>;
 
-async function* templatePages(auth: VerifiedMemberAuth, folder: string | null | undefined, size: number, start = 0) {
+async function* templatePages(auth: VerifiedMemberAuth, folder: string | null | undefined, size: number, format?: "pdf", start = 0) {
   requireWorkspaceAccess(auth.workspaceId, auth, "documents:read");
   if (folder !== undefined) await requireFolder(auth, folder);
   const query = getSupabaseAdmin().from("templates").select(cardColumns)
     .eq("workspace_id", auth.workspaceId).order("updated_at", { ascending: false }).order("id");
+  if (format) query.eq("format", format);
   const scoped = folder === undefined ? query : folder === null ? query.is("folder_id", null) : query.eq("folder_id", folder);
   for (let offset = start; ; offset += size) {
     const { data, error } = await scoped.range(offset, offset + size - 1);
@@ -56,18 +57,24 @@ async function* templatePages(auth: VerifiedMemberAuth, folder: string | null | 
 
 export async function listTemplates(auth: VerifiedMemberAuth, folder?: string | null) {
   const rows: TemplateCard[] = [];
-  for await (const page of templatePages(auth, folder, 500)) {
-    rows.push(...page.map((row) => templateCard(auth, row)));
+  for await (const page of templatePages(auth, folder, 500, "pdf")) {
+    rows.push(...page.flatMap((row) => row.format === "pdf" && row.language !== null
+      ? [templateCard(auth, { ...row, language: row.language })] : []));
   }
   return rows;
 }
 
 export async function listTemplateInputs(auth: VerifiedMemberAuth, offset: number, limit: number) {
-  for await (const page of templatePages(auth, undefined, limit + 1, offset)) {
+  for await (const page of templatePages(auth, undefined, limit + 1, undefined, offset)) {
     return {
       templates: page.slice(0, limit).map((row) => {
-        const { roles, values } = templateDefinitionSchema.parse(row.definition);
-        return { id: row.id, name: row.name, roles, values };
+        const { id, name, format, definition } = row;
+        if (format === "markdown") {
+          const { roles, variables } = markdownTemplateDefinitionSchema.parse(definition);
+          return { id, name, format, roles, values: variables };
+        }
+        const { roles, values } = templateDefinitionSchema.parse(definition);
+        return { id, name, format, roles, values };
       }),
       nextOffset: page.length > limit ? offset + limit : null,
     };
@@ -75,27 +82,37 @@ export async function listTemplateInputs(auth: VerifiedMemberAuth, offset: numbe
   return { templates: [], nextOffset: null };
 }
 
-export async function requireTemplate(auth: VerifiedMemberAuth, id: string, write = false) {
+export async function requireWorkspaceTemplate(auth: VerifiedMemberAuth, id: string, write = false) {
   requireWorkspaceAccess(auth.workspaceId, auth, write ? "documents:write" : "documents:read");
   const { data, error } = await getSupabaseAdmin().from("templates").select()
     .eq("workspace_id", auth.workspaceId).eq("id", checkedId(id)).maybeSingle();
   checkDb(error);
-  if (!data || (write && !canEditTemplate(auth, data))) throw createNotFoundAuthzError();
+  if (!data) throw createNotFoundAuthzError();
   return data;
+}
+
+function isPdfTemplate(row: TemplateRow): row is PdfTemplateRow {
+  return row.format === "pdf";
+}
+
+export async function requireTemplate(auth: VerifiedMemberAuth, id: string, write = false): Promise<PdfTemplateRow> {
+  const row = await requireWorkspaceTemplate(auth, id, write);
+  if (!isPdfTemplate(row) || (write && !canEditTemplate(auth, row))) throw createNotFoundAuthzError();
+  return row;
 }
 
 function templatePaths(workspace: string, id: string) {
   return `${workspace}/library/${id}`;
 }
 
-export function templateFileResponse(row: TemplateRow) {
+export function templateFileResponse(row: PdfTemplateRow) {
   return storedPdfResponse({
     path: `${templatePaths(row.workspace_id, row.id)}/frozen.pdf`, fileName: row.file_name,
     byteSize: row.byte_size, disposition: "inline", streamOnly: true, errorMessage: t("b2.documentReadFailed"),
   });
 }
 
-type SourceFile = Pick<TemplateRow, "file_name" | "original_name" | "page_count" | "byte_size" | "sha256"> & { prefix: string };
+type SourceFile = Pick<PdfTemplateRow, "file_name" | "original_name" | "page_count" | "byte_size" | "sha256"> & { prefix: string };
 
 export function fromAgreementDocument(row: DocumentRow): SourceFile {
   return {
@@ -130,7 +147,7 @@ export async function uploadedTemplatePages(auth: VerifiedMemberAuth, id: string
   return sourcePages(fromAgreementDocument(await requireOwnedDocument(auth, id)));
 }
 
-function storedTemplate(row: TemplateRow): SourceFile {
+function storedTemplate(row: PdfTemplateRow): SourceFile {
   return {
     prefix: templatePaths(row.workspace_id, row.id), file_name: row.file_name,
     original_name: row.original_name, page_count: row.page_count, byte_size: row.byte_size, sha256: row.sha256,
@@ -156,7 +173,7 @@ async function copySource(file: SourceFile, prefix: string) {
   return copyDocumentFiles(sources.map((source, index) => ({ source, target: targets[index] })));
 }
 
-export async function copyTemplateFile(row: TemplateRow, targetId: string) {
+export async function copyTemplateFile(row: PdfTemplateRow, targetId: string) {
   const file = storedTemplate(row);
   const leaves = ["frozen.pdf"];
   const original = originalLeaf(file);

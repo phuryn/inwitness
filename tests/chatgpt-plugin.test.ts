@@ -63,8 +63,8 @@ it("keeps the four submitted tools in the routing cases while OpenAI reviews ver
   expect(execution.P5.resume).toBe("P4");
 });
 
-it("serves the four submitted tools plus render_document and send_document", () => {
-  expect(served).toEqual([...submittedTools, "render_document", "send_document"].sort());
+it("serves the four submitted tools and the Markdown authoring tools", () => {
+  expect(served).toEqual([...submittedTools, "render_document", "send_document", "save_template", "get_template_source"].sort());
 });
 
 it("names exactly the submitted tools in the agreement skill", () => {

@@ -27,8 +27,9 @@ const MAX_PREVIEWS = 3;
 const MAX_REPORTED_ISSUES = 20;
 const MAX_ISSUE_MESSAGE_LENGTH = 512;
 
+export const markdownSourceInput = z.string().describe(`Inwitness Markdown, up to ${MAX_SOURCE_BYTES} UTF-8 bytes.`);
 export const renderInput = z.strictObject({
-  source: z.string().describe(`Inwitness Markdown, up to ${MAX_SOURCE_BYTES} UTF-8 bytes.`),
+  source: markdownSourceInput,
   values: boundedRecord(
     z.string().min(1).max(32),
     z.string().max(MAX_MULTILINE_VALUE * 2).describe("Text to substitute for this variable."),
@@ -39,7 +40,7 @@ export const renderInput = z.strictObject({
     .describe(`Pages to preview in the requested order. Omit to see the first ${MAX_PREVIEWS} pages.`),
 });
 
-const issue = z.object({
+export const issue = z.object({
   code: z.string(), severity: z.enum(["error", "warning"]), message: z.string(), line: z.number().optional(), text: z.string().optional(),
 });
 export const renderOutput = z.union([
@@ -56,7 +57,7 @@ export const renderOutput = z.union([
   z.object({ issues: z.array(issue) }),
 ]);
 
-function reportIssues(issues: readonly z.infer<typeof issue>[]): z.infer<typeof issue>[] {
+export function reportIssues(issues: readonly z.infer<typeof issue>[]): z.infer<typeof issue>[] {
   const report = issues.slice(0, MAX_REPORTED_ISSUES);
   if (issues.length > MAX_REPORTED_ISSUES) {
     report.pop();
@@ -74,6 +75,12 @@ function reportIssues(issues: readonly z.infer<typeof issue>[]): z.infer<typeof 
   });
 }
 
+export class McpIssueError extends McpError {
+  constructor(code: string, message: string, readonly issues: z.infer<typeof issue>[]) {
+    super(400, code, message);
+  }
+}
+
 export async function readDocumentRender(workspace: string, renderId: string) {
   const { data, error } = await getSupabaseAdmin().from("mcp_document_renders").select()
     .eq("workspace_id", workspace).eq("id", renderId).gt("expires_at", new Date().toISOString()).maybeSingle();
@@ -88,22 +95,50 @@ const renderBusy = () => error("RENDER_BUSY", "The agreement renderer is busy. T
 export async function renderDocument(
   auth: VerifiedMemberAuth, input: z.infer<typeof renderInput>, addPreview?: (png: Buffer) => void,
 ): Promise<z.infer<typeof renderOutput>> {
+  return withWorkspaceRender(auth, async () => {
+    const { member: { name, email } } = await getInvitationSenderProfile(auth).catch(() => {
+      throw new McpError(503, "sender_profile_unavailable", "Could not read the sending member's name and email. Try again shortly.");
+    });
+    const result = await renderForWorkspace(auth, input, { pages: input.preview_pages ?? MAX_PREVIEWS });
+    if ("issues" in result) return result;
+    const { row, previews } = result;
+    for (const { png } of previews) addPreview?.(png);
+    return {
+      render_id: row.id, expires_at: row.expires_at, title: row.title, page_count: row.page_count, roles: row.roles,
+      preview_url: documentPreviewUrl(auth, row.id), sender: { name, email },
+      fields: row.fields.map(({ id, type, signerId, label, required, rect }) => ({
+        id, type, role: signerId, label, required, page: rect.page,
+      })),
+      warnings: reportIssues(row.warnings),
+    };
+  });
+}
+
+export async function renderTemplate(
+  auth: VerifiedMemberAuth, input: Pick<z.infer<typeof renderInput>, "source" | "values">, requestId: string,
+) {
+  const result = await withWorkspaceRender(auth, () => renderForWorkspace(auth, input, { requestId }));
+  if ("issues" in result) {
+    throw new McpIssueError("template_render_issues", "Fix the reported values or template layout and try again.", result.issues);
+  }
+  return result.row;
+}
+
+async function withWorkspaceRender<T>(auth: VerifiedMemberAuth, render: () => Promise<T>): Promise<T | { issues: Issue[] }> {
   const release = reserveWorkspaceRender(auth.workspaceId);
   if (!release) return { issues: [renderBusy()] };
   try {
-    return await renderForWorkspace(auth, input, addPreview);
+    await assertSendingNotPaused(auth.workspaceId);
+    return await render();
   } finally {
     release();
   }
 }
 
 async function renderForWorkspace(
-  auth: VerifiedMemberAuth, input: z.infer<typeof renderInput>, addPreview?: (png: Buffer) => void,
-): Promise<z.infer<typeof renderOutput>> {
-  await assertSendingNotPaused(auth.workspaceId);
-  const { member: { name, email } } = await getInvitationSenderProfile(auth).catch(() => {
-    throw new McpError(503, "sender_profile_unavailable", "Could not read the sending member's name and email. Try again shortly.");
-  });
+  auth: VerifiedMemberAuth, input: Pick<z.infer<typeof renderInput>, "source" | "values">,
+  mode: { pages: number | number[] } | { requestId: string },
+): Promise<{ row: McpDocumentRenderRow; previews: Awaited<ReturnType<typeof renderPreviews>> } | { issues: z.infer<typeof issue>[] }> {
   const db = getSupabaseAdmin();
   const budget = await db.rpc("spend_mcp_render_budget", {
     p_workspace_id: auth.workspaceId, p_bucket_key: opaqueKey("workspace", auth.workspaceId), p_limit: MCP_RENDER_LIMIT,
@@ -114,6 +149,9 @@ async function renderForWorkspace(
     throw new McpError(429, "mcp_render_limit",
       `This workspace reached the MCP render limit. Try again in ${budget.data} seconds.`, budget.data);
   }
+  if (input.values && Object.keys(input.values).length > MAX_VARIABLES) {
+    return { issues: [error("LIMIT_EXCEEDED", `Supply at most ${MAX_VARIABLES} Markdown variable values.`)] };
+  }
   const parsed = parse(input.source);
   if (!parsed.model) return { issues: reportIssues(parsed.issues) };
   const resolved = applyValues(parsed.model, input.values);
@@ -122,32 +160,25 @@ async function renderForWorkspace(
   const model = resolved.model;
   const sourceHash = sha256(Buffer.from(input.source));
   const supplied = input.values ?? {};
-  let intentHash = opaqueKey("document-render", JSON.stringify([
+  const renderIntent = [
     auth.memberId, PRINT_STYLESHEET_VERSION, sourceHash, Object.keys(supplied).sort().map((id) => [id, supplied[id]]),
-  ]));
-  const pages = input.preview_pages ?? MAX_PREVIEWS;
+  ];
+  let intentHash = "requestId" in mode
+    ? opaqueKey("template-render", JSON.stringify([mode.requestId, ...renderIntent]))
+    : opaqueKey("document-render", JSON.stringify(renderIntent));
+  const pages = "pages" in mode ? mode.pages : undefined;
   const pageIssue = (pageCount: number): Issue | undefined => {
     const invalid = Array.isArray(pages) ? pages.find((page) => page > pageCount) : undefined;
     return invalid === undefined ? undefined : error("PREVIEW_PAGE_OUT_OF_RANGE",
       `preview_pages includes page ${invalid}. This agreement has ${pageCount} pages.`);
   };
-  const response = (row: McpDocumentRenderRow, previews: Awaited<ReturnType<typeof renderPreviews>>) => {
-    for (const { png } of previews) addPreview?.(png);
-    return {
-      render_id: row.id, expires_at: row.expires_at, title: row.title, page_count: row.page_count, roles: row.roles,
-      preview_url: documentPreviewUrl(auth, row.id), sender: { name, email },
-      fields: row.fields.map(({ id, type, signerId, label, required, rect }) => ({
-        id, type, role: signerId, label, required, page: rect.page,
-      })),
-      warnings: reportIssues(row.warnings),
-    };
-  };
-  const previewStored = async (row: McpDocumentRenderRow) => {
+  const readStored = async (row: McpDocumentRenderRow) => {
+    if (pages === undefined) return { row, previews: [] };
     const invalid = pageIssue(row.page_count);
     if (invalid) return { issues: [invalid] };
     const pdf = await readRenderPdf(row);
     const previews = await withRenderPreparationSlot(() => renderPreviews(pdf, { pages }));
-    return response(row, previews);
+    return { row, previews };
   };
 
   try {
@@ -157,7 +188,7 @@ async function renderForWorkspace(
         .order("expires_at", { ascending: false }).limit(1).maybeSingle();
       checkDb(cached.error);
       if (!cached.data) break;
-      if (!await renderWasSent(cached.data)) return await previewStored(cached.data);
+      if (pages === undefined || !await renderWasSent(cached.data)) return await readStored(cached.data);
       // The registration RPC deduplicates live rows by intent. Advance to
       // the same successor intent on every retry after this render is sent.
       intentHash = opaqueKey("document-render-successor", cached.data.id);
@@ -170,7 +201,7 @@ async function renderForWorkspace(
       if (!rendered.ok) return { issues: reportIssues(issues) };
       const invalid = pageIssue(rendered.pages.length);
       if (invalid) return { issues: reportIssues([...issues, invalid]) };
-      const previews = await renderPreviews(rendered.pdf, { pages });
+      const previews = pages === undefined ? [] : await renderPreviews(rendered.pdf, { pages });
       return { rendered, previews };
     });
     if (!prepared.rendered) return { issues: prepared.issues };
@@ -199,14 +230,15 @@ async function renderForWorkspace(
     }
     checkDb(stored.error);
     if (!stored.data) throw new Error("Could not record the render.");
-    if (stored.data.id === id) return response(stored.data, previews);
+    if (stored.data.id === id) return { row: stored.data, previews };
     await bucket.remove([path]).catch(() => undefined);
-    return await previewStored(stored.data);
+    return await readStored(stored.data);
   } catch (cause) {
     if (cause instanceof UploadBusyError) {
       return { issues: reportIssues([...issues, renderBusy()]) };
     }
     if (cause instanceof UploadBudgetError || cause instanceof McpError || cause instanceof AuthzError) throw cause;
-    return { issues: reportIssues([...issues, error("RENDER_FAILED", "The preview could not be prepared. Try again shortly.")]) };
+    const subject = pages === undefined ? "template PDF" : "preview";
+    return { issues: reportIssues([...issues, error("RENDER_FAILED", `The ${subject} could not be prepared. Try again shortly.`)]) };
   }
 }

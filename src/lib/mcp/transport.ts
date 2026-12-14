@@ -9,6 +9,7 @@ import { AgreementInputError, requireMutationOrigin } from "@/lib/data/real/requ
 import { readBoundedBody } from "@/lib/data/real/upload-body";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { admitMcpCaller, authorizationUnavailable, McpError, opaqueKey, verifyMcpBearer } from "./access";
+import { McpIssueError } from "./document-render";
 import { mcpResource } from "./metadata";
 import { instructions, knownTool, listTools, tools } from "./tools";
 
@@ -63,6 +64,7 @@ function errorBody(error: McpError) {
   return {
     code: error.code, message: error.message,
     ...(error.retryAfter !== undefined && { retry_after: error.retryAfter }),
+    ...(error instanceof McpIssueError && { issues: error.issues }),
   };
 }
 
