@@ -45,10 +45,10 @@ Begin on line 1 with `---`, write a YAML mapping, and close with `---` on its ow
 
 | Key | Rule |
 |---|---|
-| `title` | Required. Nonblank single-line text up to 255 characters. Leave out web links because the title appears in signing invitations. Bare domain names such as `acme.com` are allowed. |
+| `title` | Required. Nonblank single-line text up to 255 characters. Leave out web links because the title appears in signing invitations. Bare domain names such as `acme.com` are allowed. The title is not printed on the pages, so keep the agreement's own heading in the body. |
 | `paper` | `a4` (default) or `letter`. |
 | `signing_order` | Boolean. Default `false`. When `true`, signer roles follow declaration order. |
-| `roles` | List of 1–100 roles with `id`, `label` and optional `kind`. Kind is `signer` (default) or `copy`. Include 1–50 signers and at most 50 copy roles. Every signer needs a required signature. |
+| `roles` | List of 1–100 roles with `id` (a lowercase letter, then up to 31 lowercase letters, digits or underscores), `label` and optional `kind`. Kind is `signer` (default) or `copy`. Include 1–50 signers and at most 50 copy roles. Every signer needs a required signature. |
 | `variables` | Optional mapping of up to 50 variable ids to objects with `label`, `multiline` (default `false`), `required` (default `true`) and optional string `default`. |
 
 Role and variable ids match `[a-z][a-z0-9_]{0,31}` and are unique within their own list or mapping. Labels are nonblank single-line text up to 255 characters. Supply variable values by id. Required variables referenced in the body need a nonblank value or default. An omitted optional variable with no default becomes empty text. An explicit value takes precedence over a default. Keep single-line values to 255 characters and multiline values to 4,000. Remove control characters and use LF or CRLF for multiline breaks. The MCP values object accepts up to 50 entries, keys from 1 to 32 characters and strings up to 8,000 UTF-16 code units before normalization. The raw limit allows CRLF and supplementary characters within the 4,000-character limit.

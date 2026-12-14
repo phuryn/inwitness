@@ -319,7 +319,7 @@ export const tools = {
     "Preview agreement Markdown",
     [
       authoringInstructions, previewInstructions,
-      "Start with YAML between --- lines. Use title (without web links), optional paper (a4 or letter), signing_order (boolean), roles (a list of id, label and optional kind signer or copy), and optional variables (id mapped to label, multiline, required and default). Insert variable text with {{id}}.",
+      "Start with YAML between --- lines. Use title (without web links; it is not printed, so keep the agreement's heading in the body), optional paper (a4 or letter), signing_order (boolean), roles (a list of id in lowercase letters, digits and underscores, label and optional kind signer or copy), and optional variables (id mapped to label, multiline, required and default). Insert variable text with {{id}}.",
       'Put [[type role=signer_id id=field-id label="Field label" required=true size=md]] in body text or a table body row. Use signature, initials, full_name, email, company, job_title, date_signed, date, text or checkbox for type. Sizes are sm, md, lg and full. Each signer needs a required signature. Open :::keep-together and close ::: on their own lines. Put [[page-break]] on its own line outside the block.',
       `A successful render is kept for ${RENDER_LIFETIME_SECONDS / 60} minutes and returns PNG previews, role and field IDs, and warnings. Source or layout issues are reported for correction. Each workspace can call this tool ${MCP_RENDER_LIMIT} times in any 10 minutes.`,
     ].join(" "),
