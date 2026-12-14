@@ -21,6 +21,7 @@ import { copyRecipientInput, draftSchema, patchSchema } from "@/lib/data/real/dr
 import { AgreementInputError, checkDb, eventContext, requireCurrentWorkspace, requireMutationOrigin } from "@/lib/data/real/request";
 import { checkedFolderId, checkedId, editFolder, editLibraryDocument, requireLibraryDocument } from "@/lib/data/real/library";
 import { templateSourceSchema, templateUseSchema } from "@/lib/domain/templates";
+import { startMarkdownTemplateDraft } from "@/lib/data/real/web-markdown-templates";
 import {
   createTemplate, deleteTemplate, editTemplate, fromAgreementDocument, fromLibraryDocument, requireOwnedDocument,
   uploadedTemplatePages,
@@ -90,6 +91,10 @@ export async function deleteTemplateAction(workspace: string, id: string, revisi
 
 export async function startTemplateDraftAction(workspace: string, id: string, input: unknown) {
   return memberAction(workspace, "agreements:write", (auth, profile, incoming) => startTemplateDraft(auth, profile, id, input, incoming));
+}
+
+export async function startMarkdownTemplateDraftAction(workspace: string, id: string, input: unknown) {
+  return memberAction(workspace, "agreements:write", (auth, profile, incoming) => startMarkdownTemplateDraft(auth, profile, id, input, incoming));
 }
 
 export async function replacementPagesAction(workspace: string, id: string) {

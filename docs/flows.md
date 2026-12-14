@@ -95,6 +95,13 @@ From the agreement page, **Send a copy** takes an email address and optional nam
 6. Send checks that no signer field covers a sender value on its page. When it prepares a new PDF with sender values, it checks the shared upload and storage allowances, writes the values and fingerprints the populated file. Signers see the values on the page. A successful Send adds one use to the template, and the agreement opens in its selected folder and relevant agreement view.
 7. Open Drafts from the rail or phone menu. Save draft in Documents & people and Copy and edit both create entries that Open resumes. The mobile quick views are Needs my signature, Waiting and Completed. The drawer provides Drafts, All and the Library tree.
 
+### Markdown templates
+
+1. In Templates, open a card marked **Markdown** and **Saved by an agent**. The detail page shows the author, current version, update date, PDF pages with colour-coded signer fields, and the variables asked when sending. **Download .md** saves the current source.
+2. Choose **Use**. Enter the people for each role and any values the template asks for. Choose the draft’s folder and continue to **Review and send**. Required values must be filled, and layout or value problems come back to this form before a draft is created. The draft already contains the values in its PDF. **Back** from Use returns to the template.
+3. If the preview cannot render, the details, source download and Use remain available. Fields come from the source text. Ask your agent to read the source and save a new version to change the template.
+4. The author or an admin can choose **Delete template** and confirm. The source versions are deleted with the template. Existing agreements keep their own PDFs.
+
 
 ## Public front door and legal pages
 

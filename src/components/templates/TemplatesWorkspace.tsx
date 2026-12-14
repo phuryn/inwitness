@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/shell/AppShell";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
-import { DocThumb, EmptyState } from "@/components/ui/Primitives";
+import { DocThumb, EmptyState, Tag } from "@/components/ui/Primitives";
 import { formatDate, t } from "@/i18n";
 import type { Organization } from "@/lib/data/types";
 import type { TemplateCard } from "@/lib/data/real/templates";
@@ -39,8 +39,11 @@ export function TemplatesWorkspace({ folders, organization, templates }: {
       {visible.length ? <div className="hb-cols-2 hb-cols-stretch">
         {visible.map((row) => <article key={row.id} className="hb-card hb-card-actions">
           <div className="hb-doc"><DocThumb size="md" /><div className="hb-doc-text">
-            <h2 className="hb-h2">{row.name}</h2>
-            <span className="hb-meta">{t("templates.documentLanguage", { language: row.language })}</span>
+            <h2 className="hb-h2">{row.format === "markdown"
+              ? <Link className="hb-row-title" href={`/templates/${row.id}`} prefetch={false}>{row.name}</Link> : row.name}</h2>
+            {row.format === "markdown" ? <div className="hb-inline">
+              <Tag>{t("templates.markdown")}</Tag><span className="hb-meta">{t("templates.savedByAgent")}</span>
+            </div> : <span className="hb-meta">{t("templates.documentLanguage", { language: row.language ?? "" })}</span>}
           </div></div>
           <p className="hb-meta">{t("templates.rolesSummary", {
             roles: row.roles.map(({ kind, label }) => kind === "copy" ? t("templates.copyLabel", { role: label }) : label).join(", "),
@@ -64,7 +67,7 @@ export function TemplatesWorkspace({ folders, organization, templates }: {
             </p>}
           </div>
           <div className="hb-row-actions">
-            {row.editable && <Button variant="icon" aria-label={t("templates.edit", { name: row.name })}
+            {row.format === "pdf" && row.editable && <Button variant="icon" aria-label={t("templates.edit", { name: row.name })}
               onClick={() => router.push(`/templates/${row.id}`)}><Icon name="pen" /></Button>}
             <ButtonLink href={`/templates/${row.id}/use`}><Icon name="arrowRight" />{t("templates.use")}</ButtonLink>
           </div>

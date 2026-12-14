@@ -22,30 +22,30 @@ import { checkedId, requireFolder } from "./library";
 import { AgreementInputError, checkDb } from "./request";
 
 const cardColumns = "id,workspace_id,author_id,author_name,editor_name,folder_id,name,language,format,definition,used_count,last_used_at,created_at,updated_at";
-type CardRow = Pick<PdfTemplateRow, "id" | "workspace_id" | "author_id" | "author_name" | "folder_id" | "name" |
-  "language" | "definition" | "used_count" | "last_used_at" | "created_at" | "editor_name" | "updated_at">;
+type CardRow = Pick<TemplateRow, "id" | "workspace_id" | "author_id" | "author_name" | "folder_id" | "name" |
+  "format" | "language" | "definition" | "used_count" | "last_used_at" | "created_at" | "editor_name" | "updated_at">;
 
 export function templateCard(auth: VerifiedMemberAuth, row: CardRow) {
   const reviewBefore = new Date();
   reviewBefore.setUTCFullYear(reviewBefore.getUTCFullYear() - 1);
+  const { roles } = (row.format === "markdown" ? markdownTemplateDefinitionSchema : templateDefinitionSchema).parse(row.definition);
   return {
-    id: row.id, name: row.name, language: row.language, folderId: row.folder_id,
+    id: row.id, name: row.name, format: row.format, language: row.language, folderId: row.folder_id,
     authorName: row.author_name, mine: row.author_id === auth.memberId,
     usedCount: row.used_count, lastUsedAt: row.last_used_at, createdAt: row.created_at,
     updatedAt: row.updated_at, editorName: row.editor_name, needsReview: Date.parse(row.updated_at) < reviewBefore.getTime(),
     editable: canEditTemplate(auth, row),
-    roles: templateDefinitionSchema.parse(row.definition).roles.map(({ label, kind }) => ({ label, kind })),
+    roles: roles.map(({ label, kind }) => ({ label, kind })),
   };
 }
 
 export type TemplateCard = ReturnType<typeof templateCard>;
 
-async function* templatePages(auth: VerifiedMemberAuth, folder: string | null | undefined, size: number, format?: "pdf", start = 0) {
+async function* templatePages(auth: VerifiedMemberAuth, folder: string | null | undefined, size: number, start = 0) {
   requireWorkspaceAccess(auth.workspaceId, auth, "documents:read");
   if (folder !== undefined) await requireFolder(auth, folder);
   const query = getSupabaseAdmin().from("templates").select(cardColumns)
     .eq("workspace_id", auth.workspaceId).order("updated_at", { ascending: false }).order("id");
-  if (format) query.eq("format", format);
   const scoped = folder === undefined ? query : folder === null ? query.is("folder_id", null) : query.eq("folder_id", folder);
   for (let offset = start; ; offset += size) {
     const { data, error } = await scoped.range(offset, offset + size - 1);
@@ -57,15 +57,14 @@ async function* templatePages(auth: VerifiedMemberAuth, folder: string | null | 
 
 export async function listTemplates(auth: VerifiedMemberAuth, folder?: string | null) {
   const rows: TemplateCard[] = [];
-  for await (const page of templatePages(auth, folder, 500, "pdf")) {
-    rows.push(...page.flatMap((row) => row.format === "pdf" && row.language !== null
-      ? [templateCard(auth, { ...row, language: row.language })] : []));
+  for await (const page of templatePages(auth, folder, 500)) {
+    rows.push(...page.map((row) => templateCard(auth, row)));
   }
   return rows;
 }
 
 export async function listTemplateInputs(auth: VerifiedMemberAuth, offset: number, limit: number) {
-  for await (const page of templatePages(auth, undefined, limit + 1, undefined, offset)) {
+  for await (const page of templatePages(auth, undefined, limit + 1, offset)) {
     return {
       templates: page.slice(0, limit).map((row) => {
         const { id, name, format, definition } = row;
@@ -91,7 +90,7 @@ export async function requireWorkspaceTemplate(auth: VerifiedMemberAuth, id: str
   return data;
 }
 
-function isPdfTemplate(row: TemplateRow): row is PdfTemplateRow {
+export function isPdfTemplate(row: TemplateRow): row is PdfTemplateRow {
   return row.format === "pdf";
 }
 
@@ -241,14 +240,15 @@ export async function editTemplate(auth: VerifiedMemberAuth, editorName: string,
 }
 
 export async function deleteTemplate(auth: VerifiedMemberAuth, id: string, revision: number) {
-  const row = await requireTemplate(auth, id, true);
+  const row = await requireWorkspaceTemplate(auth, id, true);
+  if (!canEditTemplate(auth, row)) throw createNotFoundAuthzError();
   const query = getSupabaseAdmin().from("templates").delete()
     .eq("workspace_id", auth.workspaceId).eq("id", row.id).eq("revision", revision);
   const { data, error } = await (hasPermission(auth.orgRole, "organization:manage") ? query : query.eq("author_id", auth.memberId))
     .select("id").maybeSingle();
   checkDb(error);
   if (!data) throw new AgreementInputError(t("templates.stale"));
-  await removeTemplateObjects(objectPaths(storedTemplate(row), templatePaths(auth.workspaceId, row.id)));
+  if (isPdfTemplate(row)) await removeTemplateObjects(objectPaths(storedTemplate(row), templatePaths(auth.workspaceId, row.id)));
   return row.id;
 }
 

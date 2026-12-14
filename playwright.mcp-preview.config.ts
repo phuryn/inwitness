@@ -6,4 +6,5 @@ export default defineConfig({
   reporter: "line",
   workers: 1,
   timeout: 180_000,
+  expect: { timeout: 15_000 },
 });

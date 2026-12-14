@@ -8,7 +8,7 @@ import { error } from "@/lib/agreement-markdown/model";
 import { MAX_SOURCE_BYTES, parse } from "@/lib/agreement-markdown/parse";
 import { renderPreviews } from "@/lib/agreement-markdown/previews";
 import { renderAgreement } from "@/lib/agreement-markdown/render";
-import { MAX_MULTILINE_VALUE } from "@/lib/agreement-markdown/values";
+import { MAX_MULTILINE_VALUE } from "@/lib/agreement-markdown/limits";
 import { AuthzError } from "@/lib/auth/errors";
 import { getInvitationSenderProfile, type VerifiedMemberAuth } from "@/lib/auth/session";
 import { assertSendingNotPaused } from "@/lib/data/real/agreements";
@@ -16,7 +16,7 @@ import { admitUpload, assertUploadAllowed, DOCUMENT_BUCKET, sha256, stagedPath }
 import { checkDb } from "@/lib/data/real/request";
 import { reserveWorkspaceRender, UploadBudgetError, UploadBusyError, withRenderPreparationSlot } from "@/lib/data/real/upload-capacity";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
-import type { McpDocumentRenderRow } from "@/lib/supabase/types";
+import type { McpDocumentRenderRow, TemplateRow } from "@/lib/supabase/types";
 import { McpError, opaqueKey } from "./access";
 import { boundedRecord } from "./bounded-record";
 import { documentPreviewUrl, readRenderPdf, renderWasSent } from "./render-preview";
@@ -124,6 +124,41 @@ export async function renderTemplate(
   return result.row;
 }
 
+type PreviewTemplate = Pick<TemplateRow, "id" | "revision">;
+
+function templatePreviewIntent(template: PreviewTemplate, memberId: string) {
+  return opaqueKey("template-page-render", JSON.stringify([
+    template.id, template.revision, memberId, PRINT_STYLESHEET_VERSION,
+  ]));
+}
+
+function liveRenders(workspace: string) {
+  return getSupabaseAdmin().from("mcp_document_renders").select()
+    .eq("workspace_id", workspace).gt("expires_at", new Date().toISOString());
+}
+
+async function cachedRender(auth: VerifiedMemberAuth, intentHash: string) {
+  const cached = await liveRenders(auth.workspaceId).eq("creator_id", auth.memberId).eq("intent_hash", intentHash)
+    .order("expires_at", { ascending: false }).limit(1).maybeSingle();
+  checkDb(cached.error);
+  return cached.data;
+}
+
+export async function renderTemplatePreview(
+  auth: VerifiedMemberAuth, template: PreviewTemplate, input: Pick<z.infer<typeof renderInput>, "source" | "values">,
+) {
+  const intentHash = templatePreviewIntent(template, auth.memberId);
+  const cached = await cachedRender(auth, intentHash);
+  if (cached) return { row: cached };
+  return withWorkspaceRender(auth, () => renderForWorkspace(auth, input, { intentHash }));
+}
+
+export async function readTemplatePreview(auth: VerifiedMemberAuth, template: PreviewTemplate, id: string) {
+  const { data: row, error } = await liveRenders(auth.workspaceId).eq("id", id).maybeSingle();
+  checkDb(error);
+  return row && row.intent_hash === templatePreviewIntent(template, row.creator_id) ? row : null;
+}
+
 async function withWorkspaceRender<T>(auth: VerifiedMemberAuth, render: () => Promise<T>): Promise<T | { issues: Issue[] }> {
   const release = reserveWorkspaceRender(auth.workspaceId);
   if (!release) return { issues: [renderBusy()] };
@@ -137,7 +172,7 @@ async function withWorkspaceRender<T>(auth: VerifiedMemberAuth, render: () => Pr
 
 async function renderForWorkspace(
   auth: VerifiedMemberAuth, input: Pick<z.infer<typeof renderInput>, "source" | "values">,
-  mode: { pages: number | number[] } | { requestId: string },
+  mode: { pages: number | number[] } | { requestId: string } | { intentHash: string },
 ): Promise<{ row: McpDocumentRenderRow; previews: Awaited<ReturnType<typeof renderPreviews>> } | { issues: z.infer<typeof issue>[] }> {
   const db = getSupabaseAdmin();
   const budget = await db.rpc("spend_mcp_render_budget", {
@@ -163,7 +198,7 @@ async function renderForWorkspace(
   const renderIntent = [
     auth.memberId, PRINT_STYLESHEET_VERSION, sourceHash, Object.keys(supplied).sort().map((id) => [id, supplied[id]]),
   ];
-  let intentHash = "requestId" in mode
+  let intentHash = "intentHash" in mode ? mode.intentHash : "requestId" in mode
     ? opaqueKey("template-render", JSON.stringify([mode.requestId, ...renderIntent]))
     : opaqueKey("document-render", JSON.stringify(renderIntent));
   const pages = "pages" in mode ? mode.pages : undefined;
@@ -183,15 +218,12 @@ async function renderForWorkspace(
 
   try {
     for (;;) {
-      const cached = await db.from("mcp_document_renders").select().eq("workspace_id", auth.workspaceId)
-        .eq("creator_id", auth.memberId).eq("intent_hash", intentHash).gt("expires_at", new Date().toISOString())
-        .order("expires_at", { ascending: false }).limit(1).maybeSingle();
-      checkDb(cached.error);
-      if (!cached.data) break;
-      if (pages === undefined || !await renderWasSent(cached.data)) return await readStored(cached.data);
+      const cached = await cachedRender(auth, intentHash);
+      if (!cached) break;
+      if (pages === undefined || !await renderWasSent(cached)) return await readStored(cached);
       // The registration RPC deduplicates live rows by intent. Advance to
       // the same successor intent on every retry after this render is sent.
-      intentHash = opaqueKey("document-render-successor", cached.data.id);
+      intentHash = opaqueKey("document-render-successor", cached.id);
     }
 
     await assertUploadAllowed(auth.workspaceId);

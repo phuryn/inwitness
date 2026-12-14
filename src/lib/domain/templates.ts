@@ -65,6 +65,7 @@ export const templateSourceSchema = z.discriminatedUnion("kind", [
 
 export type TemplateSettings = z.infer<typeof templateSettingsSchema>;
 export type TemplateDefinition = z.infer<typeof templateDefinitionSchema>;
+export type MarkdownTemplateDefinition = z.infer<typeof markdownTemplateDefinitionSchema>;
 export type TemplatePerson = z.infer<typeof person>;
 export type TemplateRole = TemplateDefinition["roles"][number];
 export type ValueField = z.infer<typeof valueField>;
@@ -132,12 +133,16 @@ export function nextTemplateFieldRect(
 
 const slots: readonly SignerColorSlot[] = [1, 2, 3, 4];
 
+export function templateSignerSlot(index: number) {
+  return slots[index % slots.length];
+}
+
 export function assignTemplateRoles(roles: readonly TemplateRole[], people: TemplateUse["people"]) {
   const personFor = (role: TemplateRole) => (Object.hasOwn(people, role.id) ? people[role.id] : role.defaultPerson)
     ?? { name: "", email: "" };
   return {
     signers: roles.filter(({ kind }) => kind === "signer").map((role, index) => ({
-      ...personFor(role), id: role.id, colorSlot: slots[index % slots.length],
+      ...personFor(role), id: role.id, colorSlot: templateSignerSlot(index),
     })),
     copyRecipients: roles.filter(({ kind }) => kind === "copy").map((role) => ({
       ...personFor(role), id: role.id,

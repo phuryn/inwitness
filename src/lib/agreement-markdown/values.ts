@@ -1,7 +1,9 @@
 import MarkdownIt, { type Token } from "markdown-it";
+import { MAX_MULTILINE_VALUE } from "./limits";
 import { error, type AgreementMarkdown, type DocumentResult, type Issue, type ResolvedAgreementMarkdown, type Variable } from "./model";
 
-export const MAX_MULTILINE_VALUE = 4000;
+export { MAX_MULTILINE_VALUE } from "./limits";
+
 const MAX_EXPANDED_TEXT_BYTES = 512 * 1024;
 export const MAX_EXPANDED_LINE_BREAKS = 5000;
 

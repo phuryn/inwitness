@@ -817,17 +817,15 @@ it("s27 lists PDF and Markdown templates and maps variables to sender fields", a
     roles: markdownRoles, fields: [{ id: "signature", type: "signature", signerId: "buyer", required: true, rect }],
     values: [{ id: "price", label: "Price", rect }], signInOrder: false,
   } };
-  mocks.templatePage.mockImplementation(async ({ format }) => ({
-    data: format === "pdf" ? [pdf] : [pdf, { ...markdownRow, name: "Markdown" }], error: null,
-  }));
+  mocks.templatePage.mockResolvedValue({ data: [pdf, { ...markdownRow, name: "Markdown" }], error: null });
   mocks.templates.mockImplementation(listTemplateInputs);
   expect((await call("list_templates")).result.structuredContent.templates).toMatchObject([
     { format: "pdf", sender_fields: [{ field_id: "price", label: "Price" }] },
     { format: "markdown", sender_fields: [{ field_id: "terms", label: "Terms" }] },
   ]);
   const auth = mocks.templates.mock.calls[0][0];
-  expect(await listTemplates(auth)).toMatchObject([{ id: renderId, name: "PDF" }]);
-  expect(mocks.templatePage).toHaveBeenLastCalledWith({ format: "pdf", workspace_id: "workspace" }, [0, 499]);
+  expect(await listTemplates(auth)).toMatchObject([{ id: renderId, name: "PDF" }, { id: templateId, name: "Markdown" }]);
+  expect(mocks.templatePage).toHaveBeenLastCalledWith({ workspace_id: "workspace" }, [0, 499]);
 });
 
 it("s27 uses checked rendered fields for a template send and resumes its existing draft", async () => {
@@ -876,17 +874,12 @@ it.each(["missing", "layout"])("s27 refuses %s values/layout with the report bef
   expect(mocks.upload).not.toHaveBeenCalled();
 });
 
-it("s27 returns not found on the web template settings, Use and file routes", async () => {
+it("refuses a Markdown template file request without a template preview ID", async () => {
   seedMarkdownTemplate();
   mocks.browserSession.mockResolvedValue({ kind: "active", workspaceId: "workspace", memberId: "member", orgRole: "org:admin" });
   mocks.profile.mockResolvedValue(senderProfile);
-  const { default: settings } = await import("@/app/templates/[id]/page");
-  const { default: use } = await import("@/app/templates/[id]/use/page");
   const { GET: file } = await import("@/app/templates/[id]/file/route");
   const context = { params: Promise.resolve({ id: templateId }) };
-  for (const page of [settings, use]) {
-    await expect(page(context)).rejects.toMatchObject({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
-  }
   expect((await file(new Request(`${origin}/templates/${templateId}/file`), context)).status).toBe(404);
 });
 

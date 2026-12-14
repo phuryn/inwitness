@@ -404,6 +404,12 @@ function verifiedPdfStream(byteSize: number, expectedSha256: string, errorMessag
   });
 }
 
+export function fileDisposition(disposition: "inline" | "attachment", fileName: string) {
+  const name = encodeURIComponent(fileName.toWellFormed())
+    .replace(/['()*]/g, (character) => "%" + character.charCodeAt(0).toString(16).toUpperCase());
+  return `${disposition}; filename*=UTF-8''${name}`;
+}
+
 export async function storedPdfResponse({
   path, fileName, byteSize, disposition, errorMessage, contentType = "application/pdf", streamOnly = false, grantExpiresAt,
   bucketName = DOCUMENT_BUCKET, expectedSha256,
@@ -424,8 +430,6 @@ export async function storedPdfResponse({
         await pdf.body.cancel().catch(() => undefined);
         throw createNotFoundAuthzError();
       }
-      const name = encodeURIComponent(fileName)
-        .replace(/['()*]/g, (character) => "%" + character.charCodeAt(0).toString(16).toUpperCase());
       // Undici can cancel an unlocked fetch body when its Response is collected.
       // Lock the stream before signing rechecks access and Next starts writing it.
       let transform: TransformStream<Uint8Array, Uint8Array>;
@@ -443,7 +447,7 @@ export async function storedPdfResponse({
       return new Response(body, {
         headers: {
           ...headers, "content-type": contentType, "x-content-type-options": "nosniff",
-          "content-disposition": `${disposition}; filename*=UTF-8''${name}`,
+          "content-disposition": fileDisposition(disposition, fileName),
           ...(expectedSha256 !== undefined && { "content-length": String(byteSize) }),
         },
       });

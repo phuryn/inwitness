@@ -2,11 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { createTemplateAction, deleteTemplateAction, editTemplateAction } from "@/app/actions/agreements";
+import { createTemplateAction, editTemplateAction } from "@/app/actions/agreements";
 import { FolderOptions } from "@/components/library/FolderPicker";
 import { AppShell } from "@/components/shell/AppShell";
 import { Button, ButtonLink } from "@/components/ui/Button";
-import { Dialog } from "@/components/ui/Dialog";
 import { Icon } from "@/components/ui/Icon";
 import { Banner, DocThumb } from "@/components/ui/Primitives";
 import { t } from "@/i18n";
@@ -15,6 +14,7 @@ import { useAgreementsRepository } from "@/lib/data";
 import { folderDestinations, type Folder } from "@/lib/domain/library";
 import { templateAgreementFolder, templateValueOverlap, type TemplateRole, type TemplateSettings, type TemplateSource } from "@/lib/domain/templates";
 import { TemplateFieldEditor } from "./TemplateFieldEditor";
+import { TemplateDeleteButton } from "./TemplateDeleteDialog";
 
 export function TemplateSettingsForm({ workspace, folders, initial, document, source, existing, backHref, libraryChoices = [] }: {
   workspace: string; folders: Folder[]; initial: TemplateSettings; document?: { name: string; url: string };
@@ -29,7 +29,6 @@ export function TemplateSettingsForm({ workspace, folders, initial, document, so
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [checkOverlap, setCheckOverlap] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const { definition } = settings;
   const overlap = checkOverlap ? templateValueOverlap(definition) : undefined;
   const paths = new Map(folderDestinations(folders).map(({ id, path }) => [id, path]));
@@ -92,7 +91,7 @@ export function TemplateSettingsForm({ workspace, folders, initial, document, so
           <h1 className="hb-h1">{existing ? t("templates.settings", { name: initial.name }) : t("templates.new")}</h1>
           <Button variant="primary" type="submit" disabled={busy || !currentFile}>{t(existing ? "templates.saveSettings" : "templates.save")}</Button>
         </div>
-        {error && !deleting && <Banner tone="bad">{error}</Banner>}
+        {error && <Banner tone="bad">{error}</Banner>}
         {busy && <p className="hb-meta" role="status">{t("library.saving")}</p>}
         <div className="hb-cols-2">
           <div className="hb-stack">
@@ -187,22 +186,11 @@ export function TemplateSettingsForm({ workspace, folders, initial, document, so
         {currentFile && <TemplateFieldEditor workspace={workspace} document={currentFile} definition={definition} disabled={busy} saveError={overlap}
           onChange={(next) => setSettings((state) => ({ ...state, definition: next }))} />}
         <div className="hb-foot">
-          {existing ? <Button variant="danger" disabled={busy} onClick={() => { setError(""); setDeleting(true); }}>
-            {t("templates.delete")}</Button> : <ButtonLink href={backHref}>{t("common.cancel")}</ButtonLink>}
+          {existing ? <TemplateDeleteButton workspace={workspace} {...existing} name={initial.name}
+            disabled={busy} onOpen={() => setError("")} /> : <ButtonLink href={backHref}>{t("common.cancel")}</ButtonLink>}
           <Button type="submit" variant="primary" disabled={busy || !currentFile}>{t(existing ? "templates.saveSettings" : "templates.save")}</Button>
         </div>
       </form>
     </div>
-    {deleting && existing && <Dialog open busy={busy} onClose={() => setDeleting(false)} title={t("templates.delete")} mobileSheet
-      description={t("templates.deleteHelp", { name: initial.name })}
-      footer={<><Button disabled={busy} onClick={() => setDeleting(false)}>{t("common.cancel")}</Button>
-        <Button variant="danger" disabled={busy} onClick={() => void run(async () => {
-          const result = await runClientAction(() => deleteTemplateAction(workspace, existing.id, existing.revision), t("auth.actionFailed"));
-          if (!result.ok) throw new Error(result.error);
-          router.push("/templates");
-          router.refresh();
-        })}>{t("templates.delete")}</Button></>}>
-      {error && <p className="hb-error" role="alert">{error}</p>}
-    </Dialog>}
   </AppShell>;
 }

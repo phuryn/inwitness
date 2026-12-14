@@ -501,6 +501,12 @@ export type Database = {
         };
         Returns: AgreementRow;
       };
+      start_markdown_template_agreement: {
+        Args: Omit<AgreementActor, "p_agreement_id"> & EventContext & {
+          p_document: Json; p_draft: Json; p_template_id: string; p_template_version: number; p_folder_id: string | null;
+        };
+        Returns: AgreementRow;
+      };
       spend_mcp_budget: {
         Args: { p_scope: string; p_key: string };
         Returns: number;

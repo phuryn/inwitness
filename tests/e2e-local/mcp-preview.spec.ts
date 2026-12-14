@@ -1,19 +1,8 @@
-import { spawn } from "node:child_process";
-import { generateKeyPairSync, sign } from "node:crypto";
-import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { createServer, type IncomingMessage } from "node:http";
-import type { AddressInfo } from "node:net";
-import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
-import type { McpDocumentRenderRow } from "../../src/lib/supabase/types";
+import { withLocalPreviewApp } from "./local-preview-app";
 
-const issuer = "https://clerk.preview.invalid";
-const org = "org_preview";
-const user = "user_creator";
-const workspace = "8d558fa0-4218-4beb-a3bb-5ef2934d96b7";
-const creator = "1b884981-922b-4bd0-9419-c7af73136a5b";
 const title = "Mutual Confidentiality Agreement";
 const source = `---
 title: ${title}
@@ -49,148 +38,12 @@ By signing below, each party agrees to the terms on the preceding page.
 | [[signature role=partner id=partner-signature]] | [[signature role=studio id=studio-signature]] |
 `;
 
-async function body(request: IncomingMessage) {
-  const chunks: Buffer[] = [];
-  for await (const chunk of request) chunks.push(chunk);
-  return Buffer.concat(chunks);
-}
-
 test("shows who signs each column of the rendered PDF at phone and desktop widths", async ({ browser, request }, info) => {
-  const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-  const jwk = { ...publicKey.export({ format: "jwk" }), kid: "preview-key", alg: "RS256", use: "sig" };
-  const printContext = await browser.newContext();
-  const scratchDirectory = resolve(".next");
-  await mkdir(scratchDirectory, { recursive: true });
-  const appDirectory = await mkdtemp(join(scratchDirectory, "inwitness-preview-"));
-  const appSource = resolve(process.env.MCP_PREVIEW_APP_SOURCE ?? ".");
-  await Promise.all([
-    ...["src", "design", "public", "package.json", "next.config.ts", "tsconfig.json"].map((name) =>
-      cp(join(appSource, name), join(appDirectory, name), { recursive: true })),
-    cp(resolve("node_modules"), join(appDirectory, "node_modules"), { recursive: true, verbatimSymlinks: true }),
-  ]);
-  const pdfObjects = new Map<string, Buffer>();
-  const renders: McpDocumentRenderRow[] = [];
-  const member = { id: creator };
-  const organization = { id: workspace, timezone: "Europe/Warsaw", workspace_members: [member] };
-  const serviceRequests: string[] = [];
-  const services = createServer(async (req, res) => {
-    const url = new URL(req.url ?? "/", fixtureOrigin);
-    const { pathname, searchParams } = url;
-    serviceRequests.push(`${req.method} ${pathname}`);
-    const json = (value: unknown) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(value));
-    try {
-      if (pathname === "/v1/jwks") return json({ keys: [jwk] });
-      if (pathname === `/v1/organizations/${org}/memberships`) {
-        return json({ data: [{
-          object: "organization_membership", id: "orgmem_preview", role: "org:admin", public_user_data: { user_id: user },
-          organization: { id: org, name: "Fernhill Studio" },
-        }], total_count: 1 });
-      }
-      if (pathname === `/v1/organizations/${org}`) return json({ object: "organization", id: org, name: "Fernhill Studio", has_image: false });
-      if (pathname === `/v1/users/${user}`) return json({
-        object: "user", id: user, first_name: "Alex", last_name: "Morgan", primary_email_address_id: "idn_creator",
-        email_addresses: [{ id: "idn_creator", email_address: "alex@example.test", verification: { status: "verified" }, linked_to: [] }],
-      });
-      if (pathname === "/rest/v1/workspaces") return json([organization]);
-      if (pathname === "/rest/v1/workspace_members") return json(searchParams.get("select") === "id" ? [member] : member);
-      if (pathname === "/rest/v1/rpc/register_mcp_document_render") {
-        const { p_render: render, p_lifetime_seconds: seconds } = JSON.parse((await body(req)).toString());
-        const row = { ...render, created_at: new Date().toISOString(), expires_at: new Date(Date.now() + seconds * 1000).toISOString() };
-        renders.push(row);
-        return json(row);
-      }
-      if (pathname.startsWith("/rest/v1/rpc/")) return json(0);
-      if (pathname === "/rest/v1/mcp_document_renders") return json(renders.filter((row) =>
-        (["workspace_id", "creator_id", "id", "intent_hash"] as const).every((key) =>
-          !searchParams.has(key) || searchParams.get(key) === "eq." + row[key])));
-      if (pathname.startsWith("/rest/v1/")) return json([]);
-      if (pathname === "/forms/chromium/convert/html") {
-        const requestBody = new Response(new Uint8Array(await body(req)), { headers: { "content-type": req.headers["content-type"]! } });
-        const files = (await requestBody.formData()).getAll("files") as File[];
-        const print = await printContext.newPage();
-        try {
-          await print.route("**/*", async (route) => {
-            const file = files.find(({ name }) => new URL(route.request().url()).pathname === "/" + name);
-            if (file) await route.fulfill({ contentType: file.type, body: Buffer.from(await file.arrayBuffer()) });
-            else await route.abort();
-          });
-          await print.goto("http://print.preview.invalid/index.html");
-          const bytes = await print.pdf({ preferCSSPageSize: true, printBackground: true, tagged: false });
-          return res.writeHead(200, { "content-type": "application/pdf" }).end(bytes);
-        } finally {
-          await print.close();
-        }
-      }
-      const signed = "/storage/v1/object/sign/";
-      if (pathname.startsWith(signed)) {
-        if (req.method === "POST") return json({ signedURL: pathname.replace("/storage/v1", "") + "?token=local-fixture" });
-        const bytes = pdfObjects.get(pathname.slice(signed.length));
-        if (bytes) return res.writeHead(200, { "content-type": "application/pdf" }).end(bytes);
-      }
-      const object = "/storage/v1/object/";
-      if (pathname.startsWith(object) && req.method === "POST") {
-        pdfObjects.set(pathname.slice(object.length), await body(req));
-        return json({ Key: pathname.slice(object.length) });
-      }
-      throw new Error(`Unhandled local fixture request ${req.method} ${pathname}`);
-    } catch (error) {
-      serviceRequests.push(String(error));
-      res.writeHead(500).end(String(error));
-    }
-  });
-  await new Promise<void>((ready) => services.listen(0, "127.0.0.1", ready));
-  const fixtureOrigin = "http://127.0.0.1:" + (services.address() as AddressInfo).port;
-  const origin = "http://localhost:3086";
-  const fetchFixture = join(appDirectory, "local-fetch.mjs");
-  await writeFile(fetchFixture, `
-const fetch = globalThis.fetch;
-globalThis.fetch = (input, init) => {
-  const url = new URL(input instanceof Request ? input.url : input);
-  if (url.hostname === "api.clerk.com" || url.hostname === "clerk.preview.invalid") {
-    const local = new URL(url.pathname + url.search, ${JSON.stringify(fixtureOrigin)});
-    return fetch(input instanceof Request ? new Request(local, input) : local, init);
-  }
-  if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") {
-    throw new Error("Non-local fetch during preview test: " + url.origin);
-  }
-  return fetch(input, init);
-};`);
-  const child = spawn(process.execPath, [
-    "--import", pathToFileURL(fetchFixture).href,
-    join(appDirectory, "node_modules/next/dist/bin/next"), "dev", "--hostname", "localhost", "--port", "3086",
-  ], {
-    cwd: appDirectory, windowsHide: true,
-    env: {
-      NODE_ENV: "development", PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: appDirectory, TMP: appDirectory,
-      NEXT_TELEMETRY_DISABLED: "1", NEXT_PUBLIC_CLERK_TELEMETRY_DISABLED: "1",
-      APP_BASE_URL: origin, NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_test_" + Buffer.from("clerk.preview.invalid$").toString("base64"),
-      CLERK_SECRET_KEY: "sk_test_local_preview_fixture", CLERK_API_URL: fixtureOrigin,
-      CLERK_JWT_KEY: publicKey.export({ type: "spki", format: "pem" }).toString(),
-      SUPABASE_URL: fixtureOrigin, SUPABASE_SECRET_KEY: "local-preview-fixture",
-      GOTENBERG_URL: process.env.AGREEMENT_RENDER_GOTENBERG_URL ?? fixtureOrigin,
-      GOTENBERG_USERNAME: "fixture", GOTENBERG_PASSWORD: "fixture",
-    },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  let serverOutput = "";
-  for (const stream of [child.stdout, child.stderr]) {
-    stream.on("data", (chunk) => { serverOutput += chunk.toString(); });
-  }
-  function token(typ: string, claims: object) {
-    const now = Math.floor(Date.now() / 1000);
-    const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
-    const header = { kid: jwk.kid, typ, alg: "RS256", ...(typ === "JWT" && { cat: "cl_B7d4PD111AAA" }) };
-    const message = encode(header) + "." + encode({
-      iss: issuer, sub: user, iat: now, nbf: now - 60, exp: now + 1200, ...claims,
-    });
-    return message + "." + sign("RSA-SHA256", Buffer.from(message), privateKey).toString("base64url");
-  }
-  try {
-    await expect.poll(() => serverOutput, { timeout: 40_000 }).toContain("Ready in");
+  await withLocalPreviewApp(browser, info, async ({ origin, session, authorization, serviceRequests, pdfObjects, renders }) => {
     const reply = await request.post(origin + "/mcp", {
       headers: {
         accept: "application/json, text/event-stream",
-        authorization: "Bearer " + token("at+jwt", { aud: origin + "/mcp", org_id: org, scope: "user:org:read" }),
+        authorization,
       },
       data: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "render_document", arguments: { source } } },
     });
@@ -202,7 +55,7 @@ globalThis.fetch = (input, init) => {
       page_count: 2, preview_url: expect.stringMatching(/^http:\/\/localhost:3086\/agreements\/previews\//),
     });
     expect(report.sender).toEqual({ name: "Alex Morgan", email: "alex@example.test" });
-    const storedPdf = await PDFDocument.load(pdfObjects.values().next().value!);
+    const storedPdf = await PDFDocument.load([...pdfObjects].find(([path]) => path.endsWith(`/${renders[0].id}/incoming.pdf`))![1]);
     const { width: pageWidth, height: pageHeight } = storedPdf.getPage(1).getSize();
     const screenshotStyle = { animations: "disabled", style: "nextjs-portal { display: none; }" } as const;
 
@@ -213,12 +66,7 @@ globalThis.fetch = (input, init) => {
       { width: 1280, height: 900, colorScheme: "light", capture: false },
     ] as const) {
       const context = await browser.newContext({ viewport: { width, height }, colorScheme });
-      await context.route("**/*", (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
-      await context.addCookies([
-        { name: "__session", value: token("JWT", { sid: "sess_preview", org_id: org, org_role: "org:admin", azp: origin }), url: origin },
-        { name: "__client_uat", value: String(Math.floor(Date.now() / 1000) - 60), url: origin },
-        { name: "__clerk_db_jwt", value: "local-development-browser", url: origin },
-      ]);
+      await session(context);
       const page = await context.newPage();
       const pdfStatuses: number[] = [];
       page.on("response", (response) => {
@@ -276,14 +124,5 @@ globalThis.fetch = (input, init) => {
       if (capture) await page.screenshot({ path: `${screenshotPrefix}-page-2.png`, fullPage: width === 390, ...screenshotStyle });
       await context.close();
     }
-  } catch (error) {
-    await info.attach("local-server", { body: serverOutput, contentType: "text/plain" });
-    throw error;
-  } finally {
-    child.kill();
-    services.closeAllConnections();
-    services.close();
-    await printContext.close();
-    await rm(appDirectory, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
-  }
+  }, { rendererUrl: process.env.AGREEMENT_RENDER_GOTENBERG_URL });
 });

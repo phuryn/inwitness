@@ -232,14 +232,17 @@ export function LibraryWorkspace({ member, organization, folders, folderId, docu
               })}
               {reusable.map((template) => <tr key={template.id}>
                 <td><div className="hb-doc"><DocThumb /><div className="hb-doc-text">
-                  <Link href={`/templates/${template.id}/use`} className="hb-row-title">{template.name}</Link>
-                  <span className="hb-row-sub">{t("templates.documentLanguage", { language: template.language })}</span>
+                  <Link href={`/templates/${template.id}${template.format === "pdf" ? "/use" : ""}`}
+                    prefetch={template.format === "markdown" ? false : undefined} className="hb-row-title">{template.name}</Link>
+                  {template.format === "markdown" ? <div className="hb-inline">
+                    <Tag>{t("templates.markdown")}</Tag><span className="hb-row-sub">{t("templates.savedByAgent")}</span>
+                  </div> : <span className="hb-row-sub">{t("templates.documentLanguage", { language: template.language ?? "" })}</span>}
                 </div></div></td>
                 <td className="hb-meta">{t(template.usedCount === 0 ? "templates.usedNone"
                   : template.usedCount === 1 ? "templates.usedOnce" : "templates.usedTimes", { count: template.usedCount })}</td>
                 <td className="hb-meta">{template.authorName}</td>
                 <td className="hb-cell-end"><div className="hb-row-actions">
-                  {template.editable && <Button variant="icon" aria-label={t("templates.edit", { name: template.name })}
+                  {template.format === "pdf" && template.editable && <Button variant="icon" aria-label={t("templates.edit", { name: template.name })}
                     onClick={() => router.push(`/templates/${template.id}`)}><Icon name="pen" /></Button>}
                   <ButtonLink href={`/templates/${template.id}/use`}>{t("templates.use")}</ButtonLink>
                 </div></td>

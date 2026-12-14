@@ -6,23 +6,24 @@ import { ReadonlyPdfField } from "@/components/pdf/ReadonlyPdfField";
 import { useSharedPdfDocument } from "@/components/pdf/useSharedPdfDocument";
 import { Button } from "@/components/ui/Button";
 import { t } from "@/i18n";
+import { templateSignerSlot } from "@/lib/domain/templates";
 import type { RenderedPageMetrics } from "@/lib/pdf/viewer";
 import type { McpDocumentRenderRow } from "@/lib/supabase/types";
 
-const signerColors = [1, 2, 3, 4] as const;
-
-export function PreviewPages({ pdfUrl, pageCount, roles, fields }: Pick<McpDocumentRenderRow, "roles" | "fields"> & {
+export function PreviewPages({ pdfUrl, pageCount, roles, fields, loadError }: Pick<McpDocumentRenderRow, "roles" | "fields"> & {
   pdfUrl: string;
   pageCount: number;
+  loadError?: string;
 }) {
   const [page, setPage] = useState(1);
   const [metrics, setMetrics] = useState<RenderedPageMetrics | null>(null);
   const renderedPage = metrics?.pageNumber === page ? metrics : null;
   const signers = new Map(roles.filter(({ kind }) => kind === "signer").map(({ id, label }, index) => [
-    id, { label, colorSlot: signerColors[index % signerColors.length] },
+    id, { label, colorSlot: templateSignerSlot(index) },
   ]));
   const pdf = useSharedPdfDocument(pdfUrl, async () => {
     const response = await fetch(pdfUrl, { cache: "no-store" });
+    if (!response.ok && loadError) throw new Error(loadError);
     if (response.status === 410) throw new Error(t("mcpPreview.unavailable"));
     return response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
   });

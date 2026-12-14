@@ -141,6 +141,37 @@ it("creates the rendered draft and retry receipt with template provenance at the
   expect(rows).toEqual([{ agreement_id: started.data?.id, field_id: "signature" }]);
 });
 
+it("files the web Use draft with template provenance at the checked version", async () => {
+  const first = await save(saveArgs(null, 1));
+  const latest = await save(saveArgs(first.template_id, 2));
+  const documentId = randomUUID();
+  const args = {
+    p_workspace_id: workspaceId, p_member_id: colleagueId, p_template_id: first.template_id, p_template_version: first.version,
+    p_folder_id: null, p_ip: null, p_user_agent: null,
+    p_document: { file_name: "Web agreement.pdf", page_count: 1, byte_size: 100, sha256: "b".repeat(64) },
+    p_draft: {
+      document_id: documentId, title: "Web agreement", subject: "Invitation", message: "", sign_in_order: false,
+      signers: [{ id: "signer", self: true, color_slot: 1 }], copy_recipients: [],
+      fields: [{ id: "signature", signer_id: "signer", type: "signature", label: "Signature", required: true,
+        page: 1, x: 50, y: 120, width: 198, height: 45 }],
+    },
+  };
+  expect(await admin.rpc("start_markdown_template_agreement", args)).toMatchObject({
+    data: null, error: { code: "PT409", message: "stale_draft" },
+  });
+  const started = await admin.rpc("start_markdown_template_agreement", { ...args, p_template_version: latest.version });
+  expect(started).toMatchObject({ error: null, data: {
+    status: "draft", document_id: documentId, source_template_id: first.template_id, sign_in_order: false,
+  } });
+  const { rows } = await db.query(`select d.uploaded_by, f.id as field_id from public.documents d
+    join public.agreement_fields f on f.workspace_id = d.workspace_id and f.agreement_id = $2
+    where d.workspace_id = $1 and d.id = $3`, [workspaceId, started.data?.id, documentId]);
+  expect(rows).toEqual([{ uploaded_by: colleagueId, field_id: "signature" }]);
+  expect(await admin.rpc("start_markdown_template_agreement", { ...args, p_template_id: randomUUID() })).toMatchObject({
+    data: null, error: { code: "PT404", message: "template_not_found" },
+  });
+});
+
 it("denies browser roles all source access and execution of the save and rendered-draft functions", async () => {
   const { rows } = await db.query(`select c.relname, c.relrowsecurity,
     (select count(*)::int from pg_policy where polrelid = c.oid) as policies,
@@ -159,8 +190,8 @@ it("denies browser roles all source access and execution of the save and rendere
     has_function_privilege('authenticated', p.oid, 'execute') as authenticated_execute,
     has_function_privilege('service_role', p.oid, 'execute') as service_execute
     from pg_proc p where p.pronamespace = 'public'::regnamespace
-    and p.proname in ('save_markdown_template_version', 'start_mcp_markdown_template_agreement')`);
-  expect(grants.rows).toHaveLength(2);
+    and p.proname in ('save_markdown_template_version', 'start_mcp_markdown_template_agreement', 'start_markdown_template_agreement')`);
+  expect(grants.rows).toHaveLength(3);
   for (const grant of grants.rows) {
     expect(grant).toMatchObject({ anon_execute: false, authenticated_execute: false, service_execute: true });
   }

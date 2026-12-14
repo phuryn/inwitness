@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { replacementPagesAction, startTemplateDraftAction } from "@/app/actions/agreements";
+import { replacementPagesAction, startMarkdownTemplateDraftAction, startTemplateDraftAction } from "@/app/actions/agreements";
 import { FolderPicker } from "@/components/library/FolderPicker";
 import { AppShell } from "@/components/shell/AppShell";
 import { Button, ButtonLink } from "@/components/ui/Button";
@@ -10,17 +10,18 @@ import { Icon } from "@/components/ui/Icon";
 import { Avatar, Banner } from "@/components/ui/Primitives";
 import { t } from "@/i18n";
 import { runClientAction } from "@/lib/actions/client";
+import { MAX_MULTILINE_VALUE } from "@/lib/agreement-markdown/limits";
 import { useAgreementsRepository } from "@/lib/data";
+import type { Agreement } from "@/lib/data/types";
 import { getInitials, checkRequiredSignatureFields } from "@/lib/domain/rules";
 import { folderDestinations, type Folder } from "@/lib/domain/library";
-import { carryTemplateFields, templateAgreementFolder, type TemplateRole, type TemplateSettings, type TemplateUse } from "@/lib/domain/templates";
+import { carryTemplateFields, templateAgreementFolder, type MarkdownTemplateDefinition, type TemplateRole, type TemplateSettings, type TemplateUse } from "@/lib/domain/templates";
 import type { PdfPageSize } from "@/lib/pdf/geometry";
 
 export function UseTemplateForm({ workspace, folders, template }: {
   workspace: string; folders: Folder[];
-  template: Pick<TemplateSettings, "name" | "folderId" | "saveFolderId" | "definition"> & {
-    id: string; revision: number; fileName: string;
-  };
+  template: Pick<TemplateSettings, "name" | "folderId" | "saveFolderId"> & { id: string; revision: number } &
+    ({ definition: TemplateSettings["definition"]; fileName: string } | { markdown: MarkdownTemplateDefinition });
 }) {
   const router = useRouter();
   const agreements = useAgreementsRepository();
@@ -31,22 +32,28 @@ export function UseTemplateForm({ workspace, folders, template }: {
   const [showFolders, setShowFolders] = useState(false);
   const [replacement, setReplacement] = useState<{ id: string; name: string; pages: PdfPageSize[] }>();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const { definition } = template;
+  const [errors, setErrors] = useState<string[]>([]);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string[] | undefined>>({});
+  const markdown = "markdown" in template ? template.markdown : null;
+  const definition = "definition" in template ? template.definition : null;
+  const backHref = markdown ? `/templates/${template.id}` : "/templates";
   const destination = templateAgreementFolder(template, folder);
   const folderPath = folderDestinations(folders).find(({ id }) => id === destination)?.path ?? t("library.top");
-  const { fields, values: valueFields, dropped } = replacement
+  const { fields, values: valueFields, dropped } = replacement && definition
     ? carryTemplateFields(definition.fields, definition.values, replacement.pages)
-    : { fields: definition.fields, values: definition.values, dropped: [] };
-  const signers = definition.roles.filter(({ kind }) => kind === "signer");
-  const copies = definition.roles.filter(({ kind }) => kind === "copy");
-  const needsFields = !checkRequiredSignatureFields({ signers, fields }).canProceed;
+    : { fields: definition?.fields ?? [], values: definition?.values ?? [], dropped: [] };
+  const roles = markdown?.roles ?? definition?.roles ?? [];
+  const signers = roles.filter(({ kind }) => kind === "signer");
+  const copies = roles.filter(({ kind }) => kind === "copy");
+  const needsFields = !markdown && !checkRequiredSignatureFields({ signers, fields }).canProceed;
+  const variables = markdown?.variables ?? valueFields.map(({ id, label }) => ({ id, label, multiline: false, required: false }));
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
-    setError("");
+    setErrors([]);
+    setFieldErrors({});
     try { await action(); } catch (issue) {
-      setError(issue instanceof Error ? issue.message : t("auth.actionFailed"));
+      setErrors([issue instanceof Error ? issue.message : t("auth.actionFailed")]);
     } finally { setBusy(false); }
   }
 
@@ -62,17 +69,34 @@ export function UseTemplateForm({ workspace, folders, template }: {
   async function createDraft(saveOnly: boolean) {
     const empty = !saveOnly && valueFields.find(({ id }) => !values[id]?.trim());
     if (empty) {
-      setError(t("templates.invalidValue", { label: empty.label }));
+      setErrors([t("templates.invalidValue", { label: empty.label })]);
       return;
     }
     await run(async () => {
-      const result = await runClientAction(() => startTemplateDraftAction(workspace, template.id, {
-        people, values, revision: template.revision, folderId: folder,
-        replacementId: replacement?.id, droppedIds: dropped.map(({ id }) => id),
-      }), t("auth.actionFailed"));
-      if (!result.ok) throw new Error(result.error);
-      const path = checkRequiredSignatureFields(result.data).canProceed ? "review" : "fields";
-      router.push(saveOnly ? "/agreements?view=drafts" : `/agreements/new/${path}?draft=${encodeURIComponent(result.data.id)}`);
+      const input = { people, values, revision: template.revision, folderId: folder };
+      let draft: Agreement;
+      if (markdown) {
+        const result = await runClientAction(() => startMarkdownTemplateDraftAction(workspace, template.id, input), t("auth.actionFailed"));
+        if (!result.ok) throw new Error(result.error);
+        if (result.data.issues) {
+          setErrors(result.data.issues.filter(({ variableId }) => !variableId).map(({ message }) => message));
+          const byVariable: Record<string, string[]> = {};
+          for (const { variableId, message } of result.data.issues) {
+            if (variableId) (byVariable[variableId] ??= []).push(message);
+          }
+          setFieldErrors(byVariable);
+          return;
+        }
+        draft = result.data.draft;
+      } else {
+        const result = await runClientAction(() => startTemplateDraftAction(workspace, template.id, {
+          ...input, replacementId: replacement?.id, droppedIds: dropped.map(({ id }) => id),
+        }), t("auth.actionFailed"));
+        if (!result.ok) throw new Error(result.error);
+        draft = result.data;
+      }
+      const path = checkRequiredSignatureFields(draft).canProceed ? "review" : "fields";
+      router.push(saveOnly ? "/agreements?view=drafts" : `/agreements/new/${path}?draft=${encodeURIComponent(draft.id)}`);
     });
   }
 
@@ -118,10 +142,10 @@ export function UseTemplateForm({ workspace, folders, template }: {
         </div>
         <div className="hb-row">
           <Button type="submit" value="save" disabled={busy}>{t("library.saveDraft")}</Button>
-          <Button variant="icon" aria-label={t("common.cancel")} onClick={() => router.push("/templates")}><Icon name="close" /></Button>
+          <Button variant="icon" aria-label={t("common.cancel")} onClick={() => router.push(backHref)}><Icon name="close" /></Button>
         </div>
       </div>
-      {error && <Banner tone="bad">{error}</Banner>}
+      {errors.length > 0 && <Banner tone="bad"><div role="alert">{errors.map((error, index) => <p key={index}>{error}</p>)}</div></Banner>}
       <div className="hb-cols-2">
         <div className="hb-stack">
           <section className="hb-card"><h2 className="hb-h2">{t("wizard.people.signersHeading")}</h2><div>{signers.map(roleRow)}</div></section>
@@ -142,18 +166,37 @@ export function UseTemplateForm({ workspace, folders, template }: {
                 <span id="template-agreement-folder-path" className="hb-inline"><Icon name="folder" size="sm" />{folderPath}</span>
                 <span className="hb-inline hb-meta">{t("library.change")}<Icon name="chevronDown" size="sm" /></span>
               </button>
-              <p className="hb-help">{t("templates.saveInHelp")}</p>
+              {!markdown && <p className="hb-help">{t("templates.saveInHelp")}</p>}
             </div>
           </section>
         </div>
         <div className="hb-stack">
-          {valueFields.length > 0 && <section className="hb-card">
+          {variables.length > 0 && <section className="hb-card">
             <h2 className="hb-h2">{t("templates.values")}</h2>
-            {valueFields.map(({ id, label }) => <label className="hb-field" key={id}><span className="hb-label">{label}</span>
-              <input className="hb-input" maxLength={255} value={values[id] ?? ""}
-                onChange={(event) => setValues({ ...values, [id]: event.target.value })} /></label>)}
+            {variables.map(({ id, label, multiline, required }) => {
+              const errors = fieldErrors[id];
+              const errorId = `template-value-${id}-error`;
+              const control = {
+                className: "hb-input", required, value: values[id] ?? "",
+                maxLength: markdown ? (multiline ? MAX_MULTILINE_VALUE : 255) * 2 : 255,
+                "aria-invalid": errors ? true : undefined,
+                "aria-describedby": errors ? errorId : undefined,
+                onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+                  setValues({ ...values, [id]: event.target.value });
+                  if (errors) setFieldErrors({ ...fieldErrors, [id]: undefined });
+                },
+              };
+              return <div className="hb-stack-xs" key={id}>
+                <label className="hb-field"><span className="hb-label">{label}</span>
+                  {multiline ? <textarea {...control} rows={4} /> : <input {...control} />}
+                </label>
+                {errors && <div className="hb-error" id={errorId} role="alert">
+                  {errors.map((error, index) => <p key={index}>{error}</p>)}
+                </div>}
+              </div>;
+            })}
           </section>}
-          <section className="hb-card">
+          {"fileName" in template && <section className="hb-card">
             <button type="button" className="hb-inline hb-link hb-tap-link hb-link-button" disabled={busy}
               onClick={() => uploadRef.current?.click()}><Icon name="replace" size="sm" />{t("templates.swap")}</button>
             <input ref={uploadRef} className="hb-sr" type="file" accept=".pdf,.doc,.docx" tabIndex={-1}
@@ -179,12 +222,13 @@ export function UseTemplateForm({ workspace, folders, template }: {
                 <Icon name="file" size="sm" />{template.fileName}
               </a>
             </div>}
-          </section>
-          <Banner>{t("templates.copyNotice")}</Banner>
+          </section>}
+          {!markdown && <Banner>{t("templates.copyNotice")}</Banner>}
+          {markdown && busy && <p className="hb-meta" role="status">{t("library.saving")}</p>}
         </div>
       </div>
       <div className="hb-foot">
-        <ButtonLink href="/templates"><Icon name="arrowLeft" />{t("wizard.back")}</ButtonLink>
+        <ButtonLink href={backHref} prefetch={markdown ? false : undefined}><Icon name="arrowLeft" />{t("wizard.back")}</ButtonLink>
         <Button variant="primary" type="submit" disabled={busy}>
           {t(needsFields ? "templates.placeMissing" : "templates.review")}<Icon name="arrowRight" />
         </Button>

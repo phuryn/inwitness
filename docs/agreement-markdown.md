@@ -37,6 +37,8 @@ In an [MCP client](mcp.md), call `render_document` with the source and values. R
 
 Call `save_template` to keep Markdown for reuse. The source's title names the template, and saving checks the source syntax and reports warnings. To edit, use `get_template_source` to read the latest or a selected version, then call `save_template` with the template ID and revised source. Inwitness keeps up to 50 saved versions. `list_templates` shows variables as `sender_fields`. Use their IDs to supply `values` when calling `send_from_template`. The send renders the latest saved source with those values and returns issues before draft creation if the values or printed fields need correction.
 
+In the web app, open a template marked **Markdown** to view the latest version with variable labels in brackets and role-marked signer fields. Choose **Download .md** to save that version’s source, or choose **Use** to enter people and values and make a draft for review. The web page is read-only. Ask your agent to read the source and save a new version to make changes.
+
 ## Frontmatter
 
 Begin on line 1 with `---`, write a YAML mapping, and close with `---` on its own line. Keep the YAML between the delimiters to 65,536 UTF-8 bytes after line ending normalization and at most eight nested mappings or lists, including the root. Use YAML 1.2 strings, booleans, mappings and lists. Quote text that YAML might read as a number or boolean. Omit anchors, aliases and explicit tags. Use only these keys.

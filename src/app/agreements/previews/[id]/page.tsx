@@ -3,12 +3,12 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { MemberDataBridge } from "@/components/auth/MemberDataBridge";
 import { PendingOrganizationNotice } from "@/components/auth/PendingOrganizationNotice";
+import { PreviewPages } from "@/components/pdf/PreviewPages";
 import { AppShell } from "@/components/shell/AppShell";
 import { Card } from "@/components/ui/Primitives";
 import { formatDateTime, t } from "@/i18n";
 import { requireMemberPage } from "@/lib/auth/require-member";
 import { readOwnedRender, renderIsUnavailable, renderPreviewPath, validPreviewProof } from "@/lib/mcp/render-preview";
-import { PreviewPages } from "./PreviewPages";
 
 export const metadata: Metadata = {
   title: `${t("mcpPreview.title")} — ${t("app.name")}`,

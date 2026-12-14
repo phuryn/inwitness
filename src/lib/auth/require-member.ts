@@ -1,10 +1,11 @@
 import "server-only";
 
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import type { Member, Organization } from "@/lib/data/types";
 import { requireWorkspaceAccess } from "./guards";
 import {
   getMemberCapabilities,
+  hasPermission,
   type MemberCapabilities,
   type Permission,
 } from "./permissions";
@@ -33,9 +34,13 @@ export type MemberPageContext =
  */
 export async function requireMemberPage(
   returnPath: string,
-  permission: Permission = "agreements:read"
+  permission: Permission = "agreements:read",
+  options?: { hideFromNonMembers: boolean },
 ): Promise<MemberPageContext> {
   const session = await verifySession();
+  if (options?.hideFromNonMembers && (session.kind !== "active" || !hasPermission(session.orgRole, permission))) {
+    notFound();
+  }
 
   if (session.kind === "unauthenticated") {
     const safeReturn = returnPath.startsWith("/") ? returnPath : "/agreements";
