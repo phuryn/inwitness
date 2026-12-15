@@ -689,7 +689,7 @@ it("publishes eight complete tool contracts and checks them against the real rou
     expect(entry.outputSchema).not.toHaveProperty("additionalProperties");
     const name = entry.name as keyof typeof tools;
     const writes = name === "send_from_template" || name === "send_document";
-    expect(entry.annotations).toEqual({ title: entry.title, readOnlyHint: !writes && name !== "save_template", destructiveHint: writes,
+    expect(entry.annotations).toEqual({ title: entry.title, readOnlyHint: !writes && name !== "save_template" && name !== "render_document", destructiveHint: writes,
       openWorldHint: writes, idempotentHint: true });
     if (name === "save_template") mocks.profile.mockResolvedValue(senderProfile);
     if (name === "get_template_source") seedMarkdownTemplate();
