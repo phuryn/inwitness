@@ -98,6 +98,20 @@ function Sending() {
   </LandingSection>;
 }
 
+function Assistants() {
+  return <LandingSection id="assistants" heading={t("landing.assistants.heading")}>
+    <div className="hb-prose">
+      <p>{t("landing.assistants.body")}</p>
+      <p>{t("landing.assistants.limits")}</p>
+      <p className="hb-meta">{t("landing.assistants.clients")}</p>
+      <div className="hb-row">
+        <a className="hb-link hb-tap-link" href={claudeDirectoryListingUrl}>{t("landing.assistants.claudeLink")}</a>
+        <Link className="hb-link hb-tap-link" href={connectGuidePath}>{t("landing.assistants.guideLink")}</Link>
+      </div>
+    </div>
+  </LandingSection>;
+}
+
 function Proof() {
   return <LandingSection id="proof" heading={t("landing.proof.heading")}>
     <div className={landingPictures.certificate ? "hb-cols-2 hb-landing-proof" : undefined}>
@@ -207,6 +221,7 @@ export function Landing({ daily, monthly, upload }: { daily?: number; monthly?: 
       <Hero limits={limits} />
       <LandingSection id="signer-journey" heading={t("landing.signer.heading")}><SignerJourneyDetails /></LandingSection>
       <Sending />
+      <Assistants />
       <Proof />
       <LandingSection id="law" heading={t("landing.law.heading")}><LawDetails /></LandingSection>
       <Pricing limits={limits} />

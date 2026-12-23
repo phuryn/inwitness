@@ -147,7 +147,7 @@ describe("Stage A1 screens", () => {
       })
     ).toBeInTheDocument();
     expect(within(screen.getByRole("main")).getAllByRole("heading", { level: 2 }).map((node) => node.textContent)).toEqual([
-      "What your signer sees", "How sending works", "Proof you can check", "Electronic signatures and the law",
+      "What your signer sees", "How sending works", "Send from Claude or ChatGPT", "Proof you can check", "Electronic signatures and the law",
       "Free for your whole organization", "EU document storage and preparation",
       "Frequently asked questions", "Send your first agreement",
     ]);
@@ -166,7 +166,9 @@ describe("Stage A1 screens", () => {
     const hero = within(screen.getByRole("region", { name: /free e-signature/ }));
     const pricing = within(screen.getByRole("region", { name: "Free for your whole organization" }));
     const allowance = hero.getByText("Free for your whole organization: 487 agreements a month, 42 a day. No credit card.");
-    const google = hero.getByText("Inwitness uses Google only to let you sign in. It has no AI features.");
+    const google = hero.getByText("Inwitness uses Google only to let you sign in.");
+    const assistants = within(screen.getByRole("region", { name: "Send from Claude or ChatGPT" }));
+    expect(assistants.getByRole("link", { name: "Add Inwitness to Claude" })).toHaveAttribute("href", "https://claude.ai/directory/connectors/inwitness");
     const lead = hero.getByText(/Send PDFs and Word documents for signature/);
     const start = hero.getByRole("link", { name: "Start free" });
     expect(pricing.getByText("487 agreements a month, 42 a day")).toBeInTheDocument();
