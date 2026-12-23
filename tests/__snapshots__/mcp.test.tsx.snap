@@ -815,7 +815,7 @@ exports[`pins the reviewed discovery snapshot and the documented tool hints 1`] 
       },
       "annotations": {
         "destructiveHint": false,
-        "idempotentHint": true,
+        "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false,
         "title": "Preview agreement Markdown",

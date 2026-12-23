@@ -229,12 +229,12 @@ function sendDocument(context: ToolContext, input: z.infer<typeof sendDocumentIn
 function tool<I extends z.ZodType, O extends z.ZodType>(
   title: string, description: string, input: I, output: O,
   run: (context: ToolContext, args: z.output<I>) => Promise<z.output<O>>,
-  action: "read" | "send" | "save" = "read",
+  action: "read" | "send" | "save" | "render" = "read",
 ) {
   return {
     title, description, input, output,
     run: (context: ToolContext, args: unknown) => run(context, input.parse(args)),
-    annotations: { title, readOnlyHint: action === "read", destructiveHint: action === "send", idempotentHint: true, openWorldHint: action === "send" },
+    annotations: { title, readOnlyHint: action === "read", destructiveHint: action === "send", idempotentHint: action !== "render", openWorldHint: action === "send" },
   };
 }
 
@@ -323,7 +323,7 @@ export const tools = {
       'Put [[type role=signer_id id=field-id label="Field label" required=true size=md]] in body text or a table body row. Use signature, initials, full_name, email, company, job_title, date_signed, date, text or checkbox for type. Sizes are sm, md, lg and full. Each signer needs a required signature. Open :::keep-together and close ::: on their own lines. Put [[page-break]] on its own line outside the block.',
       `A successful render is kept for ${RENDER_LIFETIME_SECONDS / 60} minutes and returns PNG previews, role and field IDs, and warnings. Source or layout issues are reported for correction. Each workspace can call this tool ${MCP_RENDER_LIMIT} times in any 10 minutes.`,
     ].join(" "),
-    renderInput, renderOutput, ({ auth, addPreview }, input) => renderDocument(auth, input, addPreview), "save",
+    renderInput, renderOutput, ({ auth, addPreview }, input) => renderDocument(auth, input, addPreview), "render",
   ),
   send_document: tool(
     "Send a rendered agreement",
