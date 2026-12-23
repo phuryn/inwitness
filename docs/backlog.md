@@ -20,6 +20,7 @@ Known limitations and deferred work, each with its reopening trigger.
 | Opening completed agreement detail downloads the signed PDF immediately for inline preview | `src/components/agreements/AgreementDetailView.tsx` | Signed PDFs over 5 MB are common |
 | Drain and erasure workers run sequentially within each cron tick | `src/app/api/internal/` | Queue age exceeds one tick or erasure lasts more than three ticks |
 | Signature pad reads layout and re-renders on every pointer move | `src/components/signing/SignaturePad.tsx` | Signers report laggy drawing on mid-range phones |
+| The long-signer certificate rendering test reached its 20-second timeout during parallel unit runs on 24 Dec 2026, including a four-worker run, and passed both in isolation and in the complete single-worker suite | `tests/completion-certificate.test.ts` | Investigate the rendering test's runtime and worker concurrency before the next default-parallel gate |
 
 ## Security reports
 

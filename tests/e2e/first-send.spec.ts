@@ -209,10 +209,10 @@ async function enterTestVerificationCode(page: Page) {
   await page.keyboard.type(process.env.TEST_VERIFICATION_CODE!, { delay: 80 });
 }
 
-async function signup(page: Page, email: string) {
+async function signup(page: Page, email: string, source?: string) {
   const password = `Pw-${randomUUID()}!-Q`;
   await setupClerkTestingToken({ page });
-  const response = await page.goto("/sign-up");
+  const response = await page.goto(source ? `/sign-up?utm_source=${source}` : "/sign-up");
   expect(Boolean(response && /'nonce-/.test(response.headers()["content-security-policy"] ?? ""))).toBe(true);
   await ready(page);
   await page.locator(".cl-formFieldInput__firstName").fill("Bea");
@@ -221,7 +221,7 @@ async function signup(page: Page, email: string) {
   await page.locator("input[name=password]").fill(password);
   await page.locator(".cl-formButtonPrimary").first().click();
   await enterTestVerificationCode(page);
-  await page.waitForURL(/\/agreements$/, { timeout: 40_000 });
+  await page.waitForURL((url) => url.pathname === "/agreements" && url.searchParams.get("signup_source") === (source ?? null), { timeout: 40_000 });
   await ready(page);
   return password;
 }
@@ -641,7 +641,7 @@ test("j-first-send and j-phone: sends, signs and serves one canonical PDF across
   try {
     await page.goto("/");
     await capture(page, "00-front-door");
-    await signup(page, email);
+    await signup(page, email, "fixture-newsletter");
     await expect(page.getByRole("button", { name: "Send a sample to yourself" })).toBeVisible();
     if (test.info().project.name === "390-light") await page.getByRole("button", { name: "Open navigation menu" }).click();
     const rename = page.getByRole("button", { name: "Rename the organization" }).filter({ visible: true });
@@ -1004,7 +1004,7 @@ test("j-first-send and j-phone: sends, signs and serves one canonical PDF across
     await unauthenticated.getByRole("button", { name: "Finish", exact: true }).click();
     await expect(unauthenticated.getByRole("heading", { name: "Done. Everyone has signed." })).toBeVisible({ timeout: 30_000 });
     await expect(unauthenticated.getByText(zone)).toBeVisible();
-    await expect(unauthenticated.getByRole("link", { name: "Send a document free" })).toHaveAttribute("href", "/sign-up");
+    await expect(unauthenticated.getByRole("link", { name: "Send a document free" })).toHaveAttribute("href", "/sign-up?utm_source=signed");
     await expect(unauthenticated.getByText("Lost this page? Open your completion email for a copy.")).toBeVisible();
     await captureStageA(unauthenticated, "signer-done");
     await capture(unauthenticated, "10-done");
@@ -1081,7 +1081,7 @@ test("j-first-send and j-phone: sends, signs and serves one canonical PDF across
         new URL(request.url()).pathname === "/sign-up"),
       unauthenticated.getByRole("link", { name: "Send a document free" }).click(),
     ]);
-    await expect(unauthenticated).toHaveURL(/\/sign-up\/?$/u);
+    await expect(unauthenticated).toHaveURL((url) => url.pathname === "/sign-up" && url.searchParams.get("redirect_url") === "/agreements?signup_source=signed");
     await expect(unauthenticated.locator(".cl-formFieldInput__firstName")).toBeVisible({ timeout: 30_000 });
     await expect(unauthenticated.locator("input[name=emailAddress]")).toBeVisible();
     await unauthenticated.goto(allFilesGrant.pathname);
@@ -2649,7 +2649,7 @@ test("P3 sends to the outside signer first and then to the sender for countersig
     await expect(adopt).toBeHidden();
     await outside.getByRole("button", { name: "Finish", exact: true }).click();
     await expect(outside.getByText(/^Bea Tester signs next\./)).toBeVisible();
-    await expect(outside.getByRole("link", { name: "Send a document free" })).toHaveAttribute("href", "/sign-up");
+    await expect(outside.getByRole("link", { name: "Send a document free" })).toHaveAttribute("href", "/sign-up?utm_source=signed");
     await expect(outside.getByText(/^Lost this page\?/u)).toHaveCount(0);
     if (process.env.S1B1_CAPTURE_DIR) {
       await captureBothThemes(outside, "signer-done-waiting", process.env.S1B1_CAPTURE_DIR);

@@ -1633,7 +1633,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                 <Icon name="brand" />{t("sign.done.offerTitle")}
               </h2>
               <p>{t("sign.done.offerBody")}</p>
-              <ButtonLink href="/sign-up" variant="secondary">{t("sign.done.offerAction")}</ButtonLink>
+              <ButtonLink href="/sign-up?utm_source=signed" variant="secondary">{t("sign.done.offerAction")}</ButtonLink>
             </section>}
 
           <SignerFooter />

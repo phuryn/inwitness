@@ -5,7 +5,8 @@ const mocks = vi.hoisted(() => ({ admin: vi.fn(), limits: vi.fn(), fetch: vi.fn(
 vi.mock("@/lib/supabase/server", () => ({ getSupabaseAdmin: mocks.admin }));
 vi.mock("@/lib/env", () => ({ getServerEnv: () => ({ GOTENBERG_URL: "http://converter.example.test", seal: { certificate: {} } }) }));
 vi.mock("@/lib/pdf/seal-material", () => ({ certificateCovers: () => true }));
-vi.mock("@/lib/public-metadata", () => ({ publicPageMetadata: () => ({}) }));
+vi.mock("@/lib/public-metadata", () => ({ publicPageMetadata: () => ({}), productionSite: "https://inwitness.app" }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/app/Landing", () => ({ Landing: () => null }));
 
 it("shares the health probes, serves separate no-store responses, and refreshes after five seconds", async () => {
@@ -46,15 +47,16 @@ it("serves the last good landing limits during a failed refresh and omits unavai
     .mockResolvedValue({ data: null, error: new Error("Fixture database unavailable") });
   try {
     const { default: LandingPage } = await import("@/app/page");
-    expect((await LandingPage()).props).toMatchObject({ daily: 42, monthly: 480 });
-    expect((await LandingPage()).props).toMatchObject({ daily: 42, monthly: 480 });
+    const props = { params: Promise.resolve({}), searchParams: Promise.resolve({}) };
+    expect((await LandingPage(props)).props).toMatchObject({ daily: 42, monthly: 480 });
+    expect((await LandingPage(props)).props).toMatchObject({ daily: 42, monthly: 480 });
     expect(mocks.limits).toHaveBeenCalledTimes(1);
     now += 301_000;
-    await expect(LandingPage()).resolves.toMatchObject({ props: { daily: 42, monthly: 480 } });
+    await expect(LandingPage(props)).resolves.toMatchObject({ props: { daily: 42, monthly: 480 } });
     expect(mocks.limits).toHaveBeenCalledTimes(2);
     vi.resetModules();
     const { default: ColdLandingPage } = await import("@/app/page");
-    await expect(ColdLandingPage()).resolves.toMatchObject({ props: { daily: undefined, monthly: undefined } });
+    await expect(ColdLandingPage(props)).resolves.toMatchObject({ props: { daily: undefined, monthly: undefined } });
   } finally { clock.mockRestore(); }
 });
 

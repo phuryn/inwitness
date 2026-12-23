@@ -24,6 +24,7 @@ const PRODUCT_TABLES = [
   "workspace_final_exports", "workspace_usage_milestones", "workspace_sample_sends", "workspace_correction_usage",
   "agreement_recipient_usage", "completed_copy_usage", "workspace_creation_usage", "abuse_report_tombstones",
   "document_upload_usage", "external_message_usage",
+  "signup_source_counts",
   "mcp_send_requests", "mcp_budgets", "mcp_call_log", "mcp_document_renders", "markdown_template_versions", "markdown_template_save_requests",
 ];
 
@@ -53,6 +54,29 @@ describe("Schema catalog posture and deny-all backstop", () => {
     const { rows: [{ definition }] } = await db.query(
       "select pg_get_functiondef('public.stale_upload_objects()'::regprocedure) as definition");
     expect(definition).toMatch(/\blimit 1000\s*;/i);
+  });
+
+  it("keeps signup totals aggregate-only and the attribution RPC server-only", async () => {
+    const columns = await db.query(`select column_name, data_type, is_nullable
+      from information_schema.columns where table_schema = 'public' and table_name = 'signup_source_counts'
+      order by ordinal_position`);
+    expect(columns.rows).toEqual([
+      { column_name: "day", data_type: "date", is_nullable: "NO" },
+      { column_name: "source", data_type: "text", is_nullable: "NO" },
+      { column_name: "count", data_type: "bigint", is_nullable: "NO" },
+    ]);
+    const grants = await db.query(`select
+      has_table_privilege('service_role', 'public.signup_source_counts', 'SELECT') as service_read,
+      has_table_privilege('service_role', 'public.signup_source_counts', 'INSERT') as service_insert,
+      has_table_privilege('service_role', 'public.signup_source_counts', 'UPDATE') as service_update,
+      has_table_privilege('service_role', 'public.signup_source_counts', 'DELETE, TRUNCATE') as service_delete,
+      has_function_privilege('service_role', 'public.ensure_workspace(text,text,text)', 'EXECUTE') as service_exec,
+      has_function_privilege('anon', 'public.ensure_workspace(text,text,text)', 'EXECUTE') as anon_exec,
+      has_function_privilege('authenticated', 'public.ensure_workspace(text,text,text)', 'EXECUTE') as auth_exec`);
+    expect(grants.rows).toEqual([{
+      service_read: true, service_insert: true, service_update: true, service_delete: false,
+      service_exec: true, anon_exec: false, auth_exec: false,
+    }]);
   });
 
   it("sweeps old files from deleted library documents and keeps live, recent and template files", async () => {
@@ -386,6 +410,10 @@ describe("Schema catalog posture and deny-all backstop", () => {
       {
         name: "ensure_workspace",
         args: { p_clerk_org_id: "org_probeDenial123" },
+      },
+      {
+        name: "ensure_workspace",
+        args: { p_clerk_org_id: "org_probeDenial123", p_created_by: "user_probeDenial123", p_signup_source: "signed" },
       },
       {
         name: "ensure_workspace_member",

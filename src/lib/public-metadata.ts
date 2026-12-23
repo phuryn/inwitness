@@ -7,7 +7,7 @@ export const productionSite = "https://inwitness.app";
 // Content revision dates for the public pages. Update a date with its page copy.
 export const publicPages = {
   "/": "2026-12-13",
-  "/privacy": "2026-12-12",
+  "/privacy": "2026-12-24",
   "/terms": "2026-12-12",
   "/dpa": "2026-12-12",
   "/how-signing-works": "2026-12-08",

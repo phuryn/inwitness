@@ -30,17 +30,18 @@ describe("Workspaces and members SQL functions + cross-tenant boundary", () => {
       await db.query(`delete from public.workspace_creation_usage
         where creator_hash in (sha256(convert_to($1, 'UTF8')), sha256(convert_to($2, 'UTF8')))`,
       [`user_cap${runSuffix}`, `user_other${runSuffix}`]);
+      await db.query("delete from public.signup_source_counts where source = $1", [`fixture-race-${runSuffix}`]);
       await db.end();
     }
   });
 
-  it("creates exactly one workspace row under 10 concurrent ensure_workspace calls", async () => {
+  it("creates exactly one workspace row and counts the source once under 10 concurrent ensure_workspace calls", async () => {
     const supabase = createAdminSupabaseForTest();
     const clerkOrgId = `org_testRace${runSuffix}`;
 
     const results = await Promise.all(
       Array.from({ length: 10 }, () =>
-        supabase.rpc("ensure_workspace", { p_clerk_org_id: clerkOrgId })
+        supabase.rpc("ensure_workspace", { p_clerk_org_id: clerkOrgId, p_created_by: null, p_signup_source: `fixture-race-${runSuffix}` })
       )
     );
 
@@ -59,6 +60,43 @@ describe("Workspaces and members SQL functions + cross-tenant boundary", () => {
       [clerkOrgId]
     );
     expect(countRes.rows[0].cnt).toBe("1");
+    const totals = await db.query(`select s.day::text, s.count::int,
+        (w.created_at at time zone 'Europe/Warsaw')::date::text as expected_day
+      from public.signup_source_counts s cross join public.workspaces w
+      where s.source = $1 and w.id = $2`, [`fixture-race-${runSuffix}`, workspaceId]);
+    expect(totals.rows).toEqual([{ day: totals.rows[0]?.expected_day, expected_day: totals.rows[0]?.expected_day, count: 1 }]);
+  });
+
+  it("adds first workspace creations to separate daily source rows, even after retries or another workspace", async () => {
+    const sourceA = `fixture-a-${runSuffix}`;
+    const sourceB = `fixture-b-${runSuffix}`;
+    await db.query("begin");
+    try {
+      await db.query("set local role service_role");
+      const create = (org: string, creator: string, source: string) => db.query(
+        "select id from public.ensure_workspace($1,$2,$3)", [`org_${org}${runSuffix}`, `user_${creator}${runSuffix}`, source]);
+      const readTotals = () => db.query(`select day::text, source, count::int from public.signup_source_counts
+        where source in ($1,$2) order by source`, [sourceA, sourceB]);
+      const { rows: [{ day }] } = await db.query("select (now() at time zone 'Europe/Warsaw')::date::text as day");
+      const first = await create("sourceOne", "sourceOne", sourceA);
+      expect((await readTotals()).rows).toEqual([{ day, source: sourceA, count: 1 }]);
+      expect((await create("sourceOne", "sourceOne", sourceB)).rows).toEqual(first.rows);
+      await create("sourceSecondOrg", "sourceOne", sourceB);
+      expect((await readTotals()).rows).toEqual([{ day, source: sourceA, count: 1 }]);
+      await create("sourceTwo", "sourceTwo", sourceB);
+      await create("sourceThree", "sourceThree", sourceA);
+      expect((await readTotals()).rows).toEqual([{ day, source: sourceA, count: 2 }, { day, source: sourceB, count: 1 }]);
+
+      const directCount = async () => (await db.query(`select coalesce(sum(count),0)::int as count
+        from public.signup_source_counts where day = $1::date and source = 'direct'`, [day])).rows[0].count;
+      const before = await directCount();
+      await create("sourceInvalid", "sourceInvalid", "person@example.test");
+      expect(await directCount()).toBe(before + 1);
+      const { rows } = await db.query("select source from public.signup_source_counts where source like '%@%'");
+      expect(rows).toEqual([]);
+    } finally {
+      await db.query("rollback");
+    }
   });
 
   it("creates one workspace_member row under concurrency and updates signature style", async () => {

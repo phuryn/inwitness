@@ -37,7 +37,7 @@ function LandingSection({ id, heading, children }: { id: string; heading: string
   </section>;
 }
 
-function Hero({ limits }: { limits?: AgreementLimits }) {
+function Hero({ limits, signupHref }: { limits?: AgreementLimits; signupHref?: string }) {
   return <section id="hero" className="hb-landing-band" aria-labelledby="landing-hero">
     <div className="hb-landing-inner hb-hero-band">
       <div className="hb-hero-copy">
@@ -48,7 +48,7 @@ function Hero({ limits }: { limits?: AgreementLimits }) {
           : t("landing.hero.allowance")}</p>
         <div className="hb-stack-sm">
           <div className="hb-row">
-            <StartFree arrow />
+            <StartFree arrow signupHref={signupHref} />
             {/* A document navigation applies the demo's own CSP. */}
             <a href="/try" className="hb-btn hb-btn-secondary">{t("landing.hero.secondaryCta")}</a>
           </div>
@@ -70,7 +70,7 @@ function Hero({ limits }: { limits?: AgreementLimits }) {
   </section>;
 }
 
-function Sending() {
+function Sending({ signupHref }: { signupHref?: string }) {
   return <LandingSection id="sending" heading={t("landing.sending.heading")}>
     <div className={landingPictures.editor ? "hb-cols-2 hb-landing-paired" : undefined}>
       <ol className={landingPictures.editor ? "hb-stack" : "hb-step-grid"} role="list">
@@ -94,7 +94,7 @@ function Sending() {
         </div>
       ))}
     </div>
-    <div className="hb-row"><StartFree arrow /></div>
+    <div className="hb-row"><StartFree arrow signupHref={signupHref} /></div>
   </LandingSection>;
 }
 
@@ -129,10 +129,10 @@ function Proof() {
   </LandingSection>;
 }
 
-function Pricing({ limits }: { limits?: AgreementLimits }) {
+function Pricing({ limits, signupHref }: { limits?: AgreementLimits; signupHref?: string }) {
   const email = t("landing.contact.email");
   return <LandingSection id="pricing" heading={t("landing.pricing.heading")}>
-    <PricingPlan limits={limits} />
+    <PricingPlan limits={limits} signupHref={signupHref} />
     <div>
       <p>{t("landing.pricing.note")}</p>
       <div className="hb-row">
@@ -213,24 +213,24 @@ function FAQ({ limits, upload }: { limits?: AgreementLimits; upload: UploadLimit
   </section>;
 }
 
-export function Landing({ daily, monthly, upload }: { daily?: number; monthly?: number; upload: UploadLimits }) {
+export function Landing({ daily, monthly, upload, signupHref }: { daily?: number; monthly?: number; upload: UploadLimits; signupHref?: string }) {
   const limits = daily !== undefined && monthly !== undefined ? { daily, monthly } : undefined;
-  return <PublicShell fullWidth>
+  return <PublicShell fullWidth signupHref={signupHref}>
     <PublicPageSchema path="/" name={t("landing.hero.title")} />
     <div className="hb-landing">
-      <Hero limits={limits} />
+      <Hero limits={limits} signupHref={signupHref} />
       <LandingSection id="signer-journey" heading={t("landing.signer.heading")}><SignerJourneyDetails /></LandingSection>
-      <Sending />
+      <Sending signupHref={signupHref} />
       <Assistants />
       <Proof />
       <LandingSection id="law" heading={t("landing.law.heading")}><LawDetails /></LandingSection>
-      <Pricing limits={limits} />
+      <Pricing limits={limits} signupHref={signupHref} />
       <DataStrip />
       <FAQ limits={limits} upload={upload} />
       <section id="start" className="hb-landing-band hb-landing-closing" aria-labelledby="start-heading">
         <div className="hb-landing-inner hb-landing-section">
           <h2 id="start-heading" className="hb-landing-title">{t("landing.closing.heading")}</h2>
-          <div className="hb-row"><StartFree arrow /></div>
+        <div className="hb-row"><StartFree arrow signupHref={signupHref} /></div>
         </div>
       </section>
     </div>

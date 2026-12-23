@@ -12,6 +12,7 @@ import { getServerEnv } from "@/lib/env";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { WorkspaceMemberRow, WorkspaceRow } from "@/lib/supabase/types";
 import { ensureWorkspace } from "./workspace";
+import { normalizeSignupSource } from "./signup-source";
 
 /** The OAuth endpoint uses the configured instance without reading browser session data. */
 export function getOAuthClerkClient() {
@@ -42,7 +43,7 @@ export interface MemberProfile {
 type ClerkProfileFreshness = { freshClerkUser?: boolean; freshClerkOrganization?: boolean };
 
 export interface SessionVerifier {
-  verifySession(): Promise<SessionResult>;
+  verifySession(signupSource?: string): Promise<SessionResult>;
   getMemberProfile(verified: VerifiedMemberAuth, freshness?: ClerkProfileFreshness): Promise<MemberProfile>;
 }
 
@@ -93,7 +94,8 @@ function computeInitials(name: string, fallback: string): string {
 
 async function resolveWorkspaceAndMember(
   clerkOrgId: string,
-  clerkUserId: string
+  clerkUserId: string,
+  signupSource: string,
 ) {
   const supabase = getSupabaseAdmin();
 
@@ -105,7 +107,7 @@ async function resolveWorkspaceAndMember(
   let member = lookup.data?.workspace_members[0];
   if (!workspace) {
     const org = await getClerkOrganization(clerkOrgId);
-    const result = await ensureWorkspace(supabase, clerkOrgId, org.createdBy ?? null);
+    const result = await ensureWorkspace(supabase, clerkOrgId, org.createdBy ?? null, signupSource);
     if (result === "closing") return null;
     if (result === "limit-reached") return result;
     workspace = result;
@@ -123,7 +125,7 @@ async function resolveWorkspaceAndMember(
 }
 
 class ClerkSessionVerifier implements SessionVerifier {
-  async verifySession(): Promise<SessionResult> {
+  async verifySession(signupSource?: string): Promise<SessionResult> {
     const session = await auth();
     if (!session.userId) {
       return { kind: "unauthenticated" };
@@ -141,7 +143,7 @@ class ClerkSessionVerifier implements SessionVerifier {
       };
     }
 
-    const resolved = await resolveWorkspaceAndMember(session.orgId, session.userId);
+    const resolved = await resolveWorkspaceAndMember(session.orgId, session.userId, normalizeSignupSource(signupSource) ?? "direct");
     if (!resolved || resolved === "limit-reached") {
       return { kind: "pending-organization", clerkUserId: session.userId, limitReached: resolved === "limit-reached" };
     }
@@ -299,7 +301,7 @@ export function setSessionVerifierForTesting(
   activeVerifier = verifier ?? defaultVerifier;
 }
 
-export const verifySession = cache(() => activeVerifier.verifySession());
+export const verifySession = cache((signupSource?: string) => activeVerifier.verifySession(signupSource));
 
 export const getMemberProfile = cache((verified: VerifiedMemberAuth) => activeVerifier.getMemberProfile(verified));
 

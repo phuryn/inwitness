@@ -5,12 +5,13 @@ import { SiteFooter } from "./SiteFooter";
 export interface PublicShellProps {
   children: ReactNode;
   fullWidth?: boolean;
+  signupHref?: string;
 }
 
-export function PublicShell({ children, fullWidth = false }: PublicShellProps) {
+export function PublicShell({ children, fullWidth = false, signupHref }: PublicShellProps) {
   return (
     <div className="hb-site">
-      <PublicHeader />
+      <PublicHeader signupHref={signupHref} />
 
       <main className={fullWidth ? "hb-site-main hb-site-main-full" : "hb-site-main"}>{children}</main>
 
