@@ -3,6 +3,9 @@ import { githubDestination } from "@/components/shell/public-destinations";
 import { claudeDirectoryListingUrl } from "@/lib/guide-paths";
 import { productionSite, type PublicPath } from "@/lib/public-metadata";
 
+// Public listings that describe the product, for the application's sameAs.
+const g2ListingUrl = "https://www.g2.com/products/inwitness/reviews";
+
 export function PublicPageSchema({ path, name }: { path: PublicPath; name: string }) {
   const url = productionSite + path;
   const website = { "@id": productionSite + "/#website" };
@@ -18,7 +21,7 @@ export function PublicPageSchema({ path, name }: { path: PublicPath; name: strin
       "@type": "SoftwareApplication", "@id": url + "#app", name: t("app.name"), url,
       description: t("app.metaDescription"),
       offers: { "@type": "Offer", price: 0 },
-      publisher, sameAs: [claudeDirectoryListingUrl],
+      publisher, sameAs: [claudeDirectoryListingUrl, g2ListingUrl],
     },
     page,
   ] : [page];

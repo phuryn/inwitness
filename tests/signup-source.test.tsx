@@ -102,6 +102,18 @@ it.each([{}, { redirect_url: "/agreements/new" }])(
   },
 );
 
+it.each(["sign_up_fallback_redirect_url", "sign_up_force_redirect_url", "after_sign_up_url"])(
+  "leaves Clerk's %s in charge and only drops the campaign", async (key) => {
+    requestHeaders.mockResolvedValue(new Headers({ referer: "https://directory.example.test/" }));
+    const expected = `/sign-up?${key}=%2Fagreements%2Fnew`;
+    await expect(signUpPage({ [key]: "/agreements/new", utm_source: "newsletter" })).rejects.toThrow(expected);
+    expect(redirect).toHaveBeenCalledExactlyOnceWith(expected);
+    redirect.mockClear();
+    render(await signUpPage({ [key]: "/agreements/new" }));
+    expect(redirect).not.toHaveBeenCalled();
+  },
+);
+
 it("discards an invalid campaign before rendering Clerk and preserves an existing return URL", async () => {
   await expect(signUpPage({ utm_source: "person@example.test" })).rejects.toThrow("/sign-up?redirect_url=%2Fagreements");
   await expect(signUpPage({ utm_source: "person@example.test", redirect_url: "/agreements/new" }))

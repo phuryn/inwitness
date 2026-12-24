@@ -86,7 +86,7 @@ test("P5 public pages share the site footer, use no browser storage and lead to 
           }));
           expect(graph).toContainEqual(expect.objectContaining({ "@type": "WebSite", publisher }));
           expect(graph).toContainEqual(expect.objectContaining({
-            "@type": "SoftwareApplication", publisher, sameAs: ["https://claude.ai/directory/connectors/inwitness"],
+            "@type": "SoftwareApplication", publisher, sameAs: ["https://claude.ai/directory/connectors/inwitness", "https://www.g2.com/products/inwitness/reviews"],
           }));
         }
       }

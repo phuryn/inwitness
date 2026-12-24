@@ -16,7 +16,8 @@ describe("public processing disclosures", () => {
       // Chromium records this generated anchor as a field rectangle in the printed PDF.
       .replace('export const FIELD_ANCHOR_PREFIX = "https://field.invalid/";', "")
       .replace('if (clientId === "https://chatgpt.com/oauth/client.json") return "ChatGPT";', "")
-      .replace('export const claudeDirectoryListingUrl = "https://claude.ai/directory/connectors/inwitness";', "");
+      .replace('export const claudeDirectoryListingUrl = "https://claude.ai/directory/connectors/inwitness";', "")
+      .replace('const g2ListingUrl = "https://www.g2.com/products/inwitness/reviews";', "");
     const externalHosts = [...new Set([...requestSource.matchAll(/https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/giu)].map((match) => match[1]))]
       .filter((host) => host !== "inwitness.app").sort();
     const hostProviders = {
@@ -87,6 +88,7 @@ describe("public processing disclosures", () => {
     expect(t("privacy.clerkCookies")).toMatch(/When you sign up, Clerk may run a Cloudflare Turnstile check.*IP address and browser signals.*people from bots/u);
     expect(t("privacy.clerkCookies")).toMatch(/fraud-protection script.*device and browser signals/u);
     expect(t("privacy.clerkCookies")).toMatch(/two-step verification.*backup codes/u);
+    expect(t("privacy.clerkCookies")).toMatch(/__clerk_handshake.*__clerk_redirect_count.*two seconds/u);
     expect(t("privacy.cloudflareCookies")).toContain("Cloudflare provides DNS only for inwitness.app");
   });
 
