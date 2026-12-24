@@ -76,7 +76,19 @@ test("P5 public pages share the site footer, use no browser storage and lead to 
         expect(head).toContain('<meta name="twitter:card" content="summary_large_image"');
         expect(html).toMatch(/<html[^>]+lang="en"/);
         const schema = html.match(/<script[^>]+type="application\/ld\+json"[^>]*>([^<]+)<\/script>/)?.[1];
-        expect(JSON.parse(schema ?? "null")?.["@graph"]).toContainEqual(expect.objectContaining({ "@type": "WebPage", url: canonical }));
+        const graph = JSON.parse(schema ?? "null")?.["@graph"];
+        expect(graph).toContainEqual(expect.objectContaining({ "@type": "WebPage", url: canonical }));
+        if (path === "/") {
+          const publisher = { "@id": "https://inwitness.app/#organization" };
+          expect(graph).toContainEqual(expect.objectContaining({
+            ...publisher, "@type": "Organization", name: "HURYN Sp. z o.o.", email: "contact@inwitness.app",
+            sameAs: ["https://github.com/phuryn/inwitness"],
+          }));
+          expect(graph).toContainEqual(expect.objectContaining({ "@type": "WebSite", publisher }));
+          expect(graph).toContainEqual(expect.objectContaining({
+            "@type": "SoftwareApplication", publisher, sameAs: ["https://claude.ai/directory/connectors/inwitness"],
+          }));
+        }
       }
       await expect(isolated.getByRole("heading", { name: heading, exact: true })).toBeVisible();
       expect(await storage(isolated)).toEqual({ local: [], session: [], databases: [] });

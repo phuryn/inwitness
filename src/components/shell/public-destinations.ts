@@ -50,3 +50,4 @@ export const compactFooterLinks = {
 } as const;
 
 export const statusDestination = status;
+export const githubDestination = github;

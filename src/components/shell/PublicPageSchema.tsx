@@ -1,16 +1,24 @@
 import { t } from "@/i18n";
+import { githubDestination } from "@/components/shell/public-destinations";
+import { claudeDirectoryListingUrl } from "@/lib/guide-paths";
 import { productionSite, type PublicPath } from "@/lib/public-metadata";
 
 export function PublicPageSchema({ path, name }: { path: PublicPath; name: string }) {
   const url = productionSite + path;
   const website = { "@id": productionSite + "/#website" };
+  const publisher = { "@id": productionSite + "/#organization" };
   const page = { "@type": "WebPage", url, name, inLanguage: "en", isPartOf: website };
   const graph = path === "/" ? [
-    { ...website, "@type": "WebSite", url, name: t("app.name"), inLanguage: "en" },
+    {
+      ...publisher, "@type": "Organization", name: t("legal.companyName"), email: t("legal.contact"),
+      sameAs: [githubDestination.href],
+    },
+    { ...website, "@type": "WebSite", url, name: t("app.name"), inLanguage: "en", publisher },
     {
       "@type": "SoftwareApplication", "@id": url + "#app", name: t("app.name"), url,
       description: t("app.metaDescription"),
       offers: { "@type": "Offer", price: 0 },
+      publisher, sameAs: [claudeDirectoryListingUrl],
     },
     page,
   ] : [page];

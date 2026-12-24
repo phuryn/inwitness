@@ -1586,6 +1586,7 @@ export const en = {
   "legal.mailRetention": "Postmark keeps message content, including attachments, and individual message activity and metadata for 45 days by default. It keeps records of hard bounces and spam complaints indefinitely to suppress future delivery to those addresses. Copies already held by Postmark follow its retention when a workspace closes.",
   "legal.company": "HURYN Sp. z o.o., ul. Hoża 29, 00-521 Warszawa, Poland. KRS 0000893173, NIP PL7011027727, REGON 388627882.",
   "legal.contact": "contact@inwitness.app",
+  "legal.companyName": "HURYN Sp. z o.o.",
   "privacy.title": "Privacy policy",
   "privacy.description": "What Inwitness handles when you send, sign or receive an agreement, which providers process it and how to exercise your privacy rights.",
   "privacy.lastUpdated": "Last updated 24 Dec 2026",

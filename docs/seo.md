@@ -6,7 +6,7 @@ Next serves titles and descriptions from the English translation file. The index
 
 | Route | Intended discovery | Metadata data source |
 |---|---|---|
-| `/` | Indexable on production | Product title and description, WebSite and SoftwareApplication data |
+| `/` | Indexable on production | Product title and description; Organization (the publisher, with the GitHub repository), WebSite and SoftwareApplication (with the Claude directory listing) data |
 | `/privacy`, `/terms`, `/dpa`, `/sub-processors`, `/how-signing-works`, `/for-signers`, `/the-law`, `/try` | Indexable on production | Page-specific title, description and WebPage data |
 | `/pricing` | Indexable on production and included in the sitemap | Pricing title, description and WebPage data with canonical URL `https://inwitness.app/pricing` |
 | `/guides`, `/guides/[slug]` | Indexable on production | The guide registry supplies each title and summary for page and share metadata |
