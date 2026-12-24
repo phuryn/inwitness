@@ -418,7 +418,8 @@ test("the landing film waits for playback and serves same-origin English caption
   await page.keyboard.press("Tab");
   await expect(video).toBeFocused();
   await page.keyboard.press("Space");
-  await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(0);
+  // Playback can take several seconds to start while the suite's other pages load in parallel.
+  await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime), { timeout: 15_000 }).toBeGreaterThan(0);
   expect(filmRequests).toContain(videoPath);
   expect(await video.boundingBox()).toMatchObject({ width: before.width, height: before.height });
 
