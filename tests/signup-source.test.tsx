@@ -102,7 +102,7 @@ it.each([{}, { redirect_url: "/agreements/new" }])(
   },
 );
 
-it.each(["sign_up_fallback_redirect_url", "sign_up_force_redirect_url", "after_sign_up_url"])(
+it.each(["sign_up_fallback_redirect_url", "sign_up_force_redirect_url"])(
   "leaves Clerk's %s in charge and only drops the campaign", async (key) => {
     requestHeaders.mockResolvedValue(new Headers({ referer: "https://directory.example.test/" }));
     const expected = `/sign-up?${key}=%2Fagreements%2Fnew`;

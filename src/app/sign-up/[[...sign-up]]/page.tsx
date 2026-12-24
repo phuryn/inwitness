@@ -17,9 +17,9 @@ export default async function SignUpPage({ params, searchParams }: PageProps<"/s
   // Clerk carries redirect_url through verification and OAuth. Establish it on
   // the entry page only, leaving Clerk's own continuation and return URLs alone.
   if (!route["sign-up"]?.length) {
-    // Any return URL Clerk already carries (redirect_url, its fallback and force
-    // variants, or the legacy after_sign_* names) wins over attribution.
-    const clerkReturn = Object.keys(query).some((key) => /(?:^|_)redirect_url$|^after_sign_(?:in|up)_url$/u.test(key));
+    // Any return URL Clerk already carries (redirect_url or its fallback and
+    // force variants) wins over attribution.
+    const clerkReturn = Object.keys(query).some((key) => /(?:^|_)redirect_url$/u.test(key));
     const source = clerkReturn ? "direct" : signupSource(query.utm_source, (await headers()).get("referer"));
     if (source !== "direct" || query.utm_source !== undefined) {
       const continuation = new URLSearchParams();
