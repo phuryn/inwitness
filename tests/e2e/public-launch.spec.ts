@@ -95,7 +95,7 @@ test("P5 public pages share the site footer, use no browser storage and lead to 
           const video = { "@id": "https://inwitness.app/#demo-film" };
           expect(graph).toContainEqual({
             ...video, "@type": "VideoObject", name: "Inwitness: free e-signature for small organizations",
-            description: "An 80-second tour of Inwitness: upload a PDF or Word file, add who signs, send it, and everyone gets the sealed PDF with a certificate. You can also ask Claude to write and send an agreement. Free for your whole organization, 500 agreements a month.",
+            description: "An 80-second tour of Inwitness: upload a PDF or Word file, add who signs, send it, and everyone gets the sealed PDF with a certificate. You can also ask Claude to write and send an agreement. Free for your whole organization.",
             thumbnailUrl: "https://inwitness.app/films/inwitness-demo-poster.jpg",
             contentUrl: "https://inwitness.app/films/inwitness-demo.mp4",
             uploadDate: "2026-12-24", duration: "PT1M20S", inLanguage: "en", publisher,
@@ -165,7 +165,7 @@ test("P5 public pages share the site footer, use no browser storage and lead to 
   await expect(page.locator("#pricing").getByText("500 agreements a month, 50 a day", { exact: true })).toBeVisible();
   const hero = page.getByRole("region", { name: "Inwitness: free e-signature for small organizations" });
   await expect(hero.getByText("Free for your whole organization: 500 agreements a month, 50 a day. No credit card.")).toBeVisible();
-  await expect(hero.getByText("Inwitness uses Google only to let you sign in.")).toBeVisible();
+  await expect(hero.getByText("Inwitness uses your Google account only to let you sign in.")).toBeVisible();
   await expect(page.locator('meta[property="og:image"]')).toHaveAttribute("content", "https://inwitness.app/social-image.png");
   expect((await page.request.get("/social-image.png")).headers()["content-type"]).toContain("image/png");
   expect((await page.request.get("/sign-up")).headers()["x-robots-tag"]).toBe("noindex, nofollow");

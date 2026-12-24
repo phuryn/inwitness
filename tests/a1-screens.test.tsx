@@ -167,7 +167,7 @@ describe("Stage A1 screens", () => {
     const hero = within(screen.getByRole("region", { name: /free e-signature/ }));
     const pricing = within(screen.getByRole("region", { name: "Free for your whole organization" }));
     const allowance = hero.getByText("Free for your whole organization: 487 agreements a month, 42 a day. No credit card.");
-    const google = hero.getByText("Inwitness uses Google only to let you sign in.");
+    const google = hero.getByText("Inwitness uses your Google account only to let you sign in.");
     const assistants = within(screen.getByRole("region", { name: "Send from Claude" }));
     expect(assistants.getByRole("link", { name: "Add Inwitness to Claude" })).toHaveAttribute("href", "https://claude.ai/directory/connectors/inwitness");
     const lead = hero.getByText(/Send PDFs and Word documents for signature/);
