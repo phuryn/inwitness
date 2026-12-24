@@ -1,6 +1,6 @@
 # Inwitness in the ChatGPT plugin directory
 
-**21 Dec 2026. Version 1.0.0 rejected by OpenAI and not published** (guideline 1.4: the reviewer account's sign-in asked for an emailed code); resubmission waits for the reviewer account fix below. The ZIP includes the production walkthrough video link. For any later submission, the tool metadata and privacy notice must be on production before the directory scan.
+**24 Dec 2026. Version 1.0.0 resubmitted and in review.** OpenAI rejected the first submission on 21 Dec (guideline 1.4: the reviewer account's sign-in asked for an emailed code). The reviewer account now bypasses Clerk's Device Trust, the MCP rescan found nothing, and the same package went back as a new draft. The ZIP includes the production walkthrough video link. For any later submission, the tool metadata and privacy notice must be on production before the directory scan.
 
 | Listing field | Value |
 | --- | --- |
