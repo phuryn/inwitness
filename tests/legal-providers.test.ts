@@ -17,7 +17,7 @@ describe("public processing disclosures", () => {
       .replace('export const FIELD_ANCHOR_PREFIX = "https://field.invalid/";', "")
       .replace('if (clientId === "https://chatgpt.com/oauth/client.json") return "ChatGPT";', "")
       .replace('export const claudeDirectoryListingUrl = "https://claude.ai/directory/connectors/inwitness";', "")
-      .replace('const g2ListingUrl = "https://www.g2.com/products/inwitness/reviews";', "");
+      .replace(/const directoryListingUrls = \[[^\]]*\];/u, "");
     const externalHosts = [...new Set([...requestSource.matchAll(/https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/giu)].map((match) => match[1]))]
       .filter((host) => host !== "inwitness.app").sort();
     const hostProviders = {
