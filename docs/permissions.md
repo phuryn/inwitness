@@ -50,6 +50,8 @@ The member signing action supplies the resolved signing name and email to the se
 
 Every `public` table has RLS with zero policies. The browser roles and PUBLIC have no grants on the app's tables or functions. The server credential bypasses RLS, so app guards, SQL predicates and composite keys enforce tenant scope. The catalog integration suite checks grants, RLS, the private bucket and actual Data API refusals.
 
+Sign-up totals are operator data without workspace or member identifiers. Only the server role can select, insert or update `signup_source_counts`. The workspace provisioning RPC increments a total in the same transaction as the first recorded workspace creation. Members and agents have no endpoint for reading or changing the totals.
+
 The app server holds no direct `DELETE` grant on agreements or documents. The two erasure RPCs are the app's delete paths for those records and enforce their rules inside the database transaction. These erasure and report functions run as security definer.
 
 | Security definer function | Why it runs with the owner's privileges |

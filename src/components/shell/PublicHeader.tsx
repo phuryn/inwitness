@@ -22,18 +22,18 @@ function NavigationLinks({ pathname }: { pathname: string }) {
   });
 }
 
-function AccountLinks({ signedIn, sheet = false }: { signedIn: boolean; sheet?: boolean }) {
+function AccountLinks({ signedIn, sheet = false, signupHref }: { signedIn: boolean; sheet?: boolean; signupHref: string }) {
   if (signedIn) {
     const label = sheet ? "public.nav.openAgreements" : "public.nav.agreementsCompact";
     return <PageLink href="/agreements" fullPage className="hb-btn hb-btn-primary">{t(label)}</PageLink>;
   }
   return <>
     <PageLink href="/sign-in" prefetch={false} className="hb-site-nav-link hb-site-sign-in">{t("public.nav.signIn")}</PageLink>
-    <PageLink href="/sign-up" prefetch={false} className="hb-btn hb-btn-primary">{t("public.nav.startFree")}</PageLink>
+    <PageLink href={signupHref} prefetch={false} className="hb-btn hb-btn-primary">{t("public.nav.startFree")}</PageLink>
   </>;
 }
 
-export function PublicHeader() {
+export function PublicHeader({ signupHref = "/sign-up" }: { signupHref?: string }) {
   const pathname = usePathname();
   const signedIn = useLikelySignedIn();
   const [open, setOpen] = useState(false);
@@ -66,7 +66,7 @@ export function PublicHeader() {
       </nav>
       <div className="hb-site-actions">
         <ThemeToggle className="hb-site-icon hb-site-theme" />
-        <AccountLinks signedIn={signedIn} />
+        <AccountLinks signedIn={signedIn} signupHref={signupHref} />
         <button ref={trigger} type="button" className="hb-btn hb-btn-icon hb-site-icon hb-site-menu-trigger"
           aria-label={t("public.nav.menu")} aria-haspopup="dialog" aria-expanded={open} aria-controls={menuId}
           onClick={showMenu}>
@@ -94,7 +94,7 @@ export function PublicHeader() {
         <ul role="list"><NavigationLinks pathname={pathname} /></ul>
       </nav>
       <ThemeToggle labelled className="hb-site-icon hb-site-menu-theme" />
-      <div className="hb-site-menu-account"><AccountLinks signedIn={signedIn} sheet /></div>
+      <div className="hb-site-menu-account"><AccountLinks signedIn={signedIn} signupHref={signupHref} sheet /></div>
     </dialog>
   </header>;
 }

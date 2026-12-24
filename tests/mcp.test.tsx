@@ -380,7 +380,7 @@ it("provisions a missing workspace for a member with sending permission", async 
   expect(result.structuredContent).toEqual({ agreements: [] });
   expect(mocks.organization).toHaveBeenCalledExactlyOnceWith({ organizationId: "org_example" });
   expect(mocks.ensureWorkspace).toHaveBeenCalledExactlyOnceWith({
-    p_clerk_org_id: "org_example", p_created_by: "user_creator",
+    p_clerk_org_id: "org_example", p_created_by: "user_creator", p_signup_source: "agent",
   });
   expect(mocks.budget.mock.calls.map(([name, args]) => [name, args.p_scope])).toEqual([
     ["spend_mcp_budget", "admission"], ["spend_mcp_budget", "actor"], ["spend_mcp_budget", "workspace"],

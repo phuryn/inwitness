@@ -32,8 +32,8 @@ export function LandingPictureFigure({ id }: { id: LandingPictureId }) {
   </figure>;
 }
 
-export function StartFree({ arrow = false }: { arrow?: boolean }) {
-  return <Link href="/sign-up" prefetch={false} className="hb-btn hb-btn-primary">
+export function StartFree({ arrow = false, signupHref = "/sign-up" }: { arrow?: boolean; signupHref?: string }) {
+  return <Link href={signupHref} prefetch={false} className="hb-btn hb-btn-primary">
     {t("landing.hero.primaryCta")}{arrow && <Icon name="arrowRight" />}
   </Link>;
 }
@@ -96,13 +96,13 @@ export function LawDetails({ standalone = false }: { standalone?: boolean }) {
   </>;
 }
 
-export function PricingPlan({ limits }: { limits?: AgreementLimits }) {
+export function PricingPlan({ limits, signupHref }: { limits?: AgreementLimits; signupHref?: string }) {
   return <div className="hb-card hb-cols-2 hb-landing-plan">
     <div className="hb-stack-sm">
       <p className="hb-landing-price">{t("landing.pricing.price")}</p>
       <p className="hb-strong">{limits ? t("landing.pricing.limits", limits) : t("landing.pricing.shared")}</p>
       <p>{t("landing.pricing.colleagues")}</p>
-      <div className="hb-row"><StartFree arrow /></div>
+      <div className="hb-row"><StartFree arrow signupHref={signupHref} /></div>
     </div>
     <ul className="hb-landing-list" role="list">
       {planFeatures.map((id) => <li key={id}><Icon name="check" />{t(`landing.pricing.feature.${id}`)}</li>)}

@@ -355,14 +355,14 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
     const promotion = "Send a document free";
     const emailHelp = "Lost this page? Open your completion email for a copy.";
     const completed = show("token", false, "completed");
-    expect.soft(screen.queryByRole("link", { name: promotion })).toHaveAttribute("href", "/sign-up");
+    expect.soft(screen.queryByRole("link", { name: promotion })).toHaveAttribute("href", "/sign-up?utm_source=signed");
     await screen.findByRole("link", { name: /^Signed PDF$/ });
     expect.soft([...completed.container.querySelectorAll("a[data-next-link]")].map((link) => link.getAttribute("href"))).toEqual([]);
     expect.soft(screen.queryByText(emailHelp)).toBeVisible();
     expect.soft(screen.queryByRole("link", { name: "Send your own documents with Inwitness" })).not.toBeInTheDocument();
     completed.unmount();
     const waiting = show("token", false, "waiting");
-    expect.soft(screen.queryByRole("link", { name: promotion })).toHaveAttribute("href", "/sign-up");
+    expect.soft(screen.queryByRole("link", { name: promotion })).toHaveAttribute("href", "/sign-up?utm_source=signed");
     expect.soft([...waiting.container.querySelectorAll("a[data-next-link]")].map((link) => link.getAttribute("href"))).toEqual([]);
     expect(screen.queryByText(emailHelp)).not.toBeInTheDocument();
     waiting.unmount();

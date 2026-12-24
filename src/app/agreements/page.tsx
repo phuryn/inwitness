@@ -7,6 +7,7 @@ import { PendingOrganizationNotice } from "@/components/auth/PendingOrganization
 import { MemberLoading } from "@/components/shell/MemberLoading";
 import { t } from "@/i18n";
 import { requireMemberPage } from "@/lib/auth/require-member";
+import { normalizeSignupSource, signupReturnPath } from "@/lib/auth/signup-source";
 import { listFolders } from "@/lib/data/real/library";
 import { readSetupProgress, readWorkspaceUsage } from "@/lib/data/real/workspace-settings";
 
@@ -33,10 +34,13 @@ function AgreementsShellFallback() {
   );
 }
 
-async function AuthenticatedAgreementsPage({ everyone = false, firstRun = false }: { everyone?: boolean; firstRun?: boolean }) {
-  const ctx = await requireMemberPage(everyone ? "/agreements?view=everyone" : "/agreements", "agreements:read");
+async function AuthenticatedAgreementsPage({ everyone = false, firstRun = false, signupSource }: {
+  everyone?: boolean; firstRun?: boolean; signupSource?: string;
+}) {
+  const returnPath = everyone ? "/agreements?view=everyone" : signupReturnPath(signupSource ?? "direct");
+  const ctx = await requireMemberPage(returnPath, "agreements:read", { signupSource });
   if (ctx.state === "pending-organization") {
-    return <PendingOrganizationNotice limitReached={ctx.limitReached} />;
+    return <PendingOrganizationNotice limitReached={ctx.limitReached} returnPath={signupReturnPath(signupSource ?? "direct")} />;
   }
   if (everyone && !ctx.capabilities["agreements:read_all"]) notFound();
   const [folders, usage] = await Promise.all([
@@ -55,14 +59,14 @@ async function AuthenticatedAgreementsPage({ everyone = false, firstRun = false 
   );
 }
 
-type AgreementsPageProps = { searchParams: Promise<{ view?: string | string[] }> };
+type AgreementsPageProps = { searchParams: Promise<{ view?: string | string[]; signup_source?: string | string[] }> };
 
 export default async function AgreementsPage({ searchParams }: AgreementsPageProps) {
-  const { view } = await searchParams;
+  const { view, signup_source } = await searchParams;
   if ((Array.isArray(view) ? view[0] : view) === "everyone") return AuthenticatedAgreementsPage({ everyone: true });
   return (
     <Suspense fallback={<AgreementsShellFallback />}>
-      <AuthenticatedAgreementsPage firstRun={!view} />
+      <AuthenticatedAgreementsPage firstRun={!view} signupSource={normalizeSignupSource(signup_source)} />
     </Suspense>
   );
 }

@@ -168,6 +168,25 @@ test("the sub-processors page shows the provider table and links to the privacy 
   await expect(page.getByText(/openid, email, profile/)).toBeVisible();
 });
 
+test("an attributed landing or pricing visit carries its source into Clerk without browser tracking storage", async ({ page }) => {
+  for (const [path, referer, source] of [
+    ["/?utm_source=fixture-newsletter", "https://search.example.test/search?q=private", "fixture-newsletter"],
+    ["/pricing", "https://directory.example.test/path?private=1", "directory.example.test"],
+  ]) {
+    await page.goto(path, { referer });
+    const links = page.locator('a[href^="/sign-up"]');
+    expect(await links.count()).toBeGreaterThan(1);
+    for (const href of await links.evaluateAll((elements) => elements.map((element) => element.getAttribute("href")))) {
+      expect(href).toBe(`/sign-up?utm_source=${source}`);
+    }
+    expect(await storage(page)).toEqual({ local: [], session: [], databases: [] });
+    expect((await page.context().cookies(page.url())).every(({ name }) => essentialCookies.test(name))).toBe(true);
+  }
+  await page.getByRole("main").getByRole("link", { name: "Start free" }).click();
+  await expect(page).toHaveURL((url) => url.pathname === "/sign-up" && url.searchParams.get("redirect_url") === "/agreements?signup_source=directory.example.test");
+  await expect(page.locator(".cl-formFieldInput__firstName")).toBeVisible();
+});
+
 async function expectGuidePicturePopup(page: Page, picture: Locator, expectedCrop?: string) {
   const image = picture.getByRole("img");
   await image.scrollIntoViewIfNeeded();

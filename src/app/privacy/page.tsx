@@ -38,7 +38,7 @@ export default function PrivacyPage() {
     <LegalSection heading="privacy.signersHeading" paragraphs={["privacy.invitation", "privacy.signing"]} />
     <LegalSection heading="privacy.copiesHeading" paragraphs={["privacy.copies", "privacy.copyDelivery"]} />
     <LegalSection heading="privacy.abuseHeading" paragraphs={["privacy.report", "privacy.abuse"]} />
-    <LegalSection heading="privacy.visitorsHeading" paragraphs={["privacy.visitors", "privacy.support"]} />
+    <LegalSection heading="privacy.visitorsHeading" paragraphs={["privacy.visitors", "privacy.signupCounts", "privacy.support"]} />
     <LegalSection heading="privacy.basesHeading" paragraphs={[
       "privacy.contractBasis", "privacy.securityBasis", "privacy.evidenceBasis", "privacy.legalBasis",
     ]} />

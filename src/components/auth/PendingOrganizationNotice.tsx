@@ -12,7 +12,7 @@ import { clerkAppearance } from "@/lib/auth/clerk-appearance";
  * Shown when a signed-in user's Clerk session is pending (missing an active
  * organization). Refuses plainly without looping back to /sign-in.
  */
-export function PendingOrganizationNotice({ limitReached = false }: { limitReached?: boolean }) {
+export function PendingOrganizationNotice({ limitReached = false, returnPath = "/agreements" }: { limitReached?: boolean; returnPath?: string }) {
   return (
     <div className="hb-quiet">
       <header className="hb-quiet-top">
@@ -31,13 +31,13 @@ export function PendingOrganizationNotice({ limitReached = false }: { limitReach
             <OrganizationSwitcher
               hidePersonal
               appearance={clerkAppearance}
-              afterCreateOrganizationUrl="/agreements"
-              afterSelectOrganizationUrl="/agreements"
+              afterCreateOrganizationUrl={returnPath}
+              afterSelectOrganizationUrl={returnPath}
             />
           </div>
           <div className="hb-row">
-            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Full navigation re-verifies the session after org selection. */}
-            <a href="/agreements" className="hb-btn hb-btn-primary">
+            {/* Full navigation re-verifies the session after organization selection. */}
+            <a href={returnPath} className="hb-btn hb-btn-primary">
               {t("auth.pendingOrg.signInAgain")}
             </a>
             <Link href="/" className="hb-btn hb-btn-secondary">

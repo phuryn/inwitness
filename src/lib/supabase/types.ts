@@ -360,6 +360,7 @@ export type Database = {
   };
   public: {
     Tables: {
+      signup_source_counts: Table<{ day: string; source: string; count: number }>;
       mcp_document_renders: Table<McpDocumentRenderRow>;
       mcp_send_requests: Table<{
         workspace_id: string; member_id: string; request_id: string; intent_hash: string;
@@ -769,7 +770,7 @@ export type Database = {
         Returns: boolean;
       };
       ensure_workspace: {
-        Args: { p_clerk_org_id: string; p_created_by?: string | null };
+        Args: { p_clerk_org_id: string; p_created_by?: string | null; p_signup_source?: string | null };
         Returns: WorkspaceRow;
       };
       ensure_workspace_member: {

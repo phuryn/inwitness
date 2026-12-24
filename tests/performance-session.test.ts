@@ -91,7 +91,7 @@ it("ensures only the rows missing from the session lookup", async () => {
   rpc.mockResolvedValueOnce({ data: workspace }).mockResolvedValueOnce({ data: member });
   await expect(verifySession()).resolves.toMatchObject({ memberId: "member" });
   expect(rpc.mock.calls.map(([name]) => name)).toEqual(["ensure_workspace", "ensure_workspace_member"]);
-  expect(rpc).toHaveBeenNthCalledWith(1, "ensure_workspace", { p_clerk_org_id: "org_1", p_created_by: "user_creator" });
+  expect(rpc).toHaveBeenNthCalledWith(1, "ensure_workspace", { p_clerk_org_id: "org_1", p_created_by: "user_creator", p_signup_source: "direct" });
 });
 
 it("reports the workspace creation cap without provisioning a membership", async () => {
@@ -103,8 +103,23 @@ it("reports the workspace creation cap without provisioning a membership", async
     kind: "pending-organization", clerkUserId: "user_creator", limitReached: true,
   });
   expect(rpc).toHaveBeenCalledExactlyOnceWith("ensure_workspace", {
-    p_clerk_org_id: "org_limit", p_created_by: "user_creator",
+    p_clerk_org_id: "org_limit", p_created_by: "user_creator", p_signup_source: "direct",
   });
+});
+
+it.each([["signed", "signed"], ["person@example.test", "direct"]])("passes a validated signup source %s only on workspace creation", async (source, expected) => {
+  const orgId = `org_source${expected}`;
+  arrange("user_creator", orgId);
+  lookup.mockResolvedValueOnce({ data: null });
+  getOrganization.mockResolvedValueOnce({ createdBy: "user_creator" });
+  rpc.mockResolvedValueOnce({ data: workspace }).mockResolvedValueOnce({ data: member });
+  await expect(verifySession(source)).resolves.toMatchObject({ memberId: "member" });
+  expect(rpc).toHaveBeenNthCalledWith(1, "ensure_workspace", {
+    p_clerk_org_id: orgId, p_created_by: "user_creator", p_signup_source: expected,
+  });
+  rpc.mockClear();
+  await expect(verifySession(source)).resolves.toMatchObject({ memberId: "member" });
+  expect(rpc).not.toHaveBeenCalled();
 });
 
 it("shares Clerk profile lookups until the 60-second expiry and refreshes both names", async () => {

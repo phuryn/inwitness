@@ -35,9 +35,9 @@ export type MemberPageContext =
 export async function requireMemberPage(
   returnPath: string,
   permission: Permission = "agreements:read",
-  options?: { hideFromNonMembers: boolean },
+  options?: { hideFromNonMembers?: boolean; signupSource?: string },
 ): Promise<MemberPageContext> {
-  const session = await verifySession();
+  const session = await (options?.signupSource ? verifySession(options.signupSource) : verifySession());
   if (options?.hideFromNonMembers && (session.kind !== "active" || !hasPermission(session.orgRole, permission))) {
     notFound();
   }
