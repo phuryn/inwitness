@@ -92,6 +92,17 @@ test("P5 public pages share the site footer, use no browser storage and lead to 
               "https://www.softwareadvice.com/product/830809-Inwitness/",
             ],
           }));
+          const video = { "@id": "https://inwitness.app/#demo-film" };
+          expect(graph).toContainEqual({
+            ...video, "@type": "VideoObject", name: "Inwitness: free e-signature for small organizations",
+            description: "An 80-second tour of Inwitness: upload a PDF or Word file, add who signs, send it, and everyone gets the sealed PDF with a certificate. You can also ask Claude to write and send an agreement. Free for your whole organization, 500 agreements a month.",
+            thumbnailUrl: "https://inwitness.app/films/inwitness-demo-poster.jpg",
+            contentUrl: "https://inwitness.app/films/inwitness-demo.mp4",
+            uploadDate: "2026-12-24", duration: "PT1M20S", inLanguage: "en", publisher,
+          });
+          expect(graph).toContainEqual(expect.objectContaining({ "@type": "WebPage", url: canonical, video }));
+        } else {
+          expect(graph).not.toContainEqual(expect.objectContaining({ "@type": "VideoObject" }));
         }
       }
       await expect(isolated.getByRole("heading", { name: heading, exact: true })).toBeVisible();
@@ -119,6 +130,12 @@ test("P5 public pages share the site footer, use no browser storage and lead to 
           await isolated.evaluate(() => document.fonts.ready);
           expect(await isolated.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()!.width);
           await isolated.screenshot({ path: join(directory, `${name}-${page.viewportSize()!.width}-${colorScheme}.png`), animations: "disabled" });
+          if (path === "/") {
+            await isolated.locator("#demo-film").screenshot({
+              path: join(directory, `landing-film-${page.viewportSize()!.width}-${colorScheme}.png`), animations: "disabled",
+            });
+            await isolated.evaluate(() => window.scrollTo(0, 0));
+          }
         }
       }
     } finally { await context.close(); }
@@ -330,6 +347,7 @@ test("landing sections stay in place and the public header fits at 320 pixels", 
   await page.goto("/");
   const sections = [
     ["hero", "Inwitness: free e-signature for small organizations"],
+    ["demo-film", "Watch Inwitness in action"],
     ["signer-journey", "What your signer sees"],
     ["sending", "How sending works"],
     ["assistants", "Send from Claude"],
@@ -340,6 +358,8 @@ test("landing sections stay in place and the public header fits at 320 pixels", 
     ["faq", "Frequently asked questions"],
     ["start", "Send your first agreement"],
   ] as const;
+  expect(await page.locator(".hb-landing > section").evaluateAll((elements) => elements.map(({ id }) => id)))
+    .toEqual(sections.map(([id]) => id));
   for (const [anchor, heading] of sections) {
     await expect(page.getByRole("region", { name: heading, exact: true })).toHaveAttribute("id", anchor);
   }
@@ -358,6 +378,65 @@ test("landing sections stay in place and the public header fits at 320 pixels", 
   }
   await page.getByRole("link", { name: "Try signing yourself", exact: true }).click();
   await expect(page).toHaveURL(/\/try$/);
+});
+
+test("the landing film waits for playback and serves same-origin English captions", async ({ page }) => {
+  const posterPath = "/films/inwitness-demo-poster.jpg";
+  const videoPath = "/films/inwitness-demo.mp4";
+  const captionsPath = "/films/inwitness-demo.en.vtt";
+  const filmRequests: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith("/films/")) filmRequests.push(pathname);
+  });
+  const [poster] = await Promise.all([
+    page.waitForResponse((response) => new URL(response.url()).pathname === posterPath),
+    page.goto("/"),
+  ]);
+  expect(poster.status()).toBe(200);
+  expect(poster.headers()["content-type"]).toMatch(/^image\/jpeg\b/u);
+
+  const video = page.locator("#demo-film video");
+  await expect(video).toBeVisible();
+  await expect(video).toHaveAccessibleName("Watch Inwitness in action");
+  await expect(video).toHaveAttribute("controls", "");
+  await expect(video).toHaveAttribute("preload", "none");
+  await expect(video).toHaveAttribute("poster", posterPath);
+  await expect(video).toHaveAttribute("playsinline", "");
+  await expect(video).not.toHaveAttribute("autoplay");
+  await expect(video).not.toHaveAttribute("muted");
+  await expect(video).not.toHaveAttribute("loop");
+  await expect(video.locator("source[type='video/mp4']")).toHaveAttribute("src", videoPath);
+  const captions = video.locator("track[kind='captions'][srclang='en'][label='English']");
+  await expect(captions).toHaveAttribute("src", captionsPath);
+  await expect(captions).not.toHaveAttribute("default");
+  const before = (await video.boundingBox())!;
+  expect(before.width / before.height).toBeCloseTo(16 / 9, 2);
+  expect(filmRequests).toEqual([posterPath]);
+
+  await page.getByRole("link", { name: "Try signing yourself", exact: true }).focus();
+  await page.keyboard.press("Tab");
+  await expect(video).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(0);
+  expect(filmRequests).toContain(videoPath);
+  expect(await video.boundingBox()).toMatchObject({ width: before.width, height: before.height });
+
+  const [vtt] = await Promise.all([
+    page.waitForResponse((response) => new URL(response.url()).pathname === captionsPath),
+    captions.evaluate((element: HTMLTrackElement) => { element.track.mode = "showing"; }),
+  ]);
+  expect(vtt.status()).toBe(200);
+  expect(vtt.headers()["content-type"]).toMatch(/^text\/vtt\b/u);
+  expect(vtt.headers()["content-security-policy"]).toBeUndefined();
+  await expect.poll(() => captions.evaluate((element: HTMLTrackElement) => element.track.cues?.length)).toBe(22);
+
+  const range = await page.request.get(videoPath, { headers: { Range: "bytes=0-1" }, maxRedirects: 0 });
+  expect(range.status()).toBe(206);
+  expect(range.headers()["content-type"]).toMatch(/^video\/mp4\b/u);
+  expect(range.headers()["content-range"]).toMatch(/^bytes 0-1\/\d+$/u);
+  expect(range.headers()["content-security-policy"]).toBeUndefined();
+  expect((await range.body()).length).toBe(2);
 });
 
 test("the phone menu opens, holds focus and scroll, and closes by mouse, keyboard and navigation", async ({ page }) => {

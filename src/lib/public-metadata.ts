@@ -4,9 +4,15 @@ import type { guidePath, guidesIndex } from "@/lib/guide-paths";
 
 export const productionSite = "https://inwitness.app";
 
+export const demoFilm = {
+  src: "/films/inwitness-demo.mp4",
+  poster: "/films/inwitness-demo-poster.jpg",
+  captions: "/films/inwitness-demo.en.vtt",
+};
+
 // Content revision dates for the public pages. Update a date with its page copy.
 export const publicPages = {
-  "/": "2026-12-13",
+  "/": "2026-12-24",
   "/privacy": "2026-12-24",
   "/terms": "2026-12-12",
   "/dpa": "2026-12-12",

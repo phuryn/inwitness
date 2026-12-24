@@ -22,6 +22,7 @@ Railway runs `web`, the private `gotenberg` service and the email-drain cron in 
 | Route | Behavior and check |
 |---|---|
 | `/`, `/privacy`, `/terms`, `/dpa`, `/how-signing-works` | Public. The member-home button uses Clerk's client activity cookie for its label. |
+| `/films/inwitness-demo.mp4`, `/films/inwitness-demo-poster.jpg`, `/films/inwitness-demo.en.vtt` | Public home page film, poster and English captions. Next.js serves these static files directly. |
 | `/guides`, `/guides/[slug]` | Public member help in the shared public shell. The registry drives the index, guide metadata and sitemap. Unknown guide slugs return 404. |
 | `/sub-processors` | Public provider list shared with the privacy policy. |
 | `/for-signers`, `/the-law`, `/pricing` | Public pages that share the landing page's signing steps, legal explanation and free-plan details. |

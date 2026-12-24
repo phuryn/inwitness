@@ -1,7 +1,7 @@
 import { t } from "@/i18n";
 import { githubDestination } from "@/components/shell/public-destinations";
 import { claudeDirectoryListingUrl } from "@/lib/guide-paths";
-import { productionSite, type PublicPath } from "@/lib/public-metadata";
+import { demoFilm, productionSite, type PublicPath } from "@/lib/public-metadata";
 
 // Public listings that describe the product, for the application's sameAs.
 const directoryListingUrls = [
@@ -16,6 +16,7 @@ export function PublicPageSchema({ path, name }: { path: PublicPath; name: strin
   const website = { "@id": productionSite + "/#website" };
   const publisher = { "@id": productionSite + "/#organization" };
   const page = { "@type": "WebPage", url, name, inLanguage: "en", isPartOf: website };
+  const video = { "@id": productionSite + "/#demo-film" };
   const graph = path === "/" ? [
     {
       ...publisher, "@type": "Organization", name: t("legal.companyName"), email: t("legal.contact"),
@@ -28,7 +29,13 @@ export function PublicPageSchema({ path, name }: { path: PublicPath; name: strin
       offers: { "@type": "Offer", price: 0 },
       publisher, sameAs: [claudeDirectoryListingUrl, ...directoryListingUrls],
     },
-    page,
+    {
+      ...video, "@type": "VideoObject", name: t("landing.hero.heading"),
+      description: t("landing.film.description"), thumbnailUrl: productionSite + demoFilm.poster,
+      contentUrl: productionSite + demoFilm.src, uploadDate: "2026-12-24", duration: "PT1M20S",
+      inLanguage: "en", publisher,
+    },
+    { ...page, video },
   ] : [page];
   return <script type="application/ld+json" dangerouslySetInnerHTML={{
     __html: JSON.stringify({ "@context": "https://schema.org", "@graph": graph }).replace(/</g, "\\u003c"),

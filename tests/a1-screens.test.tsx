@@ -147,7 +147,8 @@ describe("Stage A1 screens", () => {
       })
     ).toBeInTheDocument();
     expect(within(screen.getByRole("main")).getAllByRole("heading", { level: 2 }).map((node) => node.textContent)).toEqual([
-      "What your signer sees", "How sending works", "Send from Claude", "Proof you can check", "Electronic signatures and the law",
+      "Watch Inwitness in action", "What your signer sees", "How sending works", "Send from Claude",
+      "Proof you can check", "Electronic signatures and the law",
       "Free for your whole organization", "EU document storage and preparation",
       "Frequently asked questions", "Send your first agreement",
     ]);
@@ -201,6 +202,32 @@ describe("Stage A1 screens", () => {
     expect(pricing.getByRole("link", { name: "See pricing details" })).toHaveAttribute("href", "/pricing");
     expect(screen.getAllByRole("link", { name: "How signing works" }).every((link) =>
       link.getAttribute("href") === "/how-signing-works")).toBe(true);
+  });
+
+  it("renders the self-hosted film and links it from the landing schema", () => {
+    const { container } = render(<Landing upload={{ megabytes: 18, pages: 500 }} />);
+    const film = screen.getByRole("region", { name: "Watch Inwitness in action" });
+    const player = film.querySelector("video");
+    expect(player).toHaveAccessibleName("Watch Inwitness in action");
+    expect(player).toHaveAttribute("controls");
+    expect(player).toHaveAttribute("preload", "none");
+    expect(player).toHaveAttribute("playsinline");
+    const posterPath = "/films/inwitness-demo-poster.jpg";
+    const videoPath = "/films/inwitness-demo.mp4";
+    expect(player).toHaveAttribute("poster", posterPath);
+    expect(player?.querySelector('source[type="video/mp4"]')).toHaveAttribute("src", videoPath);
+    expect(player?.querySelector('track[kind="captions"][srclang="en"]'))
+      .toHaveAttribute("src", "/films/inwitness-demo.en.vtt");
+
+    const { "@graph": graph } = JSON.parse(container.querySelector('main > script[type="application/ld+json"]')!.textContent!);
+    const video = { "@id": "https://inwitness.app/#demo-film" };
+    expect(graph).toContainEqual({
+      ...video, "@type": "VideoObject", name: "Inwitness: free e-signature for small organizations",
+      description: t("landing.film.description"), thumbnailUrl: "https://inwitness.app" + posterPath,
+      contentUrl: "https://inwitness.app" + videoPath, uploadDate: "2026-12-24", duration: "PT1M20S",
+      inLanguage: "en", publisher: { "@id": "https://inwitness.app/#organization" },
+    });
+    expect(graph).toContainEqual(expect.objectContaining({ "@type": "WebPage", url: "https://inwitness.app/", video }));
   });
 
   it("uses the hero allowance fallback when the limit settings are incomplete", () => {

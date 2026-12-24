@@ -45,7 +45,8 @@ describe("proxy matcher", () => {
   it("keeps the landing pictures and other public assets out of Clerk", () => {
     const pictures = readdirSync("public/guide-pictures").map((file) => `/guide-pictures/${file}`);
     for (const path of ["/landing/pic-01-hero-seal-light@2x.webp", "/samples/certificate-preview.webp",
-      "/brand/inwitness-mark.svg", ...pictures]) {
+      "/brand/inwitness-mark.svg", "/films/inwitness-demo.mp4", "/films/inwitness-demo-poster.jpg",
+      "/films/inwitness-demo.en.vtt", ...pictures]) {
       expect(runsProxy(path), path).toBe(false);
     }
   });

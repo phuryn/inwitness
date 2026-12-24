@@ -108,6 +108,7 @@
   --hb-main-max:1200px;
   --hb-prose-max:680px;
   --hb-hero-max:640px;
+  --hb-video-ratio:16 / 9;
   --hb-landing-sample-max:248px;
   --hb-landing-price-size:64px;
   --hb-landing-closing-bg:var(--hb-color-ink);

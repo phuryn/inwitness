@@ -9,6 +9,7 @@ import { joinNames, t } from "@/i18n";
 import { mcpFaqCapabilities } from "@/i18n/en";
 import { claudeDirectoryListingUrl, connectGuidePath } from "@/lib/guide-paths";
 import type { AgreementLimits } from "@/lib/data/real/public-agreement-limits";
+import { demoFilm } from "@/lib/public-metadata";
 import { LandingPictureFigure, LawDetails, PricingPlan, SignerJourneyDetails, StartFree, StepHeading } from "./landing-content";
 import { landingPictures } from "./landing-pictures";
 
@@ -66,6 +67,22 @@ function Hero({ limits, signupHref }: { limits?: AgreementLimits; signupHref?: s
           </figure>
         </div>
       )}
+    </div>
+  </section>;
+}
+
+function DemoFilm() {
+  return <section id="demo-film" className="hb-landing-band" aria-labelledby="demo-film-heading">
+    <div className="hb-landing-inner hb-landing-section hb-landing-film">
+      <div className="hb-stack-sm">
+        <h2 id="demo-film-heading" className="hb-landing-title">{t("landing.film.heading")}</h2>
+        <p className="hb-landing-intro">{t("landing.film.intro")}</p>
+      </div>
+      <video className="hb-video-frame" aria-labelledby="demo-film-heading" controls preload="none" playsInline
+        poster={demoFilm.poster}>
+        <source src={demoFilm.src} type="video/mp4" />
+        <track kind="captions" src={demoFilm.captions} srcLang="en" label={t("landing.film.captions")} />
+      </video>
     </div>
   </section>;
 }
@@ -219,6 +236,7 @@ export function Landing({ daily, monthly, upload, signupHref }: { daily?: number
     <PublicPageSchema path="/" name={t("landing.hero.title")} />
     <div className="hb-landing">
       <Hero limits={limits} signupHref={signupHref} />
+      <DemoFilm />
       <LandingSection id="signer-journey" heading={t("landing.signer.heading")}><SignerJourneyDetails /></LandingSection>
       <Sending signupHref={signupHref} />
       <Assistants />
