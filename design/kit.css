@@ -590,7 +590,8 @@ input.hb-switch:checked::before{left:auto;right:var(--hb-space-0);background:var
 .hb-placed-field-content>.hb-fbox-chip>span{padding-inline:calc(var(--hb-space-1) * var(--hb-pdf-scale,1))}
 .hb-placed-field .hb-fbox-role{max-inline-size:50%;overflow:hidden}
 .hb-fbox-role>span{overflow:hidden}
-.hb-placed-field-selected{outline:var(--hb-border-strong) solid var(--hb-color-paper-accent);outline-offset:var(--hb-space-0);z-index:var(--hb-z-overlay)}
+.hb-placed-field-selected{outline:var(--hb-border-strong) solid var(--hb-color-paper-accent);outline-offset:calc(-1 * var(--hb-border-strong));z-index:var(--hb-z-overlay)}
+.hb-placed-field:focus-visible{outline-offset:calc(-1 * var(--hb-border-strong))}
 .hb-placed-field:has(>.hb-resize-handle){overflow:visible}
 .hb-placed-field:has(>.hb-resize-handle) .hb-placed-field-content>.hb-fbox-chip{margin-inline-end:calc(var(--hb-icon-sm) - var(--hb-space-1))}
 .hb-placed-field-dragging{cursor:grabbing}
@@ -600,6 +601,7 @@ button.hb-placed-field-value{pointer-events:auto}
 .hb-placed-field .hb-sig{font-size:calc(var(--hb-text-sig-sm) * var(--hb-pdf-scale,1))}
 .hb-placed-field .hb-sig.hb-sig-serif,.hb-placed-field .hb-sig.hb-sig-print{font-size:calc(var(--hb-text-lg) * var(--hb-pdf-scale,1))}
 .hb-placed-field-interactive{cursor:pointer;background:var(--hb-color-paper)}
+.hb-sign-field-preview{border-radius:var(--hb-radius-paper);border-color:transparent;background:var(--hb-sign-preview-wash);color:var(--hb-color-paper-ink);padding-inline:calc(var(--hb-space-1) * var(--hb-pdf-scale,1));pointer-events:none}
 .hb-sign-inline-field{position:absolute;z-index:var(--hb-z-overlay)}
 .hb-sign-inline-tag{position:absolute;inset:auto auto 100% 0;width:max-content;max-width:var(--hb-sign-label-room,100%);overflow-wrap:anywhere;padding:var(--hb-space-0) var(--hb-space-2);background:var(--hb-color-paper-accent);color:var(--hb-color-paper-on-accent);border-radius:var(--hb-radius-sm) var(--hb-radius-sm) 0 0;font-size:var(--hb-text-xs);line-height:var(--hb-leading-normal)}
 .hb-input.hb-sign-inline-input{position:absolute;inset:0;height:100%;min-height:0;min-width:0;padding:0 calc(var(--hb-space-2) * var(--hb-pdf-scale,1));border:var(--hb-border-strong) solid var(--hb-color-paper-accent);border-start-start-radius:0;background:var(--hb-color-paper);color:var(--hb-color-paper-ink);outline-offset:0;user-select:text}

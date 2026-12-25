@@ -267,11 +267,16 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
     await user.click(next);
     const sheet = await screen.findByRole("region", { name: "Required · Company" });
     const input = within(sheet).getByRole("textbox", { name: "Required · Company" });
+    expect(document.querySelector(".hb-sign-fields-list")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit on page: Company" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Edit on page: Job title" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Checkbox" })).toHaveAttribute("aria-pressed", "false");
     await user.type(input, "Fernhill");
     await user.click(within(sheet).getByRole("button", { name: "Next · 1 of 3" }));
     const nextSheet = await screen.findByRole("region", { name: "Required · Job title" });
     const job = within(nextSheet).getByRole("textbox", { name: "Required · Job title" });
     expect(nextSheet).toBe(sheet);
+    expect(job).toBe(input);
     expect(job).toHaveFocus();
     await user.type(job, "Owner");
     await user.click(within(nextSheet).getByRole("button", { name: "Next · 2 of 3" }));
@@ -287,6 +292,24 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
     await user.click(within(reopened).getByRole("button", { name: "Close field editor" }));
     await waitFor(() => expect(reopened).not.toHaveAttribute("role", "region"));
     expect(save).toHaveBeenLastCalledWith(access, "company", "Fernhill Studio", 3);
+    expect(screen.getByRole("button", { name: /Fernhill Studio/ })).toHaveFocus();
+  });
+
+  it("keeps the active phone preview on an optional field and returns to its row on Escape", async () => {
+    vi.stubGlobal("matchMedia", vi.fn((media: string) => ({
+      media, matches: media === "(max-width: 768px)", addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    })));
+    const { user, save } = await revisionedSigning(["company", "signature"], "text");
+    await user.click(screen.getByRole("button", { name: /Contract note \(optional\)/ }));
+    await user.keyboard("Draft");
+    const preview = document.querySelectorAll(".hb-placed-field-selected");
+    expect(preview).toHaveLength(1);
+    expect(preview[0]).toHaveTextContent("Draft");
+    expect(preview[0]).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByRole("button", { name: "Signature" })).toBeEnabled();
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: /Contract note \(optional\)/ })).toHaveFocus();
+    expect(save).not.toHaveBeenCalled();
   });
 
   it("requires a date, then saves the native date input in ISO format", async () => {

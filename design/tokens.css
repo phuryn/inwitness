@@ -94,6 +94,7 @@
   --hb-sign-pad-initials-h:88px;
   --hb-sign-preview-ratio:340 / 126;
   --hb-sign-sheet-space:calc(var(--hb-control-h) * 4 + var(--hb-space-6));
+  --hb-sign-preview-wash:color-mix(in srgb,var(--hb-color-paper-accent) 15%,var(--hb-color-paper));
   --hb-menu-min-w:240px;
   --hb-switch-w:40px;
   --hb-switch-h:24px;

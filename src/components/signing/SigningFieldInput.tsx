@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore, type FocusEvent, type Ref } from "react";
+import { useLayoutEffect, useState, useSyncExternalStore, type FocusEvent, type Ref } from "react";
 import { Icon } from "@/components/ui/Icon";
 import type { AgreementField, FieldType } from "@/lib/data";
 import { t } from "@/i18n";
@@ -20,11 +20,16 @@ export function useSigningPhoneLayout() {
 }
 
 export function useSigningKeyboardInset(active: boolean) {
-  const [inset, setInset] = useState(0);
-  useEffect(() => {
+  const [bounds, setBounds] = useState({ inset: 0, top: 0, height: 0 });
+  useLayoutEffect(() => {
     const viewport = window.visualViewport;
     if (!active || !viewport) return;
-    const measure = () => setInset(Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop));
+    const measure = () => {
+      const { offsetTop: top, height } = viewport;
+      const inset = Math.max(0, window.innerHeight - height - top);
+      setBounds((prev) => prev.inset === inset && prev.top === top && prev.height === height
+        ? prev : { inset, top, height });
+    };
     measure();
     viewport.addEventListener("resize", measure);
     viewport.addEventListener("scroll", measure);
@@ -35,7 +40,7 @@ export function useSigningKeyboardInset(active: boolean) {
       window.removeEventListener("resize", measure);
     };
   }, [active]);
-  return active ? inset : 0;
+  return bounds;
 }
 
 export function isSigningTextField(type: FieldType) {
@@ -72,6 +77,7 @@ export function SigningFieldInput({ id, field, value, error, inputRef, busy, inl
       id={id}
       type={field.type === "date" ? "date" : "text"}
       className={`hb-input ${inlineSize === undefined ? "hb-sign-sheet-input" : "hb-sign-inline-input"}`}
+      placeholder={inlineSize === undefined && field.type !== "date" ? t("sign.typeHere") : undefined}
       style={inlineSize === undefined ? undefined : { fontSize: `${inlineSize}px` }}
       value={value}
       required={field.required}

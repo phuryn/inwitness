@@ -352,6 +352,8 @@ The desktop input occupies the existing PDF rectangle and uses the field’s bas
 
 The phone sheet uses the signing breakpoint at 768 px and shares the bottom bar’s Next action and remaining count. The labelled region leaves the PDF scrollable. The highlighted field stays above the sheet, which follows the visual viewport’s keyboard inset. `--hb-sign-sheet-space` adds room to scroll the last fields into view. The sheet uses the theme’s raised surface and the kit input at the larger text size.
 
+While the sheet is open, the page lists give way to a single focused input. The PDF’s `hb-sign-field-preview` shows the draft in paper ink on a light wash of the paper accent. Its tighter corners distinguish it from the editable control. The preview stays out of the accessibility tree because the sheet already identifies the field and value. Closing the sheet restores the touch-sized rows. On both the signer’s PDF and the field editor, the selected outline sits inside the field so it leaves printed labels clear even on a scaled page.
+
 ### Adopt your signature
 
 | Signer’s job | Screen | Question | Action |

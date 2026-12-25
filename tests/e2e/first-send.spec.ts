@@ -13,6 +13,7 @@ import { formatDate, formatDateTime, t } from "@/i18n";
 import { isPlausibleSignerToken, SIGNER_TOKEN_BYTES } from "@/lib/auth/signer-token";
 import { assertPinnedSupabaseHost } from "../../scripts/target-pins.mjs";
 import { captureBrandMenu, productLogo } from "./brand-menu";
+import { expectPhoneField, simulateSigningKeyboard } from "./signing-sheet";
 
 // Wait for development reads and actions to settle. The title paint checks keep their own ceilings.
 const expect = playwrightExpect.configure({ timeout: 15_000 });
@@ -454,37 +455,6 @@ async function consent(page: Page) {
   await expect(page.locator(".hb-bottombar").getByRole("button", { name: /^Next ·|^Finish$/u })).toBeVisible();
 }
 
-async function simulateSigningKeyboard(page: Page, inset: number) {
-  await page.evaluate((height) => {
-    const viewport = window.visualViewport!;
-    Object.defineProperty(viewport, "height", { configurable: true, value: viewport.height - height });
-    const keyboard = document.createElement("div");
-    keyboard.id = "signing-keyboard-fixture";
-    keyboard.setAttribute("aria-hidden", "true");
-    keyboard.style.cssText = `position:fixed;inset:auto 0 0;height:${height}px;z-index:var(--hb-z-dialog);display:grid;align-content:space-evenly;padding:var(--hb-space-2);background:var(--hb-color-desk);border-top:var(--hb-border) solid var(--hb-color-line);pointer-events:none`;
-    for (const keys of [[..."qwertyuiop"], [..."asdfghjkl"], [..."zxcvbnm"], ["123", "space", "return"]]) {
-      const row = document.createElement("div");
-      row.style.cssText = "display:flex;justify-content:center;gap:var(--hb-space-1)";
-      for (const key of keys) {
-        const label = document.createElement("span");
-        label.textContent = key;
-        label.style.cssText = "display:grid;place-items:center;min-width:var(--hb-space-6);height:var(--hb-control-h);padding-inline:var(--hb-space-1);background:var(--hb-color-raised);color:var(--hb-color-ink);border:var(--hb-border) solid var(--hb-color-line);border-radius:var(--hb-radius-btn)";
-        if (key === "space") label.style.width = "40%";
-        row.appendChild(label);
-      }
-      keyboard.appendChild(row);
-    }
-    document.body.appendChild(keyboard);
-    viewport.dispatchEvent(new Event("resize"));
-  }, inset);
-  return () => page.evaluate(() => {
-    document.getElementById("signing-keyboard-fixture")?.remove();
-    const viewport = window.visualViewport!;
-    Reflect.deleteProperty(viewport, "height");
-    viewport.dispatchEvent(new Event("resize"));
-  });
-}
-
 const adoptionDialog = (page: Page) => page.getByRole("dialog", { name: "Adopt your signature" });
 
 async function confirmTyped(page: Page) {
@@ -887,21 +857,13 @@ test("j-first-send and j-phone: sends, signs and serves one canonical PDF across
         await expect(textInput).toBeFocused();
         const inset = 252;
         dismissKeyboard = await simulateSigningKeyboard(unauthenticated, inset);
-        await expect(unauthenticated.getByRole("region", { name: "Required · Text" })).toContainText("Next");
+        await expectPhoneField(unauthenticated, "Required · Text");
         await unauthenticated.keyboard.type("Approved by QA");
         await tap(signingBar.getByRole("button", { name: /^Next ·/ }));
         await expect(jobInput).toBeFocused();
         await unauthenticated.keyboard.type("Owner");
         const sheet = unauthenticated.getByRole("region", { name: "Required · Job title" });
-        await expect.poll(async () => {
-          const box = (await sheet.boundingBox())!;
-          return box.y + box.height;
-        }).toBeCloseTo(844 - inset);
-        await expect.poll(async () => {
-          const box = (await jobField.boundingBox())!;
-          const sheetBox = (await sheet.boundingBox())!;
-          return box.y >= 0 && box.y + box.height <= sheetBox.y + 1;
-        }).toBe(true);
+        await expectPhoneField(unauthenticated, "Required · Job title");
         if (cCaptures) await captureBothThemes(unauthenticated, "phone-sheet-keyboard-simulated", cCaptures, false);
         await tap(signingBar.getByRole("button", { name: /^Next ·/ }));
         await expect(sheet).toBeHidden();

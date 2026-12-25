@@ -1,11 +1,105 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { t } from "../../src/i18n";
 import { demoFields } from "../../src/lib/data/sample/demo-signature-layout.mjs";
+import { expectPhoneField, simulateSigningKeyboard } from "./signing-sheet";
 
 const sourcePath = "/samples/website-redesign-fernhill-demo.pdf";
+const standardFontDataUrl = join(process.cwd(), "node_modules/pdfjs-dist/standard_fonts") + "/";
+
+async function expectClearLabel(page: Page, field: typeof demoFields.name, label: string) {
+  // Use the printed label's baseline and font descent in PDF points. The demo
+  // layout identifies the correct column even when two labels are identical.
+  const loading = getDocument({
+    data: new Uint8Array(await readFile(join(process.cwd(), "public", sourcePath))),
+    standardFontDataUrl, useSystemFonts: false,
+  });
+  try {
+    const pdf = await (await loading.promise).getPage(field.page);
+    const { items, styles } = await pdf.getTextContent();
+    const text = items.filter((item) => "str" in item).find((item) =>
+      item.str === label && item.transform[4] >= field.x && item.transform[4] < field.x + field.width)!;
+    expect(text).toBeDefined();
+    const labelBottom = text.transform[5] + styles[text.fontName].descent * text.height;
+    const ring = await page.locator(".hb-pdf-overlay .hb-placed-field-selected").evaluate((element) => {
+      const sheet = element.closest(".hb-pdf-page-box")!;
+      const style = getComputedStyle(element);
+      return {
+        scale: Number(getComputedStyle(sheet).getPropertyValue("--hb-pdf-scale")),
+        top: element.getBoundingClientRect().top - sheet.getBoundingClientRect().top,
+        extent: parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset),
+        style: style.outlineStyle,
+      };
+    });
+    const height = pdf.getViewport({ scale: 1 }).height;
+    expect(ring.style).toBe("solid");
+    expect(ring.top).toBeCloseTo((height - field.y - field.height) * ring.scale, 1);
+    expect(ring.top - Math.max(0, ring.extent)).toBeGreaterThanOrEqual((height - labelBottom) * ring.scale);
+  } finally {
+    await loading.destroy();
+  }
+}
+
+test("the signing field stays clear of the label and the phone editor replaces the page list", async ({ page }) => {
+  await page.goto("/try");
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  const list = page.locator(".hb-sign-fields-list");
+  const row = list.locator("button.hb-fbox").first();
+  const next = page.locator(".hb-bottombar .hb-btn-primary");
+  await expect(row).toBeEnabled();
+  await expectClearLabel(page, demoFields.name, "Full name");
+  const phone = page.viewportSize()!.width <= 768;
+  if (phone) {
+    // At document bubble time React has handled the click, but the browser
+    // hasn't returned from the gesture or run a deferred focus callback.
+    await page.evaluate(() => document.addEventListener("click", () => {
+      document.body.dataset.focusedOnClick = String(document.activeElement?.matches(".hb-sign-sheet-input"));
+    }, { once: true }));
+  }
+  await row.click();
+  const input = page.getByRole("textbox", { name: "Required · Full name" });
+  await expect(input).toBeFocused();
+  if (!phone) {
+    await expect(list).toBeVisible();
+    await expect(page.locator(".hb-sign-inline-field input")).toBeFocused();
+    await expect(page.locator(".hb-sign-entry-sheet")).toHaveCount(0);
+    return;
+  }
+  await expect(page.locator("body")).toHaveAttribute("data-focused-on-click", "true");
+  await expect(input).toHaveAttribute("placeholder", "Type here");
+  await expectPhoneField(page, "Required · Full name");
+  await expectClearLabel(page, demoFields.name, "Full name");
+  await input.fill("Mila Avery");
+  await expect(page.locator(".hb-sign-field-preview")).toHaveText("Mila Avery");
+  await page.getByRole("button", { name: "Close field editor" }).click();
+  await expect(row).toBeFocused();
+  await expect(row).toBeInViewport();
+  await expect(row).toContainText("Mila Avery");
+  await page.getByRole("button", { name: "Edit on page: Full name" }).click();
+  await expectPhoneField(page, "Required · Full name");
+  const dismiss = await simulateSigningKeyboard(page, 315);
+  await expectPhoneField(page, "Required · Full name");
+  const editor = await input.elementHandle();
+  await next.click();
+  await expectPhoneField(page, "Required · Company");
+  expect(await editor!.evaluate((element) => element === document.activeElement)).toBe(true);
+  await expectClearLabel(page, demoFields.company, "Company");
+  await dismiss();
+  await expectPhoneField(page, "Required · Company");
+  await page.keyboard.type("Cedar Grove Studio");
+  await next.click();
+  const signature = page.getByRole("dialog", { name: "Adopt your signature" });
+  await expect(signature).toBeVisible();
+  await expect(page.locator(".hb-sign-entry-sheet")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(signature).toBeHidden();
+  await expect(list.getByText("Cedar Grove Studio")).toBeVisible();
+  await expect(list.getByRole("button", { name: /Tap to sign/ })).toBeInViewport();
+  await expectClearLabel(page, demoFields.visitorSignature, "Signature");
+});
 
 for (const mode of ["typed", "drawn"] as const) {
   test(`the public signing demo downloads the visitor's ${mode} signature without sending entries`, async ({ context, page, baseURL }) => {
@@ -96,7 +190,7 @@ for (const mode of ["typed", "drawn"] as const) {
     const loading = getDocument({
       data: new Uint8Array(bytes),
       useSystemFonts: false,
-      standardFontDataUrl: join(process.cwd(), "node_modules/pdfjs-dist/standard_fonts") + "/",
+      standardFontDataUrl,
     });
     try {
       const pdf = await loading.promise;

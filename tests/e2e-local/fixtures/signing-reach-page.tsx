@@ -7,7 +7,7 @@ import { AgreementsList } from "@/components/agreements/AgreementsList";
 import { EmailPreviewWorkbench } from "@/components/email/EmailPreviewWorkbench";
 import { AppShell } from "@/components/shell/AppShell";
 import { SigningExperience } from "@/components/signing/SigningExperience";
-import { DataProvider, type Agreement, type AgreementSigner, type Member, type Organization, type SigningSession } from "@/lib/data";
+import { DataProvider, type Agreement, type AgreementSigner, type Member, type Organization, type SigningRepository, type SigningSession } from "@/lib/data";
 import { createRealDataStore } from "@/lib/data/real/store";
 
 const member: Member = {
@@ -68,6 +68,18 @@ const completed = {
 const consent: SigningSession = {
   agreement: parallel, signer: jonas, organization, myFields: [], otherCommittedFields: [], restoredDraftFields: false,
 };
+const fields: SigningSession = {
+  ...consent, signer: { ...jonas, consentedAt: openedAt },
+  myFields: [
+    { id: "company", signerId: jonas.id, type: "company", required: true,
+      rect: { page: 1, x: 56, y: 120, width: 210, height: 24 } },
+    { id: "job", signerId: jonas.id, type: "job_title", required: true,
+      rect: { page: 2, x: 56, y: 250, width: 210, height: 24 } },
+    { id: "signature", signerId: jonas.id, type: "signature", required: true,
+      rect: { page: 2, x: 56, y: 185, width: 210, height: 46 } },
+  ],
+};
+const saveFieldValue: SigningRepository["saveFieldValue"] = async (_, fieldId, value) => ({ fieldId, value });
 const done: SigningSession = {
   ...consent, agreement: completed, signer: completed.signers[0], hasCertificate: true,
   downloadUrl: "/download/fixture",
@@ -97,6 +109,7 @@ export default function SigningReachFixture() {
       },
       signing: {
         ...base.signing, getDocumentBytes: documentBytes, recordOpened: async () => undefined,
+        saveFieldValue, getTypingStyles: undefined,
         recordConsent: async () => ({ ...consent, signer: { ...jonas, consentedAt: openedAt } }),
         completeSigning: async () => done,
       },
@@ -111,9 +124,9 @@ export default function SigningReachFixture() {
           <AgreementsList member={member} organization={organization} view="waiting" query="" counts={counts}
             onSelectView={() => undefined} onQueryChange={() => undefined} agreements={[parallel, ordered, recent]} />
         </AppShell>
-      ) : screen === "consent" || screen === "done" || screen === "legacy" ? (
+      ) : screen === "consent" || screen === "done" || screen === "legacy" || screen === "fields" ? (
         <SigningExperience access={params.has("member") ? { kind: "member", agreementId: parallel.id } : { kind: "token", token: "fixture" }}
-          initialSession={screen === "consent" ? consent : { ...done, hasCertificate: screen !== "legacy" }} />
+          initialSession={screen === "fields" ? fields : screen === "consent" ? consent : { ...done, hasCertificate: screen !== "legacy" }} />
       ) : <AgreementDetailView agreementId={detail.agreement.id} initial={detail} folders={[]} />}
     </DataProvider>
   );

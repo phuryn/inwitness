@@ -1138,6 +1138,7 @@ export const en = {
   "sign.fieldRequiredLabel": "Required · {label}",
   "sign.fieldOptionalLabel": "Optional · {label}",
   "sign.editFieldOnPage": "Edit on page: {label}",
+  "sign.typeHere": "Type here",
   "sign.closeFieldEditor": "Close field editor",
   "sign.fieldNext": "Next",
   "sign.fieldDialogRequiredError": "Enter a value for {label}.",
@@ -1177,7 +1178,7 @@ export const en = {
   "sign.help.body1":
     "This personal link went straight to your email address — no account, password, or access code is required.",
   "sign.help.body2":
-    "Use Next field to step through every required field. If you close this tab before pressing Finish, reopen your signing link to continue.",
+    "Use Next to step through the required fields. On a phone, type at the bottom of the screen. Close the field editor to see the list again. If you close this tab before pressing Finish, reopen your signing link to continue.",
   "sign.help.body3":
     "Once everyone has signed, every signer and copy recipient receives the signed PDF by email.",
 
@@ -1508,7 +1509,7 @@ export const en = {
   "landing.signer.consent.heading": "Agree to sign electronically",
   "landing.signer.consent.body": "Review what Inwitness records and agree to sign electronically.",
   "landing.signer.fields.heading": "Review the PDF and fill in fields",
-  "landing.signer.fields.body": "Next guides the signer through the required fields.",
+  "landing.signer.fields.body": "Next guides the signer through the required fields. On a phone, type at the bottom of the screen. The highlight on the PDF shows where the text goes.",
   "landing.signer.signature.heading": "Draw or type a signature",
   "landing.signer.signature.body": "Draw with a finger, pen or mouse, or choose a handwriting style.",
   "landing.signer.finish.heading": "Finish signing",

@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { withLocalPreviewApp } from "./local-preview-app";
+import { expectPhoneField, simulateSigningKeyboard } from "../e2e/signing-sheet";
 
 const junk = "If a signer can't find the email, ask them to check their junk folder.";
 const hint = "Signing link not opened yet. A reminder may land in junk too, so ask Jonas directly.";
@@ -99,6 +100,25 @@ test("signer reach and reminder screens at phone and desktop widths in both them
           await expect(page.getByText(/Inwitness records when the signing page is opened/)).toBeVisible();
           await capture("privacy-signing-visit");
           if (width === 390) {
+            await screen("fields");
+            const lists = page.locator(".hb-sign-fields-list");
+            await expect(lists).toHaveCount(2);
+            await lists.first().getByRole("button", { name: "Next field: Company" }).click();
+            const dismiss = await simulateSigningKeyboard(page, 315);
+            await expectPhoneField(page, "Required · Company");
+            await page.keyboard.type("Maple Studio");
+            await page.keyboard.press("Enter");
+            await expectPhoneField(page, "Required · Job title");
+            await expect(page.locator(".hb-sign-page-card").nth(1).locator(".hb-sign-field-preview")).toBeVisible();
+            await page.keyboard.type("Owner");
+            await page.getByRole("button", { name: "Next · 2 of 3" }).click();
+            await dismiss();
+            await expect(page.getByRole("dialog", { name: "Adopt your signature" })).toBeVisible();
+            await expect(page.locator(".hb-sign-entry-sheet")).toHaveCount(0);
+            await expect(lists).toHaveCount(2);
+            await page.keyboard.press("Escape");
+            await expect(lists.last().getByRole("button", { name: /Tap to sign/ })).toBeInViewport();
+
             for (const narrow of [320, 360]) {
               await page.setViewportSize({ width: narrow, height: 844 });
               await screen("list");

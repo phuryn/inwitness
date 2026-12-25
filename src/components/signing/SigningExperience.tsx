@@ -3,6 +3,7 @@
 import { completionFileHref, completionFileName } from "@/lib/data/completion-files";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent } from "react";
+import { flushSync } from "react-dom";
 import {
   PdfPageCanvas,
   type PdfLoadStatus,
@@ -208,7 +209,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const phone = useSigningPhoneLayout();
   const phoneSheet = phone && editing !== null;
-  const keyboardInset = useSigningKeyboardInset(phoneSheet);
+  const viewport = useSigningKeyboardInset(phoneSheet);
 
   const [pageMetrics, setPageMetrics] = useState<
     Record<number, { size: PdfPageSize; scale: number }>
@@ -229,6 +230,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
   const editorId = useId();
   const editorLabelId = `${editorId}-label`;
   const editingId = editing?.field.id;
+  const editingPage = editing?.field.rect.page;
 
   useLayoutEffect(() => {
     if (editingId) {
@@ -241,22 +243,33 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
       input?.focus({ preventScroll: true });
     } else if (restoreFocus.current) {
       const target = restoreFocus.current;
-      const control = "fieldId" in target ? textBoxRefs.current.get(target.fieldId) :
-        bottomBar.current?.querySelector<HTMLButtonElement>(".hb-btn-primary");
+      const control = "primary" in target ? bottomBar.current?.querySelector<HTMLButtonElement>(".hb-btn-primary")
+        : phone ? fieldCardRefs.current.get(target.fieldId)?.querySelector<HTMLButtonElement>(".hb-fbox")
+        : textBoxRefs.current.get(target.fieldId);
+      if (phone && "fieldId" in target) control?.scrollIntoView?.({ block: "center", behavior: "instant" });
       control?.focus({ preventScroll: true });
       restoreFocus.current = null;
     }
   }, [editingId, phone]);
 
-  useEffect(() => {
-    if (!phoneSheet || !editingId) return;
-    const box = textBoxRefs.current.get(editingId)?.getBoundingClientRect();
-    const sheetTop = bottomBar.current?.getBoundingClientRect().top;
-    const viewportTop = window.visualViewport?.offsetTop ?? 0;
-    if (box && sheetTop !== undefined && (box.bottom > sheetTop || box.top < viewportTop)) {
-      window.scrollBy({ top: (box.top + box.bottom - sheetTop - viewportTop) / 2, behavior: "instant" });
-    }
-  }, [editingId, keyboardInset, phoneSheet]);
+  useLayoutEffect(() => {
+    if (!phoneSheet || !editingId || !editingPage || !pageMetrics[editingPage]) return;
+    // Measure after the lists collapse and the PDF has its real scale. The
+    // visual viewport may also pan when the keyboard opens on a phone.
+    const field = textBoxRefs.current.get(editingId);
+    const sheet = bottomBar.current;
+    if (!field || !sheet) return;
+    const center = () => {
+      const box = field.getBoundingClientRect();
+      const top = (box.top + box.bottom - sheet.getBoundingClientRect().top - viewport.top) / 2;
+      if (Math.abs(top) >= 1) window.scrollBy({ top, behavior: "instant" });
+    };
+    center();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(center);
+    observer.observe(sheet);
+    return () => observer.disconnect();
+  }, [editingId, editingPage, pageMetrics, phoneSheet, viewport]);
 
   const consentHeadingId = useId();
   const consentHelpId = useId();
@@ -488,13 +501,14 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
     }
   }
 
-  function scrollToPageAndForceRender(pageNum: number) {
+  function scrollToPageAndForceRender(pageNum: number, scroll = true) {
     setForcedPages((prev) => {
       if (prev.has(pageNum)) return prev;
       const next = new Set(prev);
       next.add(pageNum);
       return next;
     });
+    if (!scroll) return;
     const section = pageSectionRefs.current.get(pageNum);
     if (section && typeof section.scrollIntoView === "function") {
       section.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -542,7 +556,9 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
     }
 
     setActiveFieldId(field.id);
-    if (field.type !== "checkbox") {
+    // The sheet positions its own field after layout. Scrolling here would
+    // use the old list heights and move the document twice.
+    if (field.type !== "checkbox" && !phoneSheet && !(phone && isSigningTextField(field.type))) {
       const cardEl = textBoxRefs.current.get(field.id) ?? fieldCardRefs.current.get(field.id);
       if (cardEl && typeof cardEl.scrollIntoView === "function") {
         cardEl.scrollIntoView({ behavior: phone ? "instant" : "smooth", block: "center" });
@@ -556,7 +572,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
     if (!isPageReady(field.rect.page)) {
       if (keepPhoneEditor && isSigningTextField(field.type)) {
         pendingActivateRef.current = null;
-        scrollToPageAndForceRender(field.rect.page);
+        scrollToPageAndForceRender(field.rect.page, false);
         activateReadyField(field);
         return;
       }
@@ -578,8 +594,11 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
     if (!session || busy) return;
     if (toggle && field.type === "checkbox") {
       void handleToggleCheckbox(field, session);
+    } else if (phone && (isSigningTextField(field.type) || (demo && field.type === "signature"))) {
+      // Commit the sheet and focus its input before the tap handler returns.
+      flushSync(() => focusAndActivateField(field));
     } else {
-      void focusAndActivateField(field);
+      focusAndActivateField(field);
     }
   }
 
@@ -663,7 +682,9 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
     const updated = await persistEditor(editing, destination === "advance");
     if (!updated || version !== editDestinationVersion.current) return;
     if (destination === "blur" || destination === "close") {
-      if (destination === "close") restoreFocus.current = { fieldId: editing.field.id };
+      if (destination === "close" || (phone && document.activeElement === document.body)) {
+        restoreFocus.current = { fieldId: editing.field.id };
+      }
       setEditing(null);
       return;
     }
@@ -677,6 +698,9 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
     } else if (typeof destination === "object" && destination.toggle && target.type === "checkbox") {
       void handleToggleCheckbox(target, updated);
     } else {
+      if (phone && (target.type === "signature" || target.type === "initials")) {
+        restoreFocus.current = { fieldId: target.id };
+      }
       focusAndActivateField(target, keepPhoneEditor);
     }
   }
@@ -811,6 +835,9 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
     remainingFields.find((f) => f.id === activeFieldId) ??
     remainingFields[0] ??
     null;
+  // A deferred render would lose the user gesture needed to open the keyboard.
+  const phoneTextPage = phone && !editing && highlightedField && isSigningTextField(highlightedField.type)
+    ? highlightedField.rect.page : undefined;
   const nextFieldPosition = highlightedField
     ? manualRequiredFields.findIndex((f) => f.id === highlightedField.id) + 1
     : totalCount;
@@ -820,7 +847,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
   const editorLabel = editing ? t(editing.field.required ? "sign.fieldRequiredLabel" : "sign.fieldOptionalLabel", {
     label: signingFieldLabel(editing.field),
   }) : "";
-  const keyboardStyle = phoneSheet ? { "--hb-sign-keyboard-inset": `${keyboardInset}px` } as CSSProperties : undefined;
+  const keyboardStyle = phoneSheet ? { "--hb-sign-keyboard-inset": `${viewport.inset}px` } as CSSProperties : undefined;
   const fieldInputProps = editing ? {
     id: editorId, field: editing.field, value: editing.value, error: editing.error, busy, inputRef: editorInput,
     onChange: (value: string) => setEditing((current) => current && { ...current, value, error: undefined }),
@@ -1106,7 +1133,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                         pageNumber={pageNum}
                         fitWidth="fill"
                         lazy={pageNum > 1}
-                        forceRender={forcedPages.has(pageNum)}
+                        forceRender={forcedPages.has(pageNum) || phoneTextPage === pageNum || (phoneSheet && editingPage === pageNum)}
                         onPageRendered={handlePageRendered}
                         onStatusChange={(status) =>
                           handlePageStatusChange(pageNum, status)
@@ -1177,7 +1204,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                           );
                           const done = isFieldValueFilled(field);
                           const isEditing = editingId === field.id;
-                          const isCurrent = highlightedField?.id === field.id || isEditing;
+                          const isCurrent = phoneSheet ? isEditing : highlightedField?.id === field.id || isEditing;
                           const isReadOnly = isReadOnlySignerField(field.type);
                           const displayText = done
                             ? formatDisplayFieldValue(field)
@@ -1198,6 +1225,14 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                               if (element) textBoxRefs.current.set(field.id, element);
                               else textBoxRefs.current.delete(field.id);
                             };
+                            if (isEditing && phoneSheet) {
+                              const preview = formatDisplayFieldValue({ ...field, value: editing.value });
+                              const { fontSizePt } = computeFieldTextFit(field, editing.value);
+                              return <div key={field.id} ref={register} aria-hidden="true" style={position}
+                                className="hb-placed-field hb-placed-field-selected hb-sign-field-preview">
+                                <span style={{ fontSize: `${fontSizePt * pageInfo.scale}px` }}>{preview}</span>
+                              </div>;
+                            }
                             if (isEditing && !phone && fieldInputProps) {
                               return <div key={field.id} ref={register} className="hb-sign-inline-field"
                                 style={{ ...position, "--hb-sign-label-room": `${pageInfo.size.width * pageInfo.scale - vp.left}px` } as CSSProperties}>
@@ -1210,6 +1245,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                               className={`hb-placed-field hb-placed-field-interactive${isCurrent ? " hb-placed-field-selected" : ""}`}
                               style={position} disabled={!pageReady}
                               aria-label={t("sign.editFieldOnPage", { label: signingFieldLabel(field) })}
+                              onPointerDown={(event) => { if (phoneSheet) event.preventDefault(); }}
                               onClick={() => interactWithField(field)}>
                               <span style={fit ? { fontSize: `${fit.fontSizePt * pageInfo.scale}px` } : undefined}>
                                 {done ? displayText : signingFieldLabel(field)}
@@ -1218,10 +1254,17 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                             </button>;
                           }
 
+                          const PageField = phoneSheet && !isReadOnly ? "button" : "div";
                           return (
-                            <div
+                            <PageField
                               key={field.id}
-                              aria-hidden="true"
+                              aria-hidden={!phoneSheet}
+                              {...(PageField === "button" && {
+                                type: "button", disabled: !pageReady,
+                                "aria-label": signingFieldLabel(field),
+                                "aria-pressed": field.type === "checkbox" ? done : undefined,
+                                onPointerDown: (event) => event.preventDefault(),
+                              })}
                               data-signer={String(signer.colorSlot)}
                               className={[
                                 "hb-placed-field",
@@ -1265,7 +1308,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                               {!(done && (field.type === "signature" || field.type === "initials")) ? (
                                 <span className="hb-fbox-chip">{signer.initials}</span>
                               ) : null}
-                            </div>
+                            </PageField>
                           );
                         })}
                       </div>
@@ -1273,7 +1316,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                   </div>
 
                   {/* Accessible 44px phone-first guided fields for this page */}
-                  {myPageFields.length > 0 ? (
+                  {!phoneSheet && myPageFields.length > 0 ? (
                     <div className="hb-sign-fields-list">
                       <p className="hb-label">
                         {t("sign.pageFieldsHeading", { page: pageNum })}
@@ -1458,7 +1501,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                       : allRequiredDone
                         ? t("sign.bottomAllDone")
                         : highlightedField &&
-                            forcedPages.has(highlightedField.rect.page) &&
+                            (forcedPages.has(highlightedField.rect.page) || phoneTextPage === highlightedField.rect.page) &&
                             !isPageReady(highlightedField.rect.page)
                           ? t("sign.pageLoadingWait", {
                               page: highlightedField.rect.page,
@@ -1472,6 +1515,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
               </p>
 
               <Button variant="primary" block disabled={busy || pdf.status !== "ready" || documentFailed ||
+                (phoneTextPage !== undefined && !isPageReady(phoneTextPage)) ||
                 (editing !== null && !isPageReady(editing.field.rect.page))}
                 onPointerDown={(event) => { if (editing) event.preventDefault(); }}
                 onClick={() => {
