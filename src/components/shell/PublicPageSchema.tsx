@@ -9,6 +9,7 @@ const directoryListingUrls = [
   "https://www.capterra.com/p/10323265/Inwitness/",
   "https://www.getapp.com/all-software/a/inwitness/",
   "https://www.softwareadvice.com/product/830809-Inwitness/",
+  "https://toolradar.com/tools/inwitness",
 ];
 
 export function PublicPageSchema({ path, name }: { path: PublicPath; name: string }) {

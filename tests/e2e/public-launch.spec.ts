@@ -89,7 +89,7 @@ test("P5 public pages share the site footer, use no browser storage and lead to 
             "@type": "SoftwareApplication", publisher, sameAs: [
               "https://claude.ai/directory/connectors/inwitness", "https://www.g2.com/products/inwitness/reviews",
               "https://www.capterra.com/p/10323265/Inwitness/", "https://www.getapp.com/all-software/a/inwitness/",
-              "https://www.softwareadvice.com/product/830809-Inwitness/",
+              "https://www.softwareadvice.com/product/830809-Inwitness/", "https://toolradar.com/tools/inwitness",
             ],
           }));
           const video = { "@id": "https://inwitness.app/#demo-film" };
