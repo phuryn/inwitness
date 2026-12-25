@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 import { validateSend } from "@/lib/data/real/draft-validation";
 import { createNodePdfStampFontLoader } from "@/lib/pdf/fonts-node";
 import { planProofMarks, visualPage } from "@/lib/pdf/proof-marks";
+import { MIN_SIGNATURE_PROOF_SIZE_PT } from "@/lib/pdf/signature-layout";
 import { stampAgreementPdf } from "@/lib/pdf/stamp";
 
 const code = "AGR-7K2M-94QX";
@@ -56,14 +57,13 @@ it("stamps the dated proof mark and footer when filled fields occupy the entire 
     const page = await pdf.getPage(1);
     const items = (await page.getTextContent()).items.filter((item) => "str" in item);
     expect(items.map(({ str }) => str)).toEqual(expect.arrayContaining([signer.name, "Approved"]));
-    const mark = items.find(({ str }) => str === text);
-    expect(mark).toBeDefined();
-    expect(mark!.height).toBeCloseTo(2.5);
-    expect(mark!.transform[4]).toBe(0);
+    const proof = items.filter(({ str, transform }) => str.trim() && str !== signer.name &&
+      str !== "Approved" && !str.includes("Page") && transform[5] > 30 && transform[5] < 48);
+    expect(proof.map(({ str }) => str).filter(Boolean).join(" ")).toBe(text);
+    expect(proof.every(({ height }) => height >= MIN_SIGNATURE_PROOF_SIZE_PT)).toBe(true);
     const footer = items.find(({ str }) => str === `Signed with Inwitness · ${code} · Page 1 of 1`);
     expect(footer).toBeDefined();
-    expect(footer!.height).toBeCloseTo(3.5); // The signature's unpainted band still fits the footer.
-    expect(footer!.transform[4] + footer!.width / 2).toBeCloseTo(60, 0);
+    expect(footer!.height).toBeGreaterThan(0);
   } finally { await task.destroy(); }
 });
 
@@ -72,11 +72,14 @@ it.each([0, 90, 180, 270])("writes extractable marks and a visual-bottom footer 
   const page = source.addPage([680, 450]); // Landscape media.
   page.setCropBox(22, 38, 608, 362);
   page.setRotation(degrees(angle));
+  const view = visualPage(page);
+  const visual = { x: 12, y: 30, width: 190, height: 45 };
+  const start = view.drawPoint(visual.x, visual.y);
+  const end = view.drawPoint(visual.x + visual.width, visual.y + visual.height);
   const fields = [
     { id: "s1", type: "signature" as const, signerId: "s1", required: true,
-      rect: { page: 1, x: 23, y: 40, width: 200, height: 45 }, value: name },
-    { id: "s2", type: "initials" as const, signerId: "s2", required: true,
-      rect: { page: 1, x: 572, y: 350, width: 57, height: 37 }, value: "ZŁ" },
+      rect: { page: 1, x: Math.min(start.x, end.x), y: Math.min(start.y, end.y),
+        width: Math.abs(start.x - end.x), height: Math.abs(start.y - end.y) }, value: name },
   ];
   const bytes = await stampAgreementPdf(await source.save(), {
     code, fields, signers: fields.map(({ signerId }) => ({ id: signerId, signedAt: "2026-12-04T08:14:00Z" })),
@@ -87,15 +90,73 @@ it.each([0, 90, 180, 270])("writes extractable marks and a visual-bottom footer 
     const printed = await pdf.getPage(1);
     const viewport = printed.getViewport({ scale: 1 });
     const extracted = (await printed.getTextContent()).items.filter((item) => "str" in item);
-    expect(extracted.map(({ str }) => str)).toContain(name);
-    expect(extracted.filter(({ str }) => str === text)).toHaveLength(2);
+    const proof = extracted.find(({ str }) => str === text)!;
+    const signature = extracted.find(({ str }) => str === name)!;
+    expect(proof).toBeDefined();
+    expect(signature).toBeDefined();
+    const [markX, markY] = viewport.convertToViewportPoint(proof.transform[4], proof.transform[5]);
+    const [endX, endY] = viewport.convertToViewportPoint(proof.transform[4] + proof.transform[0],
+      proof.transform[5] + proof.transform[1]);
+    expect(endX).toBeGreaterThan(markX);
+    expect(endY).toBeCloseTo(markY);
+    expect(markX).toBeCloseTo(visual.x + 4, 0);
+    expect(markX + proof.width).toBeLessThan(visual.x + visual.width);
+    expect(viewport.height - markY).toBeGreaterThan(visual.y);
+    expect(viewport.height - markY).toBeLessThan(visual.y + 10);
+    expect(proof.height).toBeCloseTo(7.5);
+    const [, signatureY] = viewport.convertToViewportPoint(signature.transform[4], signature.transform[5]);
+    expect(signatureY).toBeLessThan(markY);
     const footer = extracted.find(({ str }) => str === `Signed with Inwitness · ${code} · Page 1 of 1`)!;
     expect(footer).toBeDefined();
     const [x, y] = viewport.convertToViewportPoint(footer.transform[4], footer.transform[5]);
     expect(x).toBeGreaterThan(0);
+    expect(x + footer.width / 2).toBeCloseTo(viewport.width / 2);
     expect(viewport.height - y).toBeGreaterThan(0);
     expect(viewport.height - y).toBeLessThan(12);
     expect(footer.height).toBeCloseTo(6.5);
+  } finally { await task.destroy(); }
+});
+
+it("keeps the full wording outside a legacy field that is too small for the floor", async () => {
+  const source = await PDFDocument.create();
+  source.addPage([420, 300]);
+  const rect = { page: 1, x: 30, y: 120, width: 48, height: 12 };
+  const bytes = await stampAgreementPdf(await source.save(), {
+    code,
+    fields: [{ id: "initials", type: "initials", signerId: "s1", required: true, rect, value: "ZA" }],
+    signers: [{ id: "s1", signedAt: "2026-12-04T08:14:00Z" }],
+  }, createNodePdfStampFontLoader());
+  const task = getDocument({ data: bytes, useSystemFonts: false });
+  try {
+    const page = await (await task.promise).getPage(1);
+    const extracted = (await page.getTextContent()).items.filter((item) => "str" in item);
+    const proof = extracted.find(({ str }) => str === text)!;
+    expect(proof).toBeDefined();
+    expect(proof.height).toBeCloseTo(MIN_SIGNATURE_PROOF_SIZE_PT);
+    expect(proof.transform[5] + proof.height).toBeLessThan(rect.y);
+    expect(extracted.find(({ str }) => str === "ZA")?.transform[5]).toBeGreaterThan(rect.y);
+  } finally { await task.destroy(); }
+});
+
+it("prints the undated audit mark inside an unsigned field", async () => {
+  const source = await PDFDocument.create();
+  source.addPage([420, 300]);
+  const rect = { page: 1, x: 30, y: 120, width: 196, height: 44 };
+  const bytes = await stampAgreementPdf(await source.save(), {
+    code,
+    fields: [{ id: "signature", type: "signature", signerId: "s1", required: true, rect, value: name }],
+    signers: [{ id: "s1" }],
+  }, createNodePdfStampFontLoader());
+  const task = getDocument({ data: bytes, useSystemFonts: false });
+  try {
+    const page = await (await task.promise).getPage(1);
+    const items = (await page.getTextContent()).items.filter((item) => "str" in item);
+    const proof = items.find(({ str }) => str === `Signed with Inwitness · ${code}`)!;
+    expect(proof).toBeDefined();
+    expect(proof.height).toBeCloseTo(7.5);
+    expect(proof.transform[4]).toBeCloseTo(rect.x + 4, 0);
+    expect(proof.transform[5]).toBeGreaterThan(rect.y);
+    expect(proof.transform[5]).toBeLessThan(rect.y + 10);
   } finally { await task.destroy(); }
 });
 

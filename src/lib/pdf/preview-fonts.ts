@@ -6,10 +6,10 @@ export async function loadSignaturePreviewFonts(style: SignatureStyle, text: str
   const bytes: Partial<PdfStampFontBytes> = {};
   let remaining = Array.from(text, (character) => character.codePointAt(0)!);
   for (const face of signatureFontOrder(style)) {
+    if (!remaining.length) break;
     bytes[face] = await loadBrowserPdfPreviewFace(face);
     const font = readOutlineFont(bytes[face]);
     remaining = remaining.filter((character) => !font.hasGlyphForCodePoint(character));
-    if (!remaining.length) break;
   }
   if (remaining.length) throw new Error("Missing signature preview glyph.");
   if (proof && !bytes.sans) bytes.sans = await loadBrowserPdfPreviewFace("sans");

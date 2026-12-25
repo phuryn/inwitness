@@ -5,6 +5,7 @@ import {
   PDFDocument,
   StandardFonts,
   clip,
+  concatTransformationMatrix,
   endPath,
   popGraphicsState,
   pushGraphicsState,
@@ -20,7 +21,6 @@ import {
   computeFieldTextFit,
   findUnsupportedPdfCharacters,
   getFieldInnerWidthPt,
-  signatureFieldBand,
   validatePrintableNameForPdf,
 } from "./fit";
 import {
@@ -29,7 +29,7 @@ import {
   type PdfStampFontBytes,
 } from "./fonts";
 import { formatStampedFieldText } from "./format";
-import { layoutSignature, readSignatureFonts } from "./signature-layout";
+import { layoutSignature, layoutSignatureProof, readSignatureFonts } from "./signature-layout";
 import { PAPER_MUTED, planProofMarks, visualPage } from "./proof-marks";
 import { strokeMarks } from "./drawn-mark";
 
@@ -149,40 +149,50 @@ export async function drawAgreementPdf(
       if (field.type === "signature" || field.type === "initials") {
         const signedAt = signer?.signedAt ?? field.filledAt;
         const rect = frame.view.visualBox(field.rect);
-        const band = signatureFieldBand(field.rect.height);
-        const writingArea = { ...field.rect, y: field.rect.y + band, height: field.rect.height - band };
         const auditMark = agreement.demo ? t("demo.pdf.signature") : t("pdf.auditMark", { code: agreement.code });
-        frame.marks.push({ rect, text: signedAt && !agreement.demo
+        const proofText = signedAt && !agreement.demo
           ? t("pdf.signedProofMark", { code: agreement.code, date: formatDateTime(signedAt, EVIDENCE_TIME_ZONE, false) })
-          : auditMark });
-        frame.occupied.push(frame.view.visualBox(writingArea));
+          : auditMark;
+        const { band, runs, box } = layoutSignatureProof(signatureFonts.sans, rect, proofText);
+        frame.occupied.push({ ...rect, y: rect.y + band, height: rect.height - band });
+        if (box) frame.occupied.push({ ...box, x: rect.x + box.x, y: rect.y + box.y });
+        else frame.marks.push({ rect, text: proofText });
+
+        // The clip is in the source page's coordinates. Paint the stamp upright in the visible frame.
+        const origin = frame.view.drawPoint(0, 0);
+        const right = frame.view.drawPoint(1, 0);
+        const up = frame.view.drawPoint(0, 1);
+        page.pushOperators(concatTransformationMatrix(
+          right.x - origin.x, right.y - origin.y, up.x - origin.x, up.y - origin.y, origin.x, origin.y,
+        ));
         if (field.value === DRAWN_FIELD_VALUE) {
           const mark = signer?.drawnAdoption?.[field.type];
           if (!mark) throw new Error("Missing committed drawing for the assigned field.");
-          drawStrokeMark(page, mark.strokes, field.rect, band);
-          continue;
-        }
-        const printable = validatePrintableNameForPdf(displayText);
-        if (!printable.ok) {
-          throw new Error(
-            printable.reason === "blank"
-              ? "Cannot stamp a blank signature onto the PDF."
-              : `Inwitness can't print some characters in this name yet (${printable.chars.join(" ")}).`
-          );
-        }
+          drawStrokeMark(page, mark.strokes, rect, band);
+        } else {
+          const printable = validatePrintableNameForPdf(displayText);
+          if (!printable.ok) {
+            throw new Error(
+              printable.reason === "blank"
+                ? "Cannot stamp a blank signature onto the PDF."
+                : `Inwitness can't print some characters in this name yet (${printable.chars.join(" ")}).`
+            );
+          }
 
-        const layout = layoutSignature(signatureFonts, field.rect, field.type,
-          signer?.adoptedStyle ?? "script", displayText, auditMark);
-        for (const run of layout.signature) {
-          if (run.size <= 0) continue;
-          // A subset of Allura still loses painted strokes in PDF.js.
-          const font = embeddedFonts[run.face] ??= await pdfDoc.embedFont(fontBytes[run.face]!, { subset: run.face !== "script" });
+          const layout = layoutSignature(signatureFonts, rect, field.type,
+            signer?.adoptedStyle ?? "script", displayText, band);
+          for (const run of layout) {
+            if (run.size <= 0) continue;
+            // A subset of Allura still loses painted strokes in PDF.js.
+            const font = embeddedFonts[run.face] ??= await pdfDoc.embedFont(fontBytes[run.face]!, { subset: run.face !== "script" });
+            page.drawText(run.text, {
+              x: rect.x + run.x, y: rect.y + run.baseline, size: run.size, font, color: ink,
+            });
+          }
+        }
+        for (const run of runs) {
           page.drawText(run.text, {
-            x: field.rect.x + run.x,
-            y: field.rect.y + run.baseline,
-            size: run.size,
-            font,
-            color: ink,
+            x: rect.x + run.x, y: rect.y + run.baseline, size: run.size, font: sansFont, color: muted,
           });
         }
       } else {

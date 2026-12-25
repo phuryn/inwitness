@@ -605,7 +605,8 @@ button.hb-placed-field-value{pointer-events:auto}
 .hb-input.hb-sign-inline-input{position:absolute;inset:0;height:100%;min-height:0;min-width:0;padding:0 calc(var(--hb-space-2) * var(--hb-pdf-scale,1));border:var(--hb-border-strong) solid var(--hb-color-paper-accent);border-start-start-radius:0;background:var(--hb-color-paper);color:var(--hb-color-paper-ink);outline-offset:0;user-select:text}
 .hb-input.hb-sign-inline-input[aria-invalid=true]{border-color:var(--hb-color-danger)}
 .hb-sign-inline-field .hb-sign-entry-error{position:absolute;inset:100% auto auto 0;width:max-content;max-width:var(--hb-sign-label-room,100%);padding:var(--hb-space-1) var(--hb-space-2);background:var(--hb-color-raised);border-radius:var(--hb-radius-sm);line-height:var(--hb-leading-normal);white-space:normal}
-.hb-signature-stamp{position:absolute;inset:calc(-1 * var(--hb-border-strong));width:calc(100% + 2 * var(--hb-border-strong));height:calc(100% + 2 * var(--hb-border-strong));fill:var(--hb-color-paper-ink);pointer-events:none}
+.hb-placed-field:has(>.hb-signature-stamp){border-width:0;overflow:visible;box-shadow:0 0 0 var(--hb-border) var(--hb-color-edge)}
+.hb-signature-stamp{position:absolute;inset:0;width:100%;height:100%;overflow:hidden;fill:var(--hb-color-paper-ink);pointer-events:none}
 .hb-signature-stamp-mark{fill:var(--hb-color-paper-muted)}
 .hb-drawn-stamp-ink{fill:none;stroke:var(--hb-color-paper-ink);stroke-linecap:round;stroke-linejoin:round}
 .hb-resize-handle{position:absolute;right:calc(var(--hb-space-1) * -1);bottom:calc(var(--hb-space-1) * -1);width:var(--hb-icon-sm);height:var(--hb-icon-sm);border:var(--hb-border-strong) solid var(--hb-color-paper-accent);border-radius:var(--hb-radius-paper);background:var(--hb-color-paper);cursor:nwse-resize;touch-action:none}

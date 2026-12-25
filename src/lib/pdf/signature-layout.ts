@@ -85,6 +85,65 @@ interface SignatureRun {
   glyphs: Glyph[];
 }
 
+export const MIN_SIGNATURE_PROOF_SIZE_PT = 6.5;
+const PREFERRED_SIGNATURE_PROOF_SIZE_PT = 7.5;
+const PROOF_INSET_PT = 1;
+const PROOF_LINE_GAP_PT = 0.65;
+
+/** Place the proof inside the field, growing the band only when the text needs more room. */
+export function layoutSignatureProof(
+  font: Font,
+  rect: Pick<FieldRectPdfPoints, "width" | "height">,
+  text: string,
+) {
+  const band = signatureFieldBand(rect.height);
+  const padding = Math.min(FIELD_HORIZONTAL_PADDING_PT, rect.width / 4);
+  const width = rect.width - 2 * padding;
+  const maxBand = Math.max(band, rect.height * 0.6);
+  const single = measure(font, text);
+  const span = (line: ReturnType<typeof measure>) => line.right - line.left;
+  const size = Math.min(PREFERRED_SIGNATURE_PROOF_SIZE_PT, width / span(single),
+    (maxBand - 2 * PROOF_INSET_PT) / (single.ascent + single.descent));
+
+  function place(lines: { text: string; metrics: ReturnType<typeof measure> }[], size: number) {
+    const height = lines.reduce((sum, { metrics }) =>
+      sum + (metrics.ascent + metrics.descent) * size + PROOF_LINE_GAP_PT, 2 * PROOF_INSET_PT - PROOF_LINE_GAP_PT);
+    const fittedBand = Math.max(band, height);
+    let top = fittedBand - PROOF_INSET_PT;
+    const runs: SignatureRun[] = lines.map(({ text, metrics }) => {
+      const baseline = top - metrics.ascent * size;
+      top = baseline - metrics.descent * size - PROOF_LINE_GAP_PT;
+      return { face: "sans", text, size, x: padding - metrics.left * size, baseline,
+        unitsPerEm: font.unitsPerEm, glyphs: metrics.glyphs };
+    });
+    const box = { x: padding, y: fittedBand - height + PROOF_INSET_PT,
+      width: Math.max(...lines.map(({ metrics }) => span(metrics) * size)), height: height - 2 * PROOF_INSET_PT };
+    return { band: fittedBand, runs, box };
+  }
+
+  if (size >= MIN_SIGNATURE_PROOF_SIZE_PT) return place([{ text, metrics: single }], size);
+
+  // Keep the reference and date on their own lines when they cannot share a line.
+  const clauses = text.split(/(?<= ·) /u);
+  const tokens = clauses.flatMap((clause) =>
+    span(measure(font, clause)) * MIN_SIGNATURE_PROOF_SIZE_PT <= width ? [clause] : clause.split(/ (?!·)/u));
+  const lines = [];
+  let line = "";
+  for (const token of tokens) {
+    const candidate = line ? `${line} ${token}` : token;
+    if (line && span(measure(font, candidate)) * MIN_SIGNATURE_PROOF_SIZE_PT > width) {
+      lines.push({ text: line, metrics: measure(font, line) });
+      line = token;
+    } else {
+      line = candidate;
+    }
+  }
+  lines.push({ text: line, metrics: measure(font, line) });
+  const wrapped = place(lines, MIN_SIGNATURE_PROOF_SIZE_PT);
+  if (wrapped.band > maxBand || wrapped.box.width > width) return { band, runs: [], box: undefined };
+  return wrapped;
+}
+
 /** Place the same font runs in the PDF and its browser overlay, in PDF points. */
 export function layoutSignature(
   fonts: ReturnType<typeof readSignatureFonts>,
@@ -92,7 +151,7 @@ export function layoutSignature(
   type: "signature" | "initials",
   style: SignatureStyle,
   text: string,
-  markText?: string,
+  band = 0,
 ) {
   const order = signatureFontOrder(style);
   const primary = order[0];
@@ -100,20 +159,7 @@ export function layoutSignature(
     throw new Error("Cannot stamp an unsupported signature glyph.");
   });
 
-  const padding = Math.min(FIELD_HORIZONTAL_PADDING_PT, rect.width / 4);
-  const band = markText ? signatureFieldBand(rect.height) : 0;
   const area = signatureInkArea(rect.width, rect.height, band);
-  let markRun: SignatureRun | undefined;
-  if (markText) {
-    const mark = measure(fonts.sans, markText);
-    const markSize = Math.max(0, Math.min(7.5, (band - 1) / (mark.ascent + mark.descent),
-      (rect.width - 2 * padding) / mark.width));
-    markRun = {
-      face: "sans", text: markText, size: markSize, x: padding,
-      baseline: band - markSize * mark.ascent - Math.min(1, band * 0.2),
-      unitsPerEm: fonts.sans.unitsPerEm, glyphs: mark.glyphs,
-    };
-  }
 
   const runs = textRuns.map((run) => {
     const font = fonts[run.face]!;
@@ -142,5 +188,5 @@ export function layoutSignature(
     x += run.width * runSize;
     return positioned;
   });
-  return { signature, mark: markRun };
+  return signature;
 }

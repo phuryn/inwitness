@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { t } from "../../src/i18n";
+import { demoFields } from "../../src/lib/data/sample/demo-signature-layout.mjs";
 
 const sourcePath = "/samples/website-redesign-fernhill-demo.pdf";
 
@@ -71,6 +72,16 @@ for (const mode of ["typed", "drawn"] as const) {
     const listStamp = page.locator(".hb-sign-fields-list .hb-fbox-stamp");
     await expect(listStamp).toBeVisible();
     await expect(listStamp.locator(mode === "drawn" ? "path.hb-drawn-stamp-ink" : "g")).not.toHaveCount(0);
+    const overlay = page.locator(".hb-signature-stamp").last();
+    const overlayProof = overlay.locator(".hb-signature-stamp-mark");
+    await expect(overlayProof).toHaveCount(1);
+    await expect(overlay).toHaveCSS("overflow", "hidden");
+    await expect(overlay.locator("xpath=..")).toHaveCSS("border-bottom-width", "0px");
+    const preview = await overlayProof.evaluate((group: SVGGElement) => {
+      const { e: x, f: y } = group.transform.baseVal.getItem(0).matrix;
+      const { a: scale } = group.transform.baseVal.getItem(1).matrix;
+      return { x, y, scale };
+    });
     const finishRequestIndex = requests.length;
     await page.getByRole("button", { name: "Finish", exact: true }).click();
     await expect(page.getByRole("heading", { name: t("demo.done.title") })).toBeFocused();
@@ -92,14 +103,21 @@ for (const mode of ["typed", "drawn"] as const) {
       expect(pdf.numPages).toBe(2);
       for (let number = 1; number <= pdf.numPages; number++) {
         const sheet = await pdf.getPage(number);
-        const fragments = (await sheet.getTextContent()).items.flatMap((item) => "str" in item ? [item.str] : []);
+        const items = (await sheet.getTextContent()).items.filter((item) => "str" in item);
+        const fragments = items.map(({ str }) => str);
         const text = fragments.join(" ");
         expect(text).toContain(t("demo.pdf.notice"));
         expect(text).not.toContain("Signed with Inwitness");
         if (number === 2) {
           expect(fragments).toContain(company);
           expect(fragments.filter((entry) => entry === name)).toHaveLength(mode === "typed" ? 2 : 1);
-          expect(text).toContain(t("demo.pdf.signature"));
+          const field = demoFields.visitorSignature;
+          const proof = items.find(({ str, transform }) => str === t("demo.pdf.signature") &&
+            transform[4] >= field.x && transform[4] < field.x + field.width)!;
+          expect(proof).toBeDefined();
+          expect(proof.transform[4] - field.x).toBeCloseTo(preview.x);
+          expect(field.y + field.height - proof.transform[5]).toBeCloseTo(preview.y);
+          expect(proof.height).toBeCloseTo(preview.scale * 1000);
           expect(text).toContain(t("demo.signer"));
           expect(text).not.toMatch(/Oliver Grant|For Fernhill Studio Ltd/);
           const { fnArray } = await sheet.getOperatorList();

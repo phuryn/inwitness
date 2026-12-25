@@ -224,7 +224,7 @@ function drawDemoSignatureColumns(page, fonts) {
   label("Company", demoFields.company);
   for (const field of [demoFields.visitorSignature, demoFields.designerSignature]) {
     label("Signature", field);
-    const y = field.y + 6;
+    const y = field.y - 1;
     page.drawLine({
       start: { x: field.x, y },
       end: { x: field.x + field.width, y },

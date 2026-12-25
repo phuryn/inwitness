@@ -14,17 +14,32 @@ it.each(["signature", "initials"] as const)("leaves the %s drawing pad blank", (
 });
 
 it("fits the agreement proof text across a narrow drawn initials field", async () => {
-  const { SignatureStampPreview } = await import("@/components/pdf/SignatureStampPreview");
-  const { measureSourceSans3WidthPt } = await import("@/lib/pdf/fit");
+  const { layoutSignatureProof, MIN_SIGNATURE_PROOF_SIZE_PT, readOutlineFont } = await import("@/lib/pdf/signature-layout");
   const mark = "Signed with Inwitness · AGR-7K2M-94QX";
-  const rect = { page: 1, x: 10, y: 30, width: 48, height: 24 };
-  const { container } = render(<SignatureStampPreview rect={rect} type="initials" text="" mark={mark}
-    strokes={[[[40, 100], [150, 40], [130, 110]]]} />);
-  const text = container.querySelector("text")!;
-  expect(text).toHaveTextContent(mark);
-  const size = Number(text.getAttribute("font-size"));
-  expect(size).toBeGreaterThan(0);
-  expect(measureSourceSans3WidthPt(mark, size)).toBeLessThanOrEqual(44.001);
+  const rect = { page: 1, x: 10, y: 30, width: 76, height: 30 };
+  const bytes = new Uint8Array(await readFile("public/fonts/v1/InwitnessSans-Regular.woff2"));
+  const requested: string[] = [];
+  vi.resetModules();
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    requested.push(url.split("/").at(-1)!);
+    return new Response(bytes);
+  }));
+  try {
+    const { SignatureStampPreview } = await import("@/components/pdf/SignatureStampPreview");
+    const { container } = render(<SignatureStampPreview rect={rect} type="initials" text="" mark={mark}
+      strokes={[[[40, 100], [150, 40], [130, 110]]]} />);
+    const { runs, box } = layoutSignatureProof(readOutlineFont(bytes), rect, mark);
+    expect(runs.map(({ text }) => text).join(" ")).toBe(mark);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(rect.width);
+    const marks = () => [...container.querySelectorAll(".hb-signature-stamp-mark")];
+    await vi.waitFor(() => expect(marks()).toHaveLength(2));
+    for (const [i, run] of runs.entries()) {
+      expect(run.size).toBe(MIN_SIGNATURE_PROOF_SIZE_PT);
+      expect(marks()[i]).toHaveAttribute("transform",
+        `translate(${run.x} ${rect.height - run.baseline}) scale(${run.size / run.unitsPerEm} ${-run.size / run.unitsPerEm})`);
+    }
+    expect(requested).toEqual(["InwitnessSans-Regular.woff2"]);
+  } finally { vi.unstubAllGlobals(); }
 });
 
 it("requests only the covered face shown when Type opens", async () => {
