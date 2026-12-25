@@ -21,20 +21,54 @@ export function deadlineWithinWeek(expiresAt: string | undefined, now = Date.now
   return remaining > 0 && remaining <= 7 * DAY_MS;
 }
 
+type SigningWindow = Pick<Agreement, "status" | "completionPending" | "expiresAt" | "signInOrder" | "signers">;
+
+function canFollowUp(agreement: SigningWindow, signer: AgreementSigner, now: number) {
+  return signingWindowOpen(agreement, now) && signer.status !== "signed" && !signer.bouncedAt &&
+    !signingTurn(agreement.signInOrder, agreement.signers, signer.id).length;
+}
+
+export function signingLinkState(agreement: SigningWindow, signer: AgreementSigner, now: number) {
+  if (!canFollowUp(agreement, signer, now)) return;
+  if (signer.openedAt) return "opened" as const;
+  if (signer.invitedAt && now - Date.parse(signer.invitedAt) >= DAY_MS) return "unopened" as const;
+}
+
 export function reminderTiming(
-  agreement: Pick<Agreement, "status" | "completionPending" | "expiresAt" | "signInOrder" | "signers" | "reminderDays">,
+  agreement: SigningWindow & Pick<Agreement, "reminderDays">,
   signer: AgreementSigner,
   now: number,
 ) {
-  if (!signingWindowOpen(agreement, now) || signer.status === "signed" || signer.bouncedAt ||
-      (!signer.invitedAt && !(agreement.signInOrder && signer.invitationUnconfirmed)) ||
-      signingTurn(Boolean(agreement.signInOrder), agreement.signers, signer.id).length) return null;
+  if (!canFollowUp(agreement, signer, now) ||
+      (!signer.invitedAt && !(agreement.signInOrder && signer.invitationUnconfirmed))) return null;
   const days = agreement.reminderDays ?? defaultSigningSchedule.reminderDays;
   const automaticAt = days > 0 && signer.invitedAt ? new Date(Math.max(Date.parse(signer.invitedAt),
     Date.parse(signer.lastReminderAt ?? signer.invitedAt)) + days * DAY_MS).toISOString() : undefined;
   const latestManual = Math.max(Date.parse(signer.lastManualReminderAt ?? "") || 0, Date.parse(signer.invitedAt ?? "") || 0);
   const manualAt = latestManual ? new Date(latestManual + DAY_MS).toISOString() : undefined;
   return { automaticAt, manualAt, canRemind: !manualAt || Date.parse(manualAt) <= now };
+}
+
+// Eligibility mirrors run_agreement_schedule. The scheduler and outbox determine actual delivery.
+export function nextAutomaticReminder(
+  agreement: SigningWindow & Pick<Agreement, "reminderDays" | "reminderState">, now: number,
+) {
+  const { reminderState, expiresAt } = agreement;
+  if (!reminderState || reminderState.paused || !expiresAt) return;
+  const deadline = Date.parse(expiresAt);
+  const pending = new Set(reminderState.pendingSignerIds);
+  const candidates = agreement.signers.flatMap((signer) => {
+    if (pending.has(signer.id)) return [];
+    const at = reminderTiming(agreement, signer, now)?.automaticAt;
+    return at && Date.parse(at) < deadline ? [{ at, name: signer.name }] : [];
+  });
+  const at = candidates.reduce<string | undefined>((first, candidate) =>
+    !first || candidate.at < first ? candidate.at : first, undefined);
+  // An overdue reminder is already eligible, with no known future queue time.
+  if (!at || Date.parse(at) < now) return;
+  const names = candidates.length > 1 && candidates.some((candidate) => candidate.at !== at)
+    ? candidates.filter((candidate) => candidate.at === at).map((candidate) => candidate.name) : [];
+  return { at, names };
 }
 
 export function correctionEligibility(

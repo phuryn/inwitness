@@ -42,6 +42,7 @@ for (const mode of ["typed", "drawn"] as const) {
     await expect(signature).toBeVisible();
     if (mode === "typed") {
       await signature.getByRole("tab", { name: "Type" }).click();
+      await expect(signature.getByText(/entered it/)).toHaveCount(0);
       await signature.getByRole("button", { name: "Change style" }).click();
     } else {
       await signature.getByRole("tab", { name: "Draw" }).click();

@@ -82,7 +82,7 @@ export const guides: readonly Guide[] = [
     slug: "send-an-agreement-for-signature",
     title: "guides.send.title",
     summary: "guides.send.summary",
-    lastModified: "2026-12-09",
+    lastModified: "2026-12-25",
     atGlance: ["guides.send.need", "guides.send.actions", "guides.send.result"],
     pictures: [
       picture("send-upload", "guides.send.upload", 383, "guides.picture.send-upload", stackedColumns, 354),
@@ -94,7 +94,7 @@ export const guides: readonly Guide[] = [
       { title: "guides.send.upload", paragraphs: ["guides.send.start", "guides.send.uploadFile", "guides.send.fileLimits"] },
       { title: "guides.send.people", paragraphs: ["guides.send.addPeople", "guides.send.addCopies"] },
       { title: "guides.send.fields", paragraphs: ["guides.send.placeFields", "guides.send.reviewNext"] },
-      { title: "guides.send.review", paragraphs: ["guides.send.checkAndSend", "guides.send.afterSending"] },
+      { title: "guides.send.review", paragraphs: ["guides.send.checkAndSend", "guides.send.afterSending", "guides.send.checkJunk"] },
     ],
     controls: {
       sendDocument: { label: "homeFirst.sendDocument", file: "src/components/agreements/FirstRunHome.tsx" },
@@ -120,7 +120,7 @@ export const guides: readonly Guide[] = [
     slug: "add-signers-and-set-the-signing-order",
     title: "guides.people.title",
     summary: "guides.people.summary",
-    lastModified: "2026-12-09",
+    lastModified: "2026-12-25",
     atGlance: ["guides.people.need", "guides.people.actions", "guides.people.result"],
     pictures: [
       picture("people-order", "guides.people.order", 347, "guides.picture.people-order", compactSignerRows, 355),
@@ -184,23 +184,23 @@ export const guides: readonly Guide[] = [
     slug: "track-an-agreement",
     title: "guides.track.title",
     summary: "guides.track.summary",
-    lastModified: "2026-12-09",
+    lastModified: "2026-12-25",
     atGlance: ["guides.track.need", "guides.track.actions", "guides.track.result"],
     pictures: [
-      picture("track-follow-up", "guides.track.followUp", 490, "guides.picture.track-follow-up", stackedColumns, 537),
+      picture("track-follow-up", "guides.track.followUp", 768, "guides.picture.track-follow-up", stackedColumns, 557),
       picture("track-replace", "guides.track.replace", 273, "guides.picture.track-replace", stackedColumns, 308),
     ],
     steps: [
       {
         title: "guides.track.status",
-        paragraphs: ["guides.track.open"],
+        paragraphs: ["guides.track.open", "guides.track.linkState"],
         legend: [
           { label: "closure.statusDeclinedBy", name: "Oliver Grant", state: "bad", icon: "close", description: "guides.track.declined" },
           { label: "closure.statusVoided", state: "bad", icon: "close", description: "guides.track.voided" },
           { label: "closure.statusExpired", state: "warn", icon: "clock", description: "guides.track.expired" },
         ],
       },
-      { title: "guides.track.followUp", paragraphs: ["guides.track.reminder", "guides.track.schedule", "guides.track.correction"] },
+      { title: "guides.track.followUp", paragraphs: ["guides.track.checkJunk", "guides.track.reminder", "guides.track.schedule", "guides.track.correction"] },
       { title: "guides.track.replace", paragraphs: ["guides.track.void", "guides.track.copy"] },
     ],
     controls: {
@@ -219,7 +219,7 @@ export const guides: readonly Guide[] = [
     slug: "download-and-check-the-signed-pdf",
     title: "guides.download.title",
     summary: "guides.download.summary",
-    lastModified: "2026-12-12",
+    lastModified: "2026-12-25",
     atGlance: ["guides.download.need", "guides.download.actions", "guides.download.result"],
     pictures: [
       picture("download-files", "guides.download.agreement", 358, "guides.picture.download-files", stackedColumns, 486),
@@ -228,7 +228,7 @@ export const guides: readonly Guide[] = [
     ],
     steps: [
       { title: "guides.download.agreement", paragraphs: ["guides.download.files"] },
-      { title: "guides.download.email", paragraphs: ["guides.download.recipients"] },
+      { title: "guides.download.email", paragraphs: ["guides.download.recipients", "guides.download.certificateHelp"] },
       {
         title: "guides.download.check",
         paragraphs: ["guides.download.verify", "guides.download.signerIdentity"],

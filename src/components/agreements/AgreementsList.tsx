@@ -10,13 +10,14 @@ import { formatDateTime, formatShortDate, t } from "@/i18n";
 import { useDataStore } from "@/lib/data";
 import type {
   Agreement,
+  AgreementSigner,
   AgreementView,
   AgreementViewCounts,
   Member,
   Organization,
 } from "@/lib/data";
 import { summarizeAgreementState } from "@/lib/domain/rules";
-import { deadlineWithinWeek, signingWindowOpen } from "@/lib/domain/agreement-schedule";
+import { deadlineWithinWeek, signingLinkState, signingWindowOpen } from "@/lib/domain/agreement-schedule";
 import { folderDestinations, libraryHref, type Folder } from "@/lib/domain/library";
 
 export interface AgreementsListProps {
@@ -196,7 +197,6 @@ export function AgreementsList({
         </ButtonLink></div>
       </div>;
     }
-    const waitingNames = summary.waitingSigners.map((s) => s.name).join(", ");
     const signedText = t("agreements.row.signedCount", {
       signed: summary.signedCount,
       total: summary.totalSigners,
@@ -205,10 +205,16 @@ export function AgreementsList({
     if (summary.currentTurn && summary.needsCurrentMemberSignature && predecessor) {
       return <span className="hb-meta">{t("order.predecessorSigned", { name: predecessor.name })} · {signedText}</span>;
     }
-    if (summary.needsCurrentMemberSignature || !waitingNames) {
+    if (summary.needsCurrentMemberSignature || !summary.waitingSigners.length) {
       return <span className="hb-meta">{signedText}</span>;
     }
-    if (summary.currentTurn) {
+    function signerLabel(signer: AgreementSigner) {
+      const state = !isSampleData && agreement.senderId === member.id ? signingLinkState(agreement, signer, clock) : undefined;
+      return state ? t(state === "opened" ? "agreements.row.linkOpened" : "agreements.row.linkUnopened", { name: signer.name })
+        : signer.name;
+    }
+    const waitingNames = (summary.currentTurn ? [summary.currentTurn] : summary.waitingSigners).map(signerLabel).join(", ");
+    if (summary.currentTurn && waitingNames === summary.currentTurn.name) {
       return <span className="hb-meta">{t("order.waitingFor", { name: summary.currentTurn.name })} · {signedText}</span>;
     }
     return (

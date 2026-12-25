@@ -91,7 +91,7 @@ export function EmailPreviewWorkbench({ abuseReportEmail }: { abuseReportEmail?:
           </Link>
 
           <div className="hb-topbar-end">
-            <span className="hb-tag hb-tag-dashed">{t("emails.devTag")}</span>
+            <span className="hb-tag hb-tag-dashed hb-desktop-only">{t("emails.devTag")}</span>
             <ThemeToggle />
             <ButtonLink href="/agreements" variant="secondary">
               {t("detail.breadcrumbHome")}

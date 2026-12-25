@@ -35,7 +35,7 @@ async function body(request: IncomingMessage) {
 
 export async function withLocalPreviewApp(
   browser: Browser, info: TestInfo, run: (app: LocalPreviewApp) => Promise<void>,
-  options: { rendererUrl?: string; webTemplates?: boolean } = {},
+  options: { rendererUrl?: string; webTemplates?: boolean; fixturePage?: string } = {},
 ) {
   const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const jwk = { ...publicKey.export({ format: "jwk" }), kid: "preview-key", alg: "RS256", use: "sig" };
@@ -51,6 +51,12 @@ export async function withLocalPreviewApp(
       cp(join(appSource, name), join(appDirectory, name), { recursive: true })),
     cp(dependencies, join(appDirectory, "node_modules"), { recursive: true, verbatimSymlinks: true }),
   ]);
+  if (options.fixturePage) {
+    const pageDirectory = join(appDirectory, "src/app/sign/reach-fixture");
+    await mkdir(pageDirectory, { recursive: true });
+    await cp(options.fixturePage, join(pageDirectory, "page.tsx"));
+    await writeFile(join(pageDirectory, "layout.tsx"), 'export { ClerkNonceProvider as default } from "@/components/auth/ClerkNonceProvider";\n');
+  }
   if (options.webTemplates) {
     const seedPath = join(appDirectory, "src/app/local-preview-fixture");
     await mkdir(seedPath);

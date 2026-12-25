@@ -4,6 +4,9 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { Agreement, AgreementSigner } from "@/lib/data/types";
 import { hashSignerToken } from "@/lib/auth/signer-token";
 import { signingClosure, signingClosureCopy } from "@/lib/domain/agreement-closure";
+import { DAY_MS, nextAutomaticReminder, reminderTiming, signingLinkState } from "@/lib/domain/agreement-schedule";
+import { formatShortDateTime } from "@/i18n";
+import { reminderFixtureTimes, reminderScheduleCases } from "./fixtures/reminder-schedule";
 import { renderScheduleSenderEmail, renderSigningReminderEmail } from "@/lib/email/templates";
 
 const { rpc, scheduleUpdates, drainErasure, sweepUploads, sweepRenders } = vi.hoisted(() => ({
@@ -26,6 +29,84 @@ const agreement = {
   signers: [first, second], reminderDays: 3,
 } satisfies Pick<Agreement, "status" | "signInOrder" | "signers" | "expiresAt" | "reminderDays">;
 const now = Date.parse("2026-12-04T10:00:00Z");
+const dayAfter = Date.parse(invited) + DAY_MS;
+
+it.each([
+  { label: "parallel, 23 hours", ordered: false, elapsed: -3_600_000, expected: undefined },
+  { label: "parallel, 24 hours", ordered: false, elapsed: 0, expected: "unopened" },
+  { label: "ordered, current turn", ordered: true, elapsed: 0, expected: "unopened" },
+  { label: "opened early", ordered: false, elapsed: -3_600_000, expected: "opened", opened: invited },
+])("shares the detail and list opening state for $label", ({ ordered, elapsed, expected, opened }) => {
+  const signer = { ...first, openedAt: opened };
+  expect(signingLinkState({ ...agreement, signInOrder: ordered, signers: [signer, second] }, signer, dayAfter + elapsed))
+    .toBe(expected);
+});
+
+it("keeps the existing link state for held, queued, bounced, signed and closed rows", () => {
+  const opened = { ...first, openedAt: invited };
+  expect(signingLinkState({ ...agreement, signers: [second, opened] }, opened, dayAfter)).toBeUndefined();
+  for (const signer of [
+    { ...first, invitedAt: undefined }, { ...opened, bouncedAt: invited }, { ...opened, status: "signed" as const },
+  ]) expect(signingLinkState(agreement, signer, dayAfter)).toBeUndefined();
+  for (const state of [
+    { status: "voided" as const }, { completionPending: true }, { expiresAt: new Date(dayAfter).toISOString() },
+  ]) expect(signingLinkState({ ...agreement, ...state }, opened, dayAfter)).toBeUndefined();
+});
+
+it("projects the earliest eligible parallel reminder and names the signers when dates differ", () => {
+  const third = { ...first, id: "third", name: "Third Signer" };
+  const parallel = {
+    ...agreement, signInOrder: false, signers: [first, { ...second, invitedAt: "2026-12-01T11:00:00Z" }, third],
+    reminderState: { paused: false, pendingSignerIds: [] },
+  };
+  expect(nextAutomaticReminder(parallel, now)).toEqual({ at: "2026-12-04T10:00:00.000Z", names: [first.name, third.name] });
+  expect(nextAutomaticReminder({ ...parallel, signInOrder: true }, now)).toEqual({ at: "2026-12-04T10:00:00.000Z", names: [] });
+  expect(nextAutomaticReminder({ ...parallel, reminderState: { paused: false, pendingSignerIds: [first.id, third.id] } }, now))
+    .toEqual({ at: "2026-12-04T11:00:00.000Z", names: [] });
+  expect(nextAutomaticReminder(parallel, now + 1)).toBeUndefined();
+});
+
+it("omits a projection at the deadline, when off, when paused, and while the current ordered reminder is in flight", () => {
+  const active = { ...agreement, reminderState: { paused: false, pendingSignerIds: [] } };
+  for (const change of [
+    { expiresAt: new Date(now).toISOString() }, { reminderDays: 0 }, { completionPending: true },
+    { reminderState: { paused: true, pendingSignerIds: [] } },
+    { reminderState: { paused: false, pendingSignerIds: [first.id] } },
+  ]) expect(nextAutomaticReminder({ ...active, ...change }, now - 1)).toBeUndefined();
+});
+
+it("uses elapsed 24-hour days across a zone change and resets automatic eligibility after a manual reminder", () => {
+  const invitedAt = "2026-10-24T08:53:00Z";
+  const lastReminderAt = "2026-10-25T10:00:00Z";
+  const signer = { ...first, invitedAt, lastReminderAt, lastManualReminderAt: lastReminderAt };
+  const active = { ...agreement, signers: [signer], reminderState: { paused: false, pendingSignerIds: [] } };
+  const next = nextAutomaticReminder(active, Date.parse(lastReminderAt))!;
+  expect(next.at).toBe("2026-10-28T10:00:00.000Z");
+  expect(formatShortDateTime(next.at, "Europe/Warsaw", false)).toBe("28 Oct, 11:00");
+  const acrossChange = nextAutomaticReminder({ ...active, signers: [{ ...first, invitedAt }] }, Date.parse(invitedAt))!;
+  expect(formatShortDateTime(acrossChange.at, "Europe/Warsaw", false)).toBe("27 Oct, 09:53");
+});
+
+it.each(reminderScheduleCases)("agrees with the scheduler fixture for $label", (scenario) => {
+  const times = reminderFixtureTimes(scenario, now);
+  const people = [
+    { ...first, invitedAt: times.firstInvited, lastReminderAt: times.firstReminded, lastManualReminderAt: times.firstReminded },
+    { ...second, id: "last", name: "Last Signer", invitedAt: times.lastInvited },
+  ];
+  const active = {
+    ...agreement, signInOrder: scenario.ordered, signers: people, expiresAt: times.deadline, reminderDays: scenario.days,
+    reminderState: { paused: false, pendingSignerIds: [] },
+  };
+  const eligibleByNow = people.filter((person) => {
+    const at = reminderTiming(active, person, now)?.automaticAt;
+    return at && Date.parse(at) <= now;
+  }).map((person) => person.id);
+  expect(eligibleByNow).toEqual(scenario.queued);
+  const firstPossible = Math.min(times.firstDue, scenario.ordered ? Infinity : times.lastDue);
+  const next = nextAutomaticReminder(active, firstPossible);
+  expect(next?.at).toBe(scenario.days && firstPossible < Date.parse(times.deadline)
+    ? new Date(firstPossible).toISOString() : undefined);
+});
 
 afterEach(() => {
   rpc.mockReset();

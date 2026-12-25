@@ -4,14 +4,15 @@ import { useId, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { Card, CardHead } from "@/components/ui/Primitives";
 import { Icon } from "@/components/ui/Icon";
-import { formatDateTime, t } from "@/i18n";
+import { formatDateTime, formatShortDateTime, joinNames, t } from "@/i18n";
 import type { Agreement } from "@/lib/data";
-import { defaultSigningSchedule, type SigningSchedule } from "@/lib/domain/agreement-schedule";
+import { defaultSigningSchedule, nextAutomaticReminder, type SigningSchedule } from "@/lib/domain/agreement-schedule";
 import { parseScheduleFields, SigningScheduleFields } from "./SigningScheduleFields";
 
-export function AgreementScheduleCard({ agreement, timeZone, onSave }: {
+export function AgreementScheduleCard({ agreement, timeZone, now, onSave }: {
   agreement: Agreement;
   timeZone: string;
+  now: number;
   onSave?: (input: SigningSchedule) => Promise<unknown>;
 }) {
   const heading = useId();
@@ -22,6 +23,10 @@ export function AgreementScheduleCard({ agreement, timeZone, onSave }: {
   const reminderDays = agreement.reminderDays ?? defaultSigningSchedule.reminderDays;
   const [fields, setFields] = useState({ deadline: String(minimum), reminders: String(reminderDays) });
   const schedule = parseScheduleFields(fields, minimum);
+  const next = nextAutomaticReminder(agreement, now);
+  const nextLabel = next && t(next.names.length ? "schedule.nextReminderFor" : "schedule.nextReminder", {
+    dateTime: formatShortDateTime(next.at, timeZone, false), names: joinNames(next.names),
+  });
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -51,6 +56,7 @@ export function AgreementScheduleCard({ agreement, timeZone, onSave }: {
         {agreement.status === "waiting" && <p className="hb-meta">
           {reminderDays === 0 ? t("schedule.remindersOff") : reminderDays === 1 ? t("schedule.remindersDaily")
             : t("schedule.remindersEvery", { days: reminderDays })}
+          {nextLabel && <>. {nextLabel}</>}
         </p>}
         {onSave && <div className="hb-row"><Button onClick={() => {
           setFields({ deadline: String(minimum), reminders: String(reminderDays) });

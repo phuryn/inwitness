@@ -720,6 +720,7 @@ button.hb-placed-field-value{pointer-events:auto}
 }
 
 @media (max-width:768px){
+.hb-mail-shell>.hb-seg-fill>.hb-seg-item{flex-basis:0;min-width:0;padding-inline:var(--hb-space-0);white-space:normal}
   dialog.hb-dialog.hb-dialog-sheet{margin:auto 0 0;width:100%;max-width:100%;border-radius:var(--hb-radius-lg) var(--hb-radius-lg) 0 0}
   dialog.hb-dialog.hb-dialog-full-sheet{height:100dvh;max-height:100dvh;border-radius:0;padding:var(--hb-space-4)}
   dialog.hb-dialog.hb-dialog-full-sheet[open]{grid-template-rows:auto minmax(min-content,1fr) auto}

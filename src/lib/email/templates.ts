@@ -2,7 +2,7 @@ import { formatDate, formatDateTime, formatShortDateTime, joinNames, t } from "@
 import type { OrgLogoKind, SignerColorSlot } from "@/lib/data";
 import type { Organization } from "@/lib/data/types";
 import { resolveAbuseReportEmail } from "./abuse-address";
-import { INWITNESS_NOTIFICATION_ADDRESS } from "./sender";
+import { INWITNESS_NOTIFICATION_ADDRESS, signingFromDisplay } from "./sender";
 
 export const DEFAULT_APP_BASE_URL = "https://inwitness.app";
 
@@ -369,9 +369,9 @@ function finalizeEmail(
   base: Omit<
     RenderedP1Email,
     "html" | "text" | "fromDisplay" | "fromAddress" | "fromInitials" | "abuseReportEmail"
-  > & { abuseReportEmail?: string }
+  > & { abuseReportEmail?: string },
+  fromDisplay = t("app.name"),
 ): RenderedP1Email {
-  const fromDisplay = t("app.name");
   const email = {
     ...base,
     abuseReportEmail: resolveAbuseReportEmail(base.appBaseUrl, base.abuseReportEmail),
@@ -402,6 +402,7 @@ export interface SigningRequestEmailInput extends EmailCompanyIdentity {
   orgName: string;
   orgLogoKind: OrgLogoKind;
   senderName: string;
+  fromName?: string;
   senderFirstName: string;
   senderEmail: string;
   signerName: string;
@@ -469,7 +470,7 @@ export function renderSigningRequestEmail(
     }),
     showHowSigningWorks: true,
     howSigningWorksHref,
-  });
+  }, signingFromDisplay(input.fromName ?? input.senderName));
 }
 
 type ClosureEmailInput = Pick<SigningRequestEmailInput,
@@ -512,6 +513,7 @@ type ScheduleEmailBase = EmailCompanyIdentity & Pick<SigningRequestEmailInput,
 };
 
 export function renderSigningReminderEmail(input: ScheduleEmailBase & {
+  fromName?: string;
   signingUrl: string;
   expiresAt: string;
   pages: number;
@@ -536,7 +538,7 @@ export function renderSigningReminderEmail(input: ScheduleEmailBase & {
     expiryLine: t("schedule.email.reminderDeadline", { date }),
     footerReason: t("emails.signRequest.reason", { senderName, signerEmail: input.recipientEmail }),
     showHowSigningWorks: true, howSigningWorksHref: toAbsoluteAppUrl(appBaseUrl, "/how-signing-works"),
-  });
+  }, signingFromDisplay(input.fromName ?? senderName));
 }
 
 export function renderUsageNoticeEmail(input: {

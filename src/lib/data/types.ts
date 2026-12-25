@@ -214,6 +214,7 @@ export interface Agreement {
   expiresAt?: string;
   deadlineDays?: number;
   reminderDays?: number;
+  reminderState?: { paused: boolean; pendingSignerIds: string[] };
   subject: string;
   message: string;
   document: AgreementDocument;

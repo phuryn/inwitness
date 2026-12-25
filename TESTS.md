@@ -82,3 +82,5 @@ Playwright runs across two profiles (`390-light` phone and `1280-dark` desktop) 
 Visual captures default to `test-results/captures/` (gitignored) and can be redirected with `E2E_CAPTURE_DIR`. Shared-database browser runs (where a deployed development worker may drain completion receipts before localhost) require `E2E_DEV_ORIGIN` to be set to that development origin so Playwright accepts its completion-grant origin before exercising the grant locally.
 
 The separate hosted smoke script reads `APP_BASE_URL`, the production Clerk, Supabase and Postmark credentials, and `PROD_SUPABASE_HOST` from its command environment. It creates and cleans up disposable fixtures and is outside the local gate.
+
+The database-free `tests/e2e-local/signing-reach.spec.ts` renders the real sender and signing components against local fixtures at 390 and 1280 px in both themes. Run it with `npx playwright test -c playwright.mcp-preview.config.ts signing-reach.spec.ts`. Set `SIGNING_REACH_SHOTS` to save the screenshots to a specific directory. The schedule unit tests and `b3.integration.test.ts` use the same reminder cases for the UI projection and database scheduler.

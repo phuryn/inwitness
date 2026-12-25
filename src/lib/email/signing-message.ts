@@ -5,6 +5,7 @@ import type { MemberProfile } from "@/lib/auth/session";
 import type { Agreement } from "@/lib/data/types";
 import { renderSigningRequestEmail } from "./templates";
 import { reportEmailLink, withReportEmailLink } from "./abuse-links";
+import { signingFromName } from "./sender";
 
 export const outboundMessageSchema = z.object({
   subject: z.string(),
@@ -12,6 +13,7 @@ export const outboundMessageSchema = z.object({
   html: z.string(),
   reply_to: z.email().optional(),
   recipient_email: z.email().optional(),
+  signing_from_name: z.string().optional(),
 });
 export const signingMessageSchema = outboundMessageSchema.extend({
   signing_url: z.url({ protocol: /^https?$/ }),
@@ -38,6 +40,7 @@ export function signingDeliveries(
     memberMatches?: ReadonlyMap<string, { userId: string; self: boolean }> },
 ) {
   const { member, organization } = profile;
+  const fromName = profile.signingFromName ?? signingFromName(member.name);
   return agreement.signers.flatMap((signer, index) => {
     if (options?.onlySignerId && options.onlySignerId !== signer.id) return [];
     const seed = options?.linkSecret && !signer.isOrgMember ? options.existingSeed ?? randomBytes(24).toString("hex") : null;
@@ -68,6 +71,7 @@ export function signingDeliveries(
       companyAddress: organization.companyAddress,
       companyNumber: organization.companyNumber,
       senderName: member.name,
+      fromName,
       senderFirstName: member.firstName,
       senderEmail: member.email,
       signerName: signer.name,
@@ -84,6 +88,7 @@ export function signingDeliveries(
     });
     const message: SigningMessage = {
       subject: email.subject, text: email.text, html: email.html, signing_url: signingUrl,
+      signing_from_name: fromName,
       reply_to: z.email().safeParse(member.email).data,
       ...(agreement.signInOrder ? { ordered_turn: true as const } : {}),
       ...(self || options

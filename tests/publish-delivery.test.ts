@@ -276,13 +276,13 @@ function queue(kinds: ("signing_request" | "signer_signed" | "completion")[], un
 it.each([
   "notifications@inwitness.app",
   "Inwitness <notifications@inwitness.app>",
-])("passes Postmark the configured From %j and the invitation's Reply-To", async (from) => {
+])("uses Inwitness over the configured address %j for a previously queued invitation", async (from) => {
   vi.stubEnv("POSTMARK_FROM_EMAIL", from);
   queue(["signing_request"]);
   expect(await drainDueSigningEmail()).toBe(1);
   expect(request).toHaveBeenCalledTimes(1);
   expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toMatchObject({
-    From: from,
+    From: '"Inwitness" <notifications@inwitness.app>',
     ReplyTo: "sender@example.test",
   });
 });

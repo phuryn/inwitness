@@ -1254,7 +1254,10 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
 
 describe("Stage A3 four P1 emails and development preview workbench", () => {
   it("shows the production From identity in every email preview", () => {
-    for (const email of Object.values(buildSampleP1Emails())) {
+    const { signRequestBrightline, signRequestFirstRun, ...updates } = buildSampleP1Emails();
+    expect(signRequestBrightline.fromDisplay).toBe("Agnieszka Marciniak via Inwitness");
+    expect(signRequestFirstRun.fromDisplay).toBe("Julia Wrona via Inwitness");
+    for (const email of Object.values(updates)) {
       expect(email).toMatchObject({
         fromDisplay: "Inwitness", fromAddress: "notifications@inwitness.app", fromInitials: "I",
       });

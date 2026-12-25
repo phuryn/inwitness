@@ -15,6 +15,7 @@ import { normalizeEmail } from "@/lib/domain/rules";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { AgreementRow, ClaimedAgreementUpdate } from "@/lib/supabase/types";
 import { signingMessageSchema, type AgreementUpdateMessage } from "./signing-message";
+import { signingFromName } from "./sender";
 import { renderAgreementClosureEmail, renderCompletedSenderEmail, renderCompletionCopyEmail, renderScheduleSenderEmail,
   renderSignerSignedEmail, renderSigningReminderEmail } from "./templates";
 
@@ -109,8 +110,10 @@ export async function prepareUpdate(
       token && hashSignerToken(token) === identity.data?.token_hash ? new URL("/sign/" + token, appBaseUrl).href :
       parsed.data?.signing_url;
     if (!signingUrl) throw new Error("Missing original signing link.");
+    const fromName = profile.signingFromName ?? signingFromName(member.name);
     const mail = renderSigningReminderEmail({
       ...base, senderEmail: member.email, at: claimed.claimed_at, recipientEmail: recipient.email,
+      fromName,
       orgLogoUrl: organization.logoUrl, companyAddress: organization.companyAddress, companyNumber: organization.companyNumber,
       expiresAt: row.expires_at, signingUrl, memberSigner: Boolean(signer.memberId), pages: document.page_count,
       lastInOrder: Boolean(row.sign_in_order && signers.length > 1 && signers.at(-1)?.id === signer.id),
@@ -122,7 +125,7 @@ export async function prepareUpdate(
       })),
     });
     return { message: { subject: mail.subject, html: mail.html, text: mail.text, signing_url: signingUrl, recipient_email: recipient.email,
-      reply_to: z.email().safeParse(member.email).data }, hash: null };
+      reply_to: z.email().safeParse(member.email).data, signing_from_name: fromName }, hash: null };
   }
   if (claimed.kind === "invitation_bounced" || claimed.kind === "agreement_expired") {
     if (!claimed.event_id) throw new Error("Missing schedule event.");

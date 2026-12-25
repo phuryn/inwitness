@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFPage } from "pdf-lib";
 import { expect, it, vi } from "vitest";
-import { CONSENT_TEXT } from "@/i18n/en";
+import { CONSENT_TEXT, CONSENT_VERSION } from "@/i18n/en";
 import type { AgreementEvidence, EvidenceEvent, EvidenceSigner } from "@/lib/data/agreement-evidence";
 import { completionFileName } from "@/lib/data/completion-files";
 import { readAgreementEvidence } from "@/lib/data/real/agreement-evidence";
@@ -45,6 +45,25 @@ const event: EvidenceEvent = {
   actor: { id: signer.id, name: signer.name, email: signer.email, identification: "email_link" },
   field: { id: "f1", type: "text", label: "Contract role", page: 12, source: "save" },
 };
+
+it("preserves the published v1 consent bytes and every line printed in the certificate", () => {
+  const published = {
+    heading: "Agree to sign electronically",
+    body: "You agree to receive and sign this document electronically. Your electronic signature counts as your signature.",
+    detailsSummary: "What this means",
+    bullet1: "You can read and download the whole document before you sign.",
+    bullet2: "Inwitness records when you open, agree and sign, with your IP address and device.",
+    bullet3: "When everyone has signed, you get the signed PDF by email.",
+    agreeCheckbox: "I agree",
+  };
+  expect(CONSENT_VERSION).toBe(1);
+  expect(JSON.stringify(CONSENT_TEXT[1])).toBe(JSON.stringify(published));
+  const blocks = certificateContent({ ...evidence, signers: [signer] }, contact);
+  expect(blocks.at(-1)).toEqual({
+    kind: "box", title: "Consent to sign electronically, text version 1",
+    paragraphs: [`Shown to ${signer.name} before signing, in English.`, ...Object.values(published)],
+  });
+});
 const evidence: AgreementEvidence = {
   agreementId: "agreement", reference, title: "Usługi · Łódź", organization: { id: "org", name: "Pracownia Łódź" },
   sender, createdAt: at, sentAt: at, completedAt: at,

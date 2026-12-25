@@ -35,7 +35,7 @@ export default function PrivacyPage() {
       <p>{t("privacy.mcpControls")}</p>
     </section>
     <LegalSection heading="privacy.googleHeading" paragraphs={["privacy.googleScopes", "privacy.google", "privacy.ai"]} />
-    <LegalSection heading="privacy.signersHeading" paragraphs={["privacy.invitation", "privacy.signing"]} />
+    <LegalSection heading="privacy.signersHeading" paragraphs={["privacy.invitation", "privacy.signingVisit", "privacy.signing"]} />
     <LegalSection heading="privacy.copiesHeading" paragraphs={["privacy.copies", "privacy.copyDelivery"]} />
     <LegalSection heading="privacy.abuseHeading" paragraphs={["privacy.report", "privacy.abuse"]} />
     <LegalSection heading="privacy.visitorsHeading" paragraphs={["privacy.visitors", "privacy.signupCounts", "privacy.support"]} />

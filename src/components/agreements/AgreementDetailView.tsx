@@ -65,7 +65,7 @@ import { formatStampedFieldText } from "@/lib/pdf/format";
 import type { RenderedPageMetrics } from "@/lib/pdf/viewer";
 import { copyableAgreementStatuses } from "@/lib/domain/agreement-closure";
 import { DeleteAgreementButton } from "./DeleteAgreementButton";
-import { correctionEligibility, reminderTiming, signingWindowOpen } from "@/lib/domain/agreement-schedule";
+import { correctionEligibility, reminderTiming, signingLinkState, signingWindowOpen } from "@/lib/domain/agreement-schedule";
 import { FolderBreadcrumbs, FolderPicker, SavedFolder } from "@/components/library/FolderPicker";
 import { moveAgreementAction } from "@/app/actions/agreements";
 import { runClientAction } from "@/lib/actions/client";
@@ -405,6 +405,7 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
   const activity = evidence ? collapseEvidenceActivity(evidence.events) : null;
   const dateTime = (at: string) => formatDateTime(at, timezone, !evidence);
   const shortDateTime = (at: string) => formatShortDateTime(at, timezone, !evidence);
+  const workspaceShortTime = (at: string, showZone = false) => formatShortDateTime(at, workspaceTimezone, showZone);
   const windowOpen = signingWindowOpen(agreement, clock);
   const canSign = windowOpen && summary.needsCurrentMemberSignature &&
     (store.isSampleData || summary.currentMemberSigner?.isOrgMember || member.emailVerified);
@@ -419,6 +420,7 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
   const correctionSigner = canManage ? agreement.signers.find((signer) => signer.id === correctId && signer.status !== "signed") : undefined;
   const downloadBase = `/api/agreements/${encodeURIComponent(agreement.id)}/signed-pdf`;
   const onlySelf = isOnlySelfSigning(agreement.signers, member.email);
+  const externalHandoff = isSender && !invitationsPending && agreement.signers.some((signer) => !signer.isOrgMember && signer.invitedAt);
   const signerMap = new Map(agreement.signers.map((s) => [s.id, s]));
   const currentPageSize = pageSizes[viewerPage] ?? A4_PAGE_SIZE_PT;
   const completedPageFields = agreement.fields.filter(
@@ -646,6 +648,7 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
                     date: formatDate(agreement.sentAt ?? agreement.createdAt, timezone),
                     name: agreement.senderName,
                   })}
+            {externalHandoff && <span className="hb-line">{t("detail.justSentCheckJunk")}</span>}
           </Banner>
         ) : null}
 
@@ -828,6 +831,8 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
                     : signer.isOrgMember ? "member" : "email_link";
                   const sentAt = "sentAt" in signer ? signer.sentAt : undefined;
                   const isMe = summary.currentMemberSigner?.id === signer.id;
+                  const linkState = store.isSampleData ? undefined : signingLinkState(agreement, signer, clock);
+                  const firstName = signer.name.trim().split(/\s+/, 1)[0];
                   const timing = canManage && agreementsRepo.remindSigner ? reminderTiming(agreement, signer, clock) : null;
                   const canCorrect = canManage && !agreement.isSample && agreementsRepo.correctSigner &&
                     correctionEligibility(agreement, signer, clock) === "eligible";
@@ -867,6 +872,8 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
                             <StateTag state="wait" icon="pen">{t(isMe ? "order.yourTurn" : "order.currentTurn")}</StateTag>
                           ) : agreement.signInOrder ? (
                             <StateTag state="wait" icon="hourglass">{t("order.after", { name: agreement.signers[index - 1]?.name ?? "" })}</StateTag>
+                          ) : linkState === "opened" ? (
+                            <StateTag state="wait" icon="eye">{t("detail.signingLinkOpened")}</StateTag>
                           ) : signer.status === "opened" && signer.openedAt ? (
                             <StateTag state="wait" icon="eye">
                               {t("detail.signerOpened", {
@@ -886,12 +893,23 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
                             {t(identificationLabel[identification])}
                           </span>
                         </span>
-                        {sentAt && (signer.status !== "waiting" || summary.currentTurn?.id === signer.id) && (
+                        {sentAt && linkState !== "opened" && (signer.status !== "waiting" || summary.currentTurn?.id === signer.id) && (
                           <span className="hb-meta hb-line">{t("detail.signerSent", { dateTime: shortDateTime(sentAt) })}</span>
                         )}
-                        {evidence && (signer.status === "signed" || summary.currentTurn?.id === signer.id) && signer.openedAt && (
+                        {linkState === "opened" && signer.openedAt && (
+                          <span className="hb-meta hb-line">
+                            {agreement.signInOrder ? t("detail.signingLinkOpened") : null}
+                            {agreement.signInOrder ? " · " : null}
+                            <time dateTime={signer.openedAt}>{workspaceShortTime(signer.openedAt, true)}</time>
+                            {!agreement.signInOrder ? ` · ${t("detail.signerWaiting")}` : null}
+                          </span>
+                        )}
+                        {linkState !== "opened" && evidence && (signer.status === "signed" || summary.currentTurn?.id === signer.id) && signer.openedAt && (
                           <span className="hb-meta hb-line">{t("detail.signerOpenedTime", { dateTime: shortDateTime(signer.openedAt) })}</span>
                         )}
+                        {canManage && linkState === "unopened" && <span className="hb-meta hb-line">
+                          {t("detail.signingLinkUnopened", { name: firstName })}
+                        </span>}
                         {(timing || canCorrect) && (
                           <div className="hb-row hb-subhead">
                             {timing && <Button disabled={!timing.canRemind || reminding !== null} aria-describedby={reminderHelp}
@@ -903,7 +921,7 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
                         )}
                         {reminderAfter && <span className="hb-meta" id={reminderHelp}>
                           {t(signer.lastManualReminderAt ? "schedule.remindAfter" : "schedule.firstReminderAfter",
-                            { dateTime: shortDateTime(reminderAfter) })}
+                            { name: firstName, dateTime: workspaceShortTime(reminderAfter) })}
                         </span>}
                         {signer.status !== "signed" &&
                         ((isMe && canSign) ||
@@ -983,7 +1001,7 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
                 </>
               ) : null}
             </Card>
-            {agreement.expiresAt && <AgreementScheduleCard agreement={agreement} timeZone={workspaceTimezone}
+            {agreement.expiresAt && <AgreementScheduleCard agreement={agreement} timeZone={workspaceTimezone} now={clock}
               onSave={canManage && agreementsRepo.updateSchedule
                 ? (input) => agreementsRepo.updateSchedule!(agreementId, input) : undefined} />}
             {correctionSigner && agreementsRepo.correctSigner && (

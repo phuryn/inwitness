@@ -265,6 +265,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
   }, [editingId, keyboardInset, phoneSheet]);
 
   const consentHeadingId = useId();
+  const consentHelpId = useId();
   const consentErrorId = useId();
 
   useEffect(() => {
@@ -914,6 +915,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                 </div>
               </details>
 
+              {!demo && <p id={consentHelpId}>{t("sign.consent.beforeContinue")}</p>}
               <label className="hb-check">
                 <input
                   type="checkbox"
@@ -924,7 +926,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                     if (event.target.checked) setConsentError(null);
                   }}
                   aria-invalid={consentError ? "true" : undefined}
-                  aria-describedby={consentError ? consentErrorId : undefined}
+                  aria-describedby={consentError ? consentErrorId : demo ? undefined : consentHelpId}
                 />
                 <span className="hb-check-text">
                   <span>{t("sign.consent.agreeCheckbox")}</span>
@@ -1597,6 +1599,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
               {session.downloadUrl && <div className="hb-stack-sm">
                 <CompletionDownloadLinks base={session.downloadUrl} hasCertificate={session.hasCertificate === true} signedFirst block />
               </div>}
+              {session.downloadUrl && session.hasCertificate && <p className="hb-help">{t("sign.done.certificateHelp")}</p>}
               {session.downloadUrl && !session.hasCertificate && agreement.status === "completed" &&
                 <p className="hb-help">{t("proof.legacy")}</p>}
               {agreement.status === "completed" &&
@@ -1656,6 +1659,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
         senderName={agreement.senderName}
         senderFirstName={agreement.senderFirstName}
         senderEmail={agreement.senderEmail}
+        demo={demo}
         initialStyle={signer.adoptedStyle ?? session.signerSavedStyle ?? undefined}
         preferType={(accessKind === "member" && Boolean(session.signerSavedStyle)) || Boolean(signer.adoptedStyle)}
         initialDrawing={session.drawnAdoption}

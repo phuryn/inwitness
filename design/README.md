@@ -259,6 +259,7 @@ Everyone reuses the Agreement rail and list rows. The confirmation uses the exis
 - **Standalone prose links:** Add `hb-prose-link` to an `hb-link` for the same touch target on links such as the guide titles.
 - **Phone-first signing primitives:** `.hb-sign-shell`, `.hb-sign-subbar`, `.hb-sign-meter` / `.hb-sign-meter-seg` / `.hb-sign-meter-on`, `.hb-sample-ribbon`, `.hb-tag-dashed`, `.hb-sign-stage`, `.hb-sign-dim`, `.hb-sign-body`, `.hb-sign-page-card`, `.hb-sign-page-head`, `.hb-sign-fields-list`, `.hb-sign-field-item`, `.hb-sheet`, `.hb-sheet-head`, `.hb-details` / `.hb-details-body` / `.hb-bullets`, `.hb-bottombar-inner`, `.hb-done`, `.hb-sign-status-icon`, `.hb-done-order`, `.hb-tap-link`, `.hb-center`, `.hb-placed-field-interactive`.
 - **Development email preview primitives:** `.hb-mail-shell`, `.hb-mail-controls`, `.hb-mail-frame` / `.hb-mail-frame-phone`, `.hb-mail-header`, `.hb-mail-from` / `.hb-mail-from-text`, `.hb-mail-signers`, `.hb-email-logo-lg`, `.hb-email-sent`, `.hb-code-block`.
+- On narrow screens the email preview gives each selector label equal space and allows it to wrap. The header drops the development badge where the page introduction already identifies the preview.
 
 ### Documented departures from static artboards (Phase 1a)
 

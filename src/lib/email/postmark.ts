@@ -4,6 +4,8 @@ import { z } from "zod";
 import type { z as Zod } from "zod";
 import type { outboundMessageSchema } from "./signing-message";
 import { withPrivacyEmailLink } from "./templates";
+import { signingPostmarkFrom } from "./sender";
+import { postmarkFromAddress } from "./postmark-address";
 
 type DeliveryResult =
   | { kind: "sent"; messageId: string }
@@ -19,6 +21,7 @@ export function postmark(
   { token, from, appBaseUrl, subjectPrefix = "" }: { token: string; from: string; appBaseUrl: string; subjectPrefix?: string },
   request: typeof fetch = fetch,
 ) {
+  const address = postmarkFromAddress(from);
   function call(path: string, body?: object) {
     return request(`${api}${path}`, {
       method: body ? "POST" : "GET",
@@ -40,7 +43,8 @@ export function postmark(
       try {
         const { html, text } = withPrivacyEmailLink(message, appBaseUrl);
         const response = await call("/email", {
-          From: from,
+          From: address && message.signing_from_name !== undefined
+            ? signingPostmarkFrom(address, message.signing_from_name) : from,
           To: to,
           Subject: subjectPrefix + message.subject,
           TextBody: text,

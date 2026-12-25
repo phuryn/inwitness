@@ -120,7 +120,9 @@ async function deliver(
     if (message.data.ordered_turn) return complete("failed", null, "delivery_unconfirmed");
   }
   if (!await admit(claimed, claimed.recipient_email)) return null;
-  const result = await adapter.adapter.send(claimed.id, claimed.recipient_email, withReportEmailLink(message.data, reportUrl));
+  const result = await adapter.adapter.send(claimed.id, claimed.recipient_email, withReportEmailLink({
+    ...message.data, signing_from_name: message.data.signing_from_name ?? "",
+  }, reportUrl));
   if (result.kind === "sent") return complete("sent", result.messageId);
   if (result.kind === "unanswered") return null;
   if (message.data.ordered_turn && result.kind === "retry" && /^http_5\d{2}$/.test(result.reason)) return null;
@@ -324,7 +326,9 @@ async function drainAgreementUpdates(row: AgreementRow, env: ServerEnv, limit: n
       continue;
     }
     if (!await admit(claimed, recipientEmail)) continue;
-    const result = await adapter.adapter.send(claimed.id, recipientEmail, withReportEmailLink(message, reportUrl), content);
+    const result = await adapter.adapter.send(claimed.id, recipientEmail, withReportEmailLink({
+      ...message, signing_from_name: claimed.kind === "signing_reminder" ? message.signing_from_name ?? "" : undefined,
+    }, reportUrl), content);
     if (result.kind === "sent") await finish(outcome("sent", result.messageId));
     if (result.kind === "retry" && /^http_5\d{2}$/.test(result.reason)) continue;
     if (result.kind === "failed" || result.kind === "retry") await finish(outcome(result.kind, null, result.reason));

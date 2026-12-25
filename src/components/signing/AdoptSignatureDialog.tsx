@@ -25,6 +25,8 @@ export interface AdoptSignatureDialogProps {
   senderName: string;
   senderFirstName: string;
   senderEmail: string;
+  /** The public demo: the visitor typed the name themselves, so nothing points at a sender. */
+  demo?: boolean;
   busy?: boolean;
   initialStyle?: SignatureStyle;
   preferType?: boolean;
@@ -39,7 +41,7 @@ export interface AdoptSignatureDialogProps {
 type LoadedStyle = { style: SignatureStyle; fonts: Awaited<ReturnType<typeof loadSignaturePreviewFonts>> };
 
 export function AdoptSignatureDialog({ open, onClose, signerName, signerInitials, senderName, senderFirstName,
-  senderEmail, busy = false, initialStyle, preferType, needsInitials, initialDrawing, loadStyles, onConfirm,
+  senderEmail, demo = false, busy = false, initialStyle, preferType, needsInitials, initialDrawing, loadStyles, onConfirm,
   onDrawnConfirm, error }: AdoptSignatureDialogProps) {
   const [method, setMethod] = useState<Method>(preferType ? "type" : "draw");
   const [style, setStyle] = useState(initialStyle);
@@ -123,9 +125,9 @@ export function AdoptSignatureDialog({ open, onClose, signerName, signerInitials
         </div>
         <div className="hb-adopt-panel" role="tabpanel" id={`${id}-type-panel`} aria-labelledby={`${id}-type`}
           hidden={method !== "type"}>
-          <p className="hb-help">{t("sign.adopt.description", { senderName, senderEmail, senderFirstName })}</p>
+          {!demo && <p className="hb-help">{t("sign.adopt.description", { senderName, senderEmail, senderFirstName })}</p>}
           {!printable || (covered && !selectedStyle) ? (
-            <p className="hb-help" role="status">{t("sign.adopt.unsupportedName", { senderFirstName })}</p>
+            <p className="hb-help" role="status">{demo ? t("demo.adopt.unsupportedName") : t("sign.adopt.unsupportedName", { senderFirstName })}</p>
           ) : failed && !loadedFonts ? (
             <div className="hb-adopt-pad-controls">
               <p className="hb-help" role="status">{t("sign.adopt.stylesFailed")}</p>

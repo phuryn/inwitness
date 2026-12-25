@@ -188,6 +188,21 @@ async function unconfirmedInvitations(row: AgreementRow) {
   return data ?? [];
 }
 
+async function readReminderState(row: AgreementRow): Promise<Agreement["reminderState"]> {
+  const db = getSupabaseAdmin();
+  const [limits, reminders] = await Promise.all([
+    db.from("workspace_agreement_limits").select("pause_reason").eq("workspace_id", row.workspace_id).maybeSingle(),
+    db.from("email_outbox").select("signer_id").eq("workspace_id", row.workspace_id).eq("agreement_id", row.id)
+      .eq("kind", "signing_reminder").in("status", ["pending", "sending"]),
+  ]);
+  checkDb(limits.error);
+  checkDb(reminders.error);
+  return {
+    paused: limits.data?.pause_reason != null,
+    pendingSignerIds: (reminders.data ?? []).flatMap(({ signer_id }) => signer_id ? [signer_id] : []),
+  };
+}
+
 export async function readAgreement(id: string, auth: VerifiedMemberAuth, profile: MemberProfile) {
   let row = await visibleAgreementRow(id, auth);
   if (row.sender_id === auth.memberId && row.status === "waiting" && row.completion_started_at &&
@@ -196,11 +211,13 @@ export async function readAgreement(id: string, auth: VerifiedMemberAuth, profil
     if (row.status === "completed") scheduleAgreementUpdates(row);
   }
   const sender = senderProfile(row.sender_id, auth, profile.member);
-  const [evidence, fields, member, unconfirmed] = await Promise.all([
+  const [evidence, fields, member, unconfirmed, reminderState] = await Promise.all([
     readAgreementEvidence(row, sender.then((member) => ({ member, organization: profile.organization }))),
     getSupabaseAdmin().from("agreement_fields").select().eq("workspace_id", row.workspace_id).eq("agreement_id", row.id).order("position"),
     sender,
     row.sign_in_order && row.status === "waiting" && row.sender_id === auth.memberId ? unconfirmedInvitations(row) : [],
+    row.status === "waiting" && (row.reminder_days ?? defaultSigningSchedule.reminderDays) > 0 && row.sender_id === auth.memberId
+      ? readReminderState(row) : undefined,
   ]);
   checkDb(fields.error);
   const views = row.status === "completed" ? (fields.data ?? []).map(fieldView) : await committedFieldViews(row, fields.data ?? []);
@@ -218,7 +235,7 @@ export async function readAgreement(id: string, auth: VerifiedMemberAuth, profil
     delete agreement.copiedFromId;
     delete agreement.libraryDocumentId;
   }
-  return { ...agreement, evidence, hasCertificate: row.certificate_required === true };
+  return { ...agreement, evidence, reminderState, hasCertificate: row.certificate_required === true };
 }
 
 async function personalAgreementRows(auth: VerifiedMemberAuth, profile: MemberProfile) {
@@ -270,6 +287,25 @@ export async function memberViewCounts(auth: VerifiedMemberAuth, profile: Member
   };
 }
 
+async function readListOpens(workspace: string, ids: string[]) {
+  const byAgreement = new Map<string, Pick<EventRow, "at" | "signer_id" | "kind" | "identity_version">[]>();
+  if (!ids.length) return byAgreement;
+  const db = getSupabaseAdmin();
+  const pageSize = 500;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await db.from("agreement_events").select("agreement_id, at, signer_id, kind, identity_version")
+      .eq("workspace_id", workspace).in("agreement_id", ids).eq("kind", "opened")
+      .order("at").order("id").range(offset, offset + pageSize - 1);
+    checkDb(error);
+    for (const event of data ?? []) {
+      const history = byAgreement.get(event.agreement_id) ?? [];
+      history.push(event);
+      byAgreement.set(event.agreement_id, history);
+    }
+    if (!data || data.length < pageSize) return byAgreement;
+  }
+}
+
 export async function listMemberAgreements(
   auth: VerifiedMemberAuth, profile: MemberProfile, view: "personal" | "everyone" | "library" = "personal",
 ) {
@@ -304,7 +340,7 @@ export async function listMemberAgreements(
     const batch = rows.slice(offset, offset + 50);
     const scope = auth.workspaceId;
     const closedIds = batch.filter((row) => row.closed_at && row.sender_id === auth.memberId).map((row) => row.id);
-    const [docs, signers, copies, closures, companyFields, sentEvents] = await Promise.all([
+    const [docs, signers, copies, closures, companyFields, sentEvents, opens] = await Promise.all([
       db.from("documents").select().eq("workspace_id", scope).in("id", batch.map((row) => row.document_id)),
       db.from("agreement_signers").select(publicSignerColumns).eq("workspace_id", scope).in("agreement_id", batch.map((row) => row.id)).order("position"),
       db.from("agreement_copy_recipients").select().eq("workspace_id", scope).in("agreement_id", batch.map((row) => row.id)).order("position"),
@@ -317,6 +353,7 @@ export async function listMemberAgreements(
       view === "everyone" ? db.from("agreement_events").select("agreement_id, actor_member_id")
         .eq("workspace_id", scope).in("agreement_id", batch.map((row) => row.id)).eq("kind", "sent")
         : { data: [], error: null },
+      readListOpens(scope, batch.filter((row) => row.sender_id === auth.memberId && currentStatus(row) === "waiting").map((row) => row.id)),
     ]);
     for (const result of [docs, signers, copies, closures, companyFields, sentEvents]) checkDb(result.error);
     const sentBy = new Map(sentEvents.data?.map((event) => [event.agreement_id, event.actor_member_id]));
@@ -330,7 +367,7 @@ export async function listMemberAgreements(
       const people = await Promise.all((signers.data ?? []).filter((item) => item.agreement_id === row.id)
         .map(async (signer) => {
           const memberId = signerIdentityMemberId(signer);
-          return signerView(signer, memberId ? await memberFor(memberId) : undefined);
+          return signerView(signer, memberId ? await memberFor(memberId) : undefined, opens.get(row.id));
         }));
       const agreement = agreementView(row, documentView(doc), sender,
         people,

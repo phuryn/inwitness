@@ -787,6 +787,7 @@ test("j-first-send and j-phone: sends, signs and serves one canonical PDF across
     const agreementRoute = new URL(page.url()).pathname;
     await expect(page.getByRole("heading", { name: title })).toBeVisible();
     await expect(page.getByText("Sent to Ada Reader", { exact: true }).first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText("If a signer can't find the email, ask them to check their junk folder.", { exact: true })).toBeVisible();
     await capture(page, "04-sent");
     await page.getByRole("button", { name: "Dismiss" }).click();
     await capture(page, "05-agreement");
@@ -825,6 +826,8 @@ test("j-first-send and j-phone: sends, signs and serves one canonical PDF across
       expect(open?.status(), "Anonymous link response").toBe(200);
       expect(await open!.text()).toMatch(/<h1[^>]*>Agree to sign electronically<\/h1>/);
       await expect(unauthenticated.getByRole("checkbox", { name: "I agree" })).toBeEnabled();
+      await expect(unauthenticated.getByRole("checkbox", { name: "I agree" }))
+        .toHaveAccessibleDescription("This doesn't sign anything yet. Next, you can read the whole document.");
       await expect(unauthenticated.getByRole("button", { name: "Continue" })).toBeEnabled();
       await expect.poll(() => pdfRequested).toBe(true);
     } finally {
@@ -1006,6 +1009,7 @@ test("j-first-send and j-phone: sends, signs and serves one canonical PDF across
     await expect(unauthenticated.getByText(zone)).toBeVisible();
     await expect(unauthenticated.getByRole("link", { name: "Send a document free" })).toHaveAttribute("href", "/sign-up?utm_source=signed");
     await expect(unauthenticated.getByText("Lost this page? Open your completion email for a copy.")).toBeVisible();
+    await expect(unauthenticated.getByText("The certificate shows who signed, when they signed, and how they were identified.")).toBeVisible();
     await captureStageA(unauthenticated, "signer-done");
     await capture(unauthenticated, "10-done");
     await captureProofScreen(unauthenticated, "signer-done");
@@ -2286,14 +2290,16 @@ test("P3 sends a reminder, corrects a bounced signer and expires the agreement a
     await expect(page.getByText("Signing deadline", { exact: true })).toBeVisible();
     await expect(page.getByText(deadlineLabel, { exact: true })).toBeVisible();
     await expect(signer.getByRole("button", { name: "Remind now" })).toBeDisabled();
+    await expect(signer.getByText(/^You can remind Sofia from /)).toBeVisible();
     expect((await database(`/agreement_signers?${scoped}&email=eq.sofia%40example.test`, "PATCH", {
       invited_at: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString(),
     })).status).toBe(204);
     await page.reload();
     await expect(signer.getByRole("button", { name: "Remind now" })).toBeEnabled();
+    await expect(signer.getByText("Signing link not opened yet. A reminder may land in junk too, so ask Sofia directly.")).toBeVisible();
     await screenshot(page, "agreement-deadline-and-remind");
     await signer.getByRole("button", { name: "Remind now" }).click();
-    await expect(signer.getByText(/Remind again on /)).toBeVisible();
+    await expect(signer.getByText(/^You can remind Sofia again from /)).toBeVisible();
     await expect(signer.getByRole("button", { name: "Remind now" })).toBeDisabled();
     const reminder = await mailboxReceipt(page, `Reminder to sign: ${agreementTitle}`, "sofia@example.test");
     await expect(reminder.getByRole("link", { name: "Open signing link" })).toHaveAttribute("href", firstLink);

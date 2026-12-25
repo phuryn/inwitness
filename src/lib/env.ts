@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { deriveAbuseReportEmail, isValidAbuseReportEmail, resolveAbuseReportEmail } from "./email/abuse-address";
+import { postmarkFromAddress } from "./email/postmark-address";
 import { certificateCovers, readSealMaterial, type SealMaterial } from "./pdf/seal-material";
 
 const SECRET_SHAPED_PREFIXES = [
@@ -22,13 +23,6 @@ function rawWithControlCharsOrUndefined(value: string | undefined): string | und
   if (/[\p{Cc}\u2028\u2029]/u.test(value)) return value;
   const trimmed = value.trim();
   return trimmed.length === 0 ? undefined : trimmed;
-}
-
-function isPostmarkFrom(value: string): boolean {
-  if (/[\p{Cc}\u2028\u2029]/u.test(value)) return false;
-  const named = /^([^<>@,;"]+) <([^<>]+)>$/u.exec(value);
-  const address = named?.[1].trim() ? named[2] : value;
-  return z.email().safeParse(address).success;
 }
 
 function isSecretShaped(value: string): boolean {
@@ -373,7 +367,7 @@ export function validateBuildEnv(
   const secrets = Object.values(internal).filter(Boolean);
   if (new Set(secrets).size !== secrets.length) errors.push("Use a different secret for each internal credential.");
   const mailTransport = emailTransportSchema.safeParse(emptyToUndefined(rawEnv.EMAIL_TRANSPORT));
-  const validMailFrom = mailFrom !== undefined && isPostmarkFrom(mailFrom);
+  const validMailFrom = mailFrom !== undefined && Boolean(postmarkFromAddress(mailFrom));
   if (!mailTransport.success) {
     errors.push(...mailTransport.error.issues.map((issue) => issue.message));
   } else if (mailTransport.data === "mailbox") {

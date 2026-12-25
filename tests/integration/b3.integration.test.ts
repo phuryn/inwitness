@@ -32,6 +32,7 @@ import { certificateContent } from "@/lib/pdf/certificate-content";
 import { readSealMaterial } from "@/lib/pdf/seal-material";
 import { makeSealTestIdentity, startSealTestTsa } from "../fixtures/seal-test-ca.mjs";
 import { connectDevDb, createAdminSupabaseForTest } from "./db-client";
+import { reminderFixtureTimes, reminderScheduleCases } from "../fixtures/reminder-schedule";
 
 const { afterJobs, request } = vi.hoisted(() => ({
   afterJobs: [] as Array<() => unknown>,
@@ -816,6 +817,44 @@ it("queues and delivers one due reminder under overlapping schedule calls, with 
     expect(await remindSignerAction(workspace, agreement, "first")).toMatchObject({ ok: true });
     expect(await remindSignerAction(workspace, agreement, "first")).toMatchObject({ ok: false });
   }), false, { ordered: true }), 45_000);
+
+it.each(reminderScheduleCases)("scheduler matches the reminder projection fixture for $label", (scenario) =>
+  withAgreement(async ({ db, workspace, agreement }) => {
+    const { rows: [{ now }] } = await db.query<{ now: Date }>("select clock_timestamp() as now");
+    const times = reminderFixtureTimes(scenario, now.getTime());
+    await db.query("begin");
+    try {
+      await db.query("set local time zone 'Europe/Warsaw'");
+      await db.query("update public.agreements set expires_at = $3, reminder_days = $4 where workspace_id = $1 and id = $2",
+        [workspace, agreement, times.deadline, scenario.days]);
+      await db.query(`update public.agreement_signers set
+        invited_at = case id when 'first' then $3::timestamptz else $4::timestamptz end,
+        last_reminder_at = case when id = 'first' then $5::timestamptz end,
+        last_manual_reminder_at = case when id = 'first' then $5::timestamptz end
+        where workspace_id = $1 and agreement_id = $2 and id in ('first','last')`,
+      [workspace, agreement, times.firstInvited, times.lastInvited, times.firstReminded ?? null]);
+      await db.query("select public.run_agreement_schedule()");
+      const { rows } = await db.query<{ signer_id: string }>(`select signer_id from public.email_outbox
+        where workspace_id = $1 and agreement_id = $2 and kind = 'signing_reminder' order by signer_id`, [workspace, agreement]);
+      expect(rows.map((receipt) => receipt.signer_id)).toEqual(scenario.queued);
+    } finally {
+      await db.query("rollback");
+    }
+  }, false, { ordered: scenario.ordered, outsideOnly: true }), 45_000);
+
+it("reads the same recorded signing-page visit on the sender's detail and list", () =>
+  withAgreement(async ({ db, workspace, agreement, member, owner, invitation }) => {
+    fixtureProfiles(owner, () => owner);
+    await deliverNextInvitation(db, workspace, member, agreement);
+    expect(await recordInvitationOpenedAction(invitation)).toMatchObject({ ok: true });
+    const profile = await getMemberProfile(owner);
+    const details = await readAgreement(agreement, owner, profile);
+    const openedAt = details.signers.find((signer) => signer.id === "first")?.openedAt;
+    expect(openedAt).toEqual(expect.any(String));
+    const list = await listMemberAgreements(owner, profile);
+    expect(list.find((item) => item.id === agreement)?.signers.find((signer) => signer.id === "first"))
+      .toMatchObject({ status: "opened", openedAt });
+  }, false, { ordered: true, outsideOnly: true }), 45_000);
 
 it("requeues a stranded ordered invitation for the current identity only, with the original link", () =>
   withAgreement(async ({ db, workspace, agreement, member, owner }) => scheduleFixture(async () => {
