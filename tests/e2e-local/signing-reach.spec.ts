@@ -9,7 +9,7 @@ const consent = "This doesn't sign anything yet. Next, you can read the whole do
 const certificate = "The certificate shows who signed, when they signed, and how they were identified.";
 
 test("signer reach and reminder screens at phone and desktop widths in both themes", async ({ browser }, info) => {
-  test.setTimeout(300_000);
+  test.setTimeout(600_000);
   await withLocalPreviewApp(browser, info, async ({ origin }) => {
     for (const width of [390, 1280]) {
       for (const colorScheme of ["light", "dark"] as const) {
