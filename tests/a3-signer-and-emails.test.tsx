@@ -766,6 +766,12 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
     const demo = render(<SigningDemo initialSession={seed.session} />);
 
     const consent = await screen.findByRole("checkbox", { name: "I agree" });
+    const sheet = screen.getByRole("region", { name: t("sign.consent.heading") });
+    for (const key of ["sign.consent.body", "sign.consent.detailsSummary", "sign.consent.bullet1",
+      "sign.consent.bullet2", "sign.consent.bullet3", "sign.consent.beforeContinue", "demo.consentNotice"] as const) {
+      expect(within(sheet).getByText(t(key), { exact: true })).toBeInTheDocument();
+    }
+    expect(consent).toHaveAccessibleDescription(`${t("demo.consentNotice")} ${t("sign.consent.beforeContinue")}`);
     await waitFor(() => expect(consent).toBeEnabled());
     await user.click(consent);
     await user.click(screen.getByRole("button", { name: "Continue" }));
@@ -775,9 +781,10 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
     await confirmTyped(user, await screen.findByRole("dialog", { name: "Adopt your signature" }));
     await user.click(screen.getByRole("button", { name: "Finish" }));
 
-    expect(await screen.findByRole("heading", { name: "Demo complete" })).toHaveFocus();
+    expect(await screen.findByRole("heading", { name: "Demo complete" }, { timeout: 8_000 })).toHaveFocus();
     expect(screen.getByText(t("demo.done.sealNote"))).toBeVisible();
-    expect(await screen.findByRole("link", { name: t("demo.done.signed") })).toHaveAttribute("href", "blob:demo-copy");
+    const copy = await screen.findByRole("link", { name: t("demo.done.signed") }, { timeout: 8_000 });
+    expect(copy).toHaveAttribute("href", "blob:demo-copy");
     expect(screen.getByRole("link", { name: "Start free" })).toHaveAttribute("href", "/sign-up");
     expect(readAsset.mock.calls[0]).toEqual(["/samples/website-redesign-fernhill-demo.pdf"]);
     expect(readAsset.mock.calls.slice(1).every(([url]) => typeof url === "string" && url.startsWith("/fonts/v1/"))).toBe(true);

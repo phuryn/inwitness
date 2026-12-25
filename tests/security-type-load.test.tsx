@@ -4,6 +4,28 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { AdoptSignatureDialog } from "@/components/signing/AdoptSignatureDialog";
+import { SignaturePad } from "@/components/signing/SignaturePad";
+
+it.each(["signature", "initials"] as const)("leaves the %s drawing pad blank", (target) => {
+  render(<SignaturePad target={target} disabled={false} onChange={vi.fn()} />);
+  const pad = screen.getByRole("img", { name: new RegExp(`${target} drawing pad`, "i") });
+  expect(pad.querySelectorAll("line, polyline, rect")).toHaveLength(0);
+  expect(pad.querySelector("path")).toHaveAttribute("d", "");
+});
+
+it("fits the agreement proof text across a narrow drawn initials field", async () => {
+  const { SignatureStampPreview } = await import("@/components/pdf/SignatureStampPreview");
+  const { measureSourceSans3WidthPt } = await import("@/lib/pdf/fit");
+  const mark = "Signed with Inwitness · AGR-7K2M-94QX";
+  const rect = { page: 1, x: 10, y: 30, width: 48, height: 24 };
+  const { container } = render(<SignatureStampPreview rect={rect} type="initials" text="" mark={mark}
+    strokes={[[[40, 100], [150, 40], [130, 110]]]} />);
+  const text = container.querySelector("text")!;
+  expect(text).toHaveTextContent(mark);
+  const size = Number(text.getAttribute("font-size"));
+  expect(size).toBeGreaterThan(0);
+  expect(measureSourceSans3WidthPt(mark, size)).toBeLessThanOrEqual(44.001);
+});
 
 it("requests only the covered face shown when Type opens", async () => {
   const loaded = new Map<string, number>();

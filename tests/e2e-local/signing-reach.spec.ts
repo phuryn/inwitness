@@ -89,7 +89,7 @@ test("signer reach and reminder screens at phone and desktop widths in both them
           await expect(page.getByText(consent, { exact: true })).toBeVisible();
           await page.goto(`${origin}/try`);
           await expect(page.getByRole("heading", { name: "Agree to sign electronically" })).toBeVisible();
-          await expect(page.getByText(consent, { exact: true })).toHaveCount(0);
+          await expect(page.getByText(consent, { exact: true })).toBeVisible();
 
           await screen("email");
           await expect(page.getByText("Agnieszka Marciniak via Inwitness", { exact: true })).toBeVisible();

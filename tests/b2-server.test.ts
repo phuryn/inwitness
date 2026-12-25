@@ -159,9 +159,11 @@ it("stamps a Polish signature at the saved PDF position on Node using the shippe
     const page = await (await task.promise).getPage(1);
     const { items } = await page.getTextContent();
     const text = items.find((item) => "str" in item && item.str === "Zażółć Gęślą");
-    expect(text && "transform" in text ? text.transform[4] : null).toBe(54);
-    expect(text && "transform" in text ? text.transform[5] : null).toBeGreaterThan(90);
-    expect(text && "transform" in text ? text.transform[5] : null).toBeLessThan(120);
+    if (!text || !("transform" in text)) throw new Error("Missing signature text run.");
+    const { x, y, width, height } = signature.rect;
+    expect(Math.abs(text.transform[4] + text.width / 2 - (x + width / 2))).toBeLessThan(3);
+    expect(text.transform[5]).toBeGreaterThan(y);
+    expect(text.transform[5]).toBeLessThan(y + height);
   } finally {
     await task.destroy();
   }

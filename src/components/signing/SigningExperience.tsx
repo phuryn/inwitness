@@ -110,12 +110,6 @@ function nextRequiredField(fields: readonly AgreementField[]) {
 type TextEdit = { field: AgreementField; value: string; error?: string };
 type EditDestination = "advance" | "blur" | "close" | { field: AgreementField; toggle: boolean };
 
-function signatureClassForStyle(style?: SignatureStyle | null): string {
-  if (style === "serif") return "hb-sig hb-sig-sm hb-sig-serif";
-  if (style === "print") return "hb-sig hb-sig-sm hb-sig-print";
-  return "hb-sig hb-sig-sm";
-}
-
 function formatDisplayFieldValue(field: AgreementField): string {
   if (field.value === DRAWN_FIELD_VALUE) return t("sign.adopt.drawnMark");
   if (
@@ -266,6 +260,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
 
   const consentHeadingId = useId();
   const consentHelpId = useId();
+  const demoConsentId = useId();
   const consentErrorId = useId();
 
   useEffect(() => {
@@ -892,7 +887,8 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                 </Banner>
               ) : null}
 
-              <p>{t(demo ? "demo.consent" : "sign.consent.body")}</p>
+              <p>{t("sign.consent.body")}</p>
+              {demo && <p className="hb-meta" id={demoConsentId}>{t("demo.consentNotice")}</p>}
               {outsideHelp}
               {agreement.signInOrder && (
                 <p className="hb-meta">
@@ -903,7 +899,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
 
               <details className="hb-details">
                 <summary>
-                  <span>{t(demo ? "demo.consentDetails" : "sign.consent.detailsSummary")}</span>
+                  <span>{t("sign.consent.detailsSummary")}</span>
                   <Icon name="chevronDown" />
                 </summary>
                 <div className="hb-details-body">
@@ -915,7 +911,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                 </div>
               </details>
 
-              {!demo && <p id={consentHelpId}>{t("sign.consent.beforeContinue")}</p>}
+              <p id={consentHelpId}>{t("sign.consent.beforeContinue")}</p>
               <label className="hb-check">
                 <input
                   type="checkbox"
@@ -926,7 +922,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                     if (event.target.checked) setConsentError(null);
                   }}
                   aria-invalid={consentError ? "true" : undefined}
-                  aria-describedby={consentError ? consentErrorId : demo ? undefined : consentHelpId}
+                  aria-describedby={[demo && demoConsentId, consentHelpId, consentError && consentErrorId].filter(Boolean).join(" ")}
                 />
                 <span className="hb-check-text">
                   <span>{t("sign.consent.agreeCheckbox")}</span>
@@ -1328,13 +1324,12 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                               {done ? (
                                 field.type === "signature" ||
                                 field.type === "initials" ? (
-                                  <span
-                                    className={signatureClassForStyle(
-                                      field.value === DRAWN_FIELD_VALUE ? "print" : signer.adoptedStyle
-                                    )}
-                                  >
-                                    {formatDisplayFieldValue(field)}
-                                  </span>
+                                  <>
+                                    <span className="hb-sr">{formatDisplayFieldValue(field)}</span>
+                                    <SignatureStampPreview rect={field.rect} type={field.type}
+                                      strokes={field.committedStrokes ?? session.drawnAdoption?.[field.type]?.strokes}
+                                      style={signer.adoptedStyle} text={formatDisplayFieldValue(field)} />
+                                  </>
                                 ) : (
                                   <span>{formatDisplayFieldValue(field)}</span>
                                 )

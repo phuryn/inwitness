@@ -27,7 +27,18 @@ for (const mode of ["typed", "drawn"] as const) {
     expect(response?.ok()).toBe(true);
     expect(response?.headers()["content-security-policy"]).toContain("connect-src 'self'");
     await expect(page.getByText(t("demo.ribbon"))).toBeVisible();
+    const sheet = page.getByRole("region", { name: t("sign.consent.heading") });
+    await expect(sheet.getByText(t("sign.consent.body"), { exact: true })).toBeVisible();
+    await expect(sheet.getByText(t("demo.consentNotice"), { exact: true })).toBeVisible();
+    await sheet.getByText(t("sign.consent.detailsSummary"), { exact: true }).click();
+    await expect(sheet.getByRole("listitem")).toHaveText([
+      t("sign.consent.bullet1"), t("sign.consent.bullet2"), t("sign.consent.bullet3"),
+    ]);
+    await sheet.getByText(t("sign.consent.detailsSummary"), { exact: true }).click();
     const consent = page.getByRole("checkbox");
+    await expect(consent).toHaveAccessibleName(t("sign.consent.agreeCheckbox"));
+    await expect(consent).toHaveAccessibleDescription(`${t("demo.consentNotice")} ${t("sign.consent.beforeContinue")}`);
+    await expect(sheet.getByText(t("sign.consent.beforeContinue"), { exact: true })).toBeVisible();
     await consent.check();
     await page.getByRole("button", { name: "Continue", exact: true }).click();
     await page.getByRole("button", { name: "Next · 1 of 3" }).click();
@@ -46,7 +57,9 @@ for (const mode of ["typed", "drawn"] as const) {
       await signature.getByRole("button", { name: "Change style" }).click();
     } else {
       await signature.getByRole("tab", { name: "Draw" }).click();
-      const pad = await signature.getByRole("img", { name: "Signature drawing pad" }).boundingBox();
+      const drawingPad = signature.getByRole("img", { name: "Signature drawing pad" });
+      await expect(drawingPad.locator("line")).toHaveCount(0);
+      const pad = await drawingPad.boundingBox();
       expect(pad).not.toBeNull();
       await page.mouse.move(pad!.x + 20, pad!.y + 35);
       await page.mouse.down();
@@ -55,6 +68,9 @@ for (const mode of ["typed", "drawn"] as const) {
       await page.mouse.up();
     }
     await signature.getByRole("button", { name: "Adopt and sign" }).click();
+    const listStamp = page.locator(".hb-sign-fields-list .hb-fbox-stamp");
+    await expect(listStamp).toBeVisible();
+    await expect(listStamp.locator(mode === "drawn" ? "path.hb-drawn-stamp-ink" : "g")).not.toHaveCount(0);
     const finishRequestIndex = requests.length;
     await page.getByRole("button", { name: "Finish", exact: true }).click();
     await expect(page.getByRole("heading", { name: t("demo.done.title") })).toBeFocused();

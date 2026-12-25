@@ -59,18 +59,35 @@ export function drawingPath(strokes: DrawingStrokes): string {
   }).join(" ");
 }
 
-export function drawingPlacement(strokes: DrawingStrokes, width: number, height: number) {
-  return drawingPlacementForBounds(drawingBounds(strokes), width, height);
+export function signatureInkArea(width: number, height: number, bottomBand: number) {
+  const writingHeight = height - bottomBand;
+  const inset = Math.min(width, writingHeight) * 0.18;
+  const inkHeight = writingHeight - 2 * inset;
+  return {
+    width: width - 2 * inset,
+    height: inkHeight,
+    centerX: width / 2,
+    // Centre in the field where possible, leaving clearance above its proof mark.
+    centerY: Math.min(height / 2, writingHeight - inset / 3 - inkHeight / 2),
+    inset,
+  };
+}
+
+export function drawingPlacement(strokes: DrawingStrokes, width: number, height: number, bottomBand = 0) {
+  return drawingPlacementForBounds(drawingBounds(strokes), width, height, bottomBand);
 }
 
 export function drawingPlacementForBounds(
   bounds: Pick<ReturnType<typeof drawingBounds>, "left" | "top" | "width" | "height">, width: number, height: number,
+  bottomBand = 0,
 ) {
-  const padding = Math.min(3, width / 4, height / 4);
-  const scale = Math.min((width - 2 * padding) / bounds.width, (height - 2 * padding) / bounds.height);
+  const area = signatureInkArea(width, height, bottomBand);
+  const weight = Math.min(1.3, area.inset / 2);
+  const scale = Math.min((area.width - weight) / Math.max(1, bounds.width),
+    (area.height - weight) / Math.max(1, bounds.height));
   return {
-    x: (width - bounds.width * scale) / 2 - bounds.left * scale,
-    y: (height - bounds.height * scale) / 2 - bounds.top * scale,
-    scale, weight: Math.min(1.3, padding),
+    x: area.centerX - (bounds.left + bounds.width / 2) * scale,
+    y: area.centerY - (bounds.top + bounds.height / 2) * scale,
+    scale, weight,
   };
 }

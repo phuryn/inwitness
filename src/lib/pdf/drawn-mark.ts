@@ -1,6 +1,6 @@
 import {
-  drawObject, LineCapStyle, lineTo, moveTo, popGraphicsState, pushGraphicsState, scale as scaleBy,
-  setDashPattern, setLineCap, setLineWidth, setStrokingColor, stroke, translate,
+  drawObject, LineCapStyle, LineJoinStyle, lineTo, moveTo, popGraphicsState, pushGraphicsState, scale as scaleBy,
+  setDashPattern, setLineCap, setLineJoin, setLineWidth, setStrokingColor, stroke, translate,
   type Color, type PDFDocument, type PDFName, type PDFPage, type PDFRef,
 } from "pdf-lib";
 import { drawingBounds, drawingPlacementForBounds, type DrawingStrokes } from "@/lib/domain/drawn-signature";
@@ -18,9 +18,8 @@ export function strokeMarks(pdf: PDFDocument, ink: Color) {
     let form = drawings.get(key);
     if (!form) {
       const bounds = drawingBounds(strokes);
-      // The field's padding is at most one quarter of either dimension. Leave
-      // room for the inherited round stroke even at the smallest placement.
-      const pad = Math.max(bounds.width, bounds.height) / 4;
+      // Include the inherited round stroke, also for a point-sized drawing.
+      const pad = Math.max(1, bounds.width, bounds.height) / 4;
       const path = strokes.flatMap(([start, ...points]) => [
         moveTo(...start), ...(points.length ? points : [start]).map(([x, y]) => lineTo(x, y)),
       ]);
@@ -36,17 +35,18 @@ export function strokeMarks(pdf: PDFDocument, ink: Color) {
     return form;
   }
 
-  return (page: PDFPage, strokes: DrawingStrokes, box: { x: number; y: number; width: number; height: number }) => {
+  return (page: PDFPage, strokes: DrawingStrokes, box: { x: number; y: number; width: number; height: number },
+    bottomBand = 0) => {
     const form = formFor(strokes);
     let name = form.names.get(page);
     if (!name) {
       name = page.node.newXObject("InwitnessDrawing", form.ref);
       form.names.set(page, name);
     }
-    const { x, y, scale, weight } = drawingPlacementForBounds(form.bounds, box.width, box.height);
+    const { x, y, scale, weight } = drawingPlacementForBounds(form.bounds, box.width, box.height, bottomBand);
     page.pushOperators(
       pushGraphicsState(), translate(box.x + x, box.y + box.height - y), scaleBy(scale, -scale),
-      setLineWidth(weight / scale), setLineCap(LineCapStyle.Round), setDashPattern([], 0),
+      setLineWidth(weight / scale), setLineCap(LineCapStyle.Round), setLineJoin(LineJoinStyle.Round), setDashPattern([], 0),
       setStrokingColor(ink), drawObject(name), popGraphicsState(),
     );
   };

@@ -4,6 +4,7 @@ import { registerHooks } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import fontkit from "@pdf-lib/fontkit";
+import { demoFields } from "../src/lib/data/sample/demo-signature-layout.mjs";
 import {
   PDFDocument,
   StandardFonts,
@@ -126,26 +127,23 @@ function drawSignatureColumns(page, leftBlock, rightBlock, fonts) {
   const leftX = MARGIN_X;
   const rightX = 320;
   const colW = 215;
-  const signatureLineY = leftBlock.demo ? 192 : 182;
+  const signatureLineY = 182;
 
   // Left party header
   page.drawText(leftBlock.party, {
     x: leftX,
-    y: leftBlock.demo ? 315 : 300,
+    y: 300,
     size: 10.5,
     font: fonts.bold,
     color: INK,
   });
   page.drawText("Full name", {
     x: leftX,
-    y: leftBlock.demo ? 294 : 282,
+    y: 282,
     size: 9,
     font: fonts.sans,
     color: MUTED,
   });
-  if (leftBlock.demo) {
-    page.drawText("Company", { x: leftX, y: 264, size: 9, font: fonts.sans, color: MUTED });
-  }
   page.drawText("Signature", {
     x: leftX,
     y: 236,
@@ -166,7 +164,7 @@ function drawSignatureColumns(page, leftBlock, rightBlock, fonts) {
     font: fonts.regular,
     color: MUTED,
   });
-  page.drawText(leftBlock.demo ? "Date" : "Title / Date", {
+  page.drawText("Title / Date", {
     x: leftX,
     y: 130,
     size: 9,
@@ -197,7 +195,7 @@ function drawSignatureColumns(page, leftBlock, rightBlock, fonts) {
   });
   page.drawText(rightBlock.caption, {
     x: rightX,
-    y: leftBlock.demo ? 160 : 169,
+    y: 169,
     size: 9.5,
     font: fonts.regular,
     color: MUTED,
@@ -209,6 +207,37 @@ function drawSignatureColumns(page, leftBlock, rightBlock, fonts) {
     font: fonts.sans,
     color: MUTED,
   });
+}
+
+function drawDemoSignatureColumns(page, fonts) {
+  const label = (text, field) => page.drawText(text, {
+    x: field.x, y: field.y + field.height + 5, size: 9, font: fonts.sans, color: MUTED,
+  });
+  const party = (text, field) => page.drawText(text, {
+    x: field.x, y: demoFields.name.y + demoFields.name.height + 28,
+    size: 10.5, font: fonts.bold, color: INK,
+  });
+
+  party("Demo signer", demoFields.name);
+  party("For Julia Wrona Design", demoFields.designerSignature);
+  label("Full name", demoFields.name);
+  label("Company", demoFields.company);
+  for (const field of [demoFields.visitorSignature, demoFields.designerSignature]) {
+    label("Signature", field);
+    const y = field.y + 6;
+    page.drawLine({
+      start: { x: field.x, y },
+      end: { x: field.x + field.width, y },
+      thickness: 0.9,
+      color: INK,
+    });
+  }
+  page.drawText("Julia Wrona", {
+    x: demoFields.designerSignature.x, y: demoFields.designerSignature.y - 22,
+    size: 9.5, font: fonts.regular, color: MUTED,
+  });
+  label("Date", demoFields.visitorDate);
+  label("Date", demoFields.designerDate);
 }
 
 async function generateNordhavnServicesPdf(outPath) {
@@ -399,18 +428,16 @@ async function generateFernhillRedesignPdf(outPath, demo = false) {
     ],
     fonts
   );
-  drawSignatureColumns(
-    p2,
-    demo ? { party: "Demo signer", demo } : {
-      party: "For Fernhill Studio Ltd",
-      caption: "Oliver Grant, Director",
-    },
-    {
-      party: "For Julia Wrona Design",
-      caption: "Julia Wrona",
-    },
-    fonts
-  );
+  if (demo) {
+    drawDemoSignatureColumns(p2, fonts);
+  } else {
+    drawSignatureColumns(
+      p2,
+      { party: "For Fernhill Studio Ltd", caption: "Oliver Grant, Director" },
+      { party: "For Julia Wrona Design", caption: "Julia Wrona" },
+      fonts
+    );
+  }
 
   const bytes = await pdfDoc.save();
   fs.writeFileSync(outPath, bytes);

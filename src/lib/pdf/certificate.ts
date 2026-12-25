@@ -242,7 +242,7 @@ export async function drawCompletionCertificate(
         break;
       }
       case "drawn-signature": {
-        ensure(block.drawing.initials ? 108 : 65);
+        ensure(block.drawing.initials ? 94 : 55);
         const x = margin + 162;
         const draw = (label: string, strokes: DrawingStrokes, caption: string, height: number, width: number) => {
           text(layout(label, bodySize, bodyFonts), margin + 2, y - bodySize, bodySize, paperMuted);
@@ -250,9 +250,9 @@ export async function drawCompletionCertificate(
           y -= height;
           paragraph(caption, { x, available: contentWidth - 167, color: paperMuted });
         };
-        draw(t("certificate.signature"), block.drawing.signature.strokes, block.text, 38, 200);
+        draw(t("certificate.signature"), block.drawing.signature.strokes, block.text, 29, 106);
         if (block.drawing.initials && block.initialsText) {
-          draw(t("editor.fieldType.initials"), block.drawing.initials.strokes, block.initialsText, 25, 82);
+          draw(t("editor.fieldType.initials"), block.drawing.initials.strokes, block.initialsText, 25, 48);
         }
         y -= 4;
         break;

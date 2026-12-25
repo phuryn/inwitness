@@ -1,7 +1,34 @@
 // @vitest-environment node
 import { expect, it } from "vitest";
+import { drawingBounds, drawingPlacement, type DrawingStrokes } from "@/lib/domain/drawn-signature";
 
 const strokeSample = [[[1, 2], [50, 60]], [[80, 90]]];
+
+const placements: [string, DrawingStrokes][] = [
+  ["wide", [[[70, 180], [903, 205]]]],
+  ["tall", [[[190, 25], [208, 365]]]],
+  ["tiny", [[[13, 382], [25, 394]]]],
+  ["dot", [[[990, 5]]]],
+];
+
+it.each(placements)("centres %s ink independently of where it was drawn", (_kind, strokes) => {
+  const width = 210;
+  const height = 46;
+  const band = 10;
+  const bounds = drawingBounds(strokes);
+  const { x, y, scale, weight } = drawingPlacement(strokes, width, height, band);
+  expect(scale).toBeGreaterThan(0);
+  const left = x + bounds.left * scale - weight / 2;
+  const right = x + (bounds.left + bounds.width) * scale + weight / 2;
+  const top = y + bounds.top * scale - weight / 2;
+  const bottom = y + (bounds.top + bounds.height) * scale + weight / 2;
+  expect((left + right) / 2).toBeCloseTo(width / 2);
+  expect(Math.abs((top + bottom) / 2 - height / 2)).toBeLessThan(1);
+  expect(Math.min(left, width - right, top, height - bottom)).toBeGreaterThanOrEqual(6);
+  expect(height - band - bottom).toBeGreaterThan(2);
+  const unbanded = drawingPlacement(strokes, width, height);
+  expect(unbanded.y + (bounds.top + bounds.height / 2) * unbanded.scale).toBeCloseTo(height / 2);
+});
 
 it.each([
   ["empty", []],

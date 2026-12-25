@@ -12,7 +12,7 @@ Ink blue (OKLCH hue 266) is the accent because no state uses blue: Completed is 
 ## Type
 Source Sans 3, a humanist sans, reads warmly at small sizes and has true tabular figures for times and counts. Pages are set in Source Serif 4 because that is what a contract PDF looks like; the typed signature is a script face the signer picks. Fonts: Source Sans 3 for the interface; pages in Source Serif 4, as a contract PDF would be.
 
-`hb-signature-stamp` fits the full field rectangle on the signing preview. The preview and signed PDF use the same font metrics and leave a band at the bottom for the audit mark.
+`hb-signature-stamp` fits the full field rectangle on the signing preview. The preview and signed PDF use the same ink area to centre typed and drawn marks, with clearance at the bottom for proof. The field list uses `hb-fbox-stamp` to show the same ink inside its touch-sized row. The row’s accessible name uses the typed value or “Drawn on screen”.
 
 `hb-pdf-overlay-readonly` makes the PDF field layer passive and uses the existing signer washes and edges on its read-only field boxes. The role list shows the full labels.
 
@@ -358,7 +358,7 @@ The phone sheet uses the signing breakpoint at 768 px and shares the bottom bar�
 |---|---|---|---|
 | Put my signature and initials on the assigned fields | Adopt your signature | How do I want my signature to look? | Adopt and sign |
 
-The dialog uses the native kit dialog, a full-height phone sheet and the segmented tabs with roving focus. Draw comes first. The white writing surface uses paper tokens in both themes and keeps touch gestures inside the pad. The signature pad height uses `--hb-sign-pad-h` on desktop and `--hb-sign-pad-phone-h` on phones, with `--hb-sign-pad-pair-h` and `--hb-sign-pad-initials-h` when two pads share a phone sheet. The sheet can scroll for shorter viewports. Clear belongs to its own pad, and the hint and screen-reader instructions name the available input methods.
+The dialog uses the native kit dialog, a full-height phone sheet and the segmented tabs with roving focus. Draw comes first. The blank writing surfaces use white paper tokens in both themes and keep touch gestures inside each pad. Signers can draw anywhere in either pad. The signature pad height uses `--hb-sign-pad-h` on desktop and `--hb-sign-pad-phone-h` on phones, with `--hb-sign-pad-pair-h` and `--hb-sign-pad-initials-h` when two pads share a phone sheet. The sheet can scroll for shorter viewports. Clear belongs to its own pad, and the hint and screen-reader instructions name the available input methods.
 
 The Type tab puts the initials below the name so both have the full preview width. The paper preview uses `--hb-sign-preview-ratio` and centers the actual glyph ink within its two boxes. Type requests the eligible styles from the server and loads the selected preview font. Change style starts loading the following face in the background. The preview box shows the existing loading copy until the selected outlines are ready. Inline typed stamps load their face and the proof-mark face, with legacy fallback faces loaded only when the text needs them. Typed and drawn PDF marks use the same paper ink.
 

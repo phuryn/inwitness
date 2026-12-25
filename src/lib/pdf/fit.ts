@@ -470,5 +470,5 @@ export function validateFieldTextForPdf(
   return { ok: true, fontSizePt: fit.fontSizePt };
 }
 export function signatureFieldBand(height: number) {
-  return Math.min(10, height / 2);
+  return Math.min(10, height * 0.4);
 }

@@ -1,4 +1,5 @@
 import { t } from "@/i18n";
+import { demoFields } from "./demo-signature-layout.mjs";
 import type {
   Agreement,
   AgreementDocument,
@@ -882,21 +883,21 @@ export function createStandaloneSigningSeeds(signingDemo = false): StandaloneSig
         type: "signature",
         signerId: "sig-first-oliver",
         required: true,
-        rect: { page: 2, x: 56, y: 185, width: 210, height: 46 },
+        rect: signingDemo ? { ...demoFields.visitorSignature } : { page: 2, x: 56, y: 185, width: 210, height: 46 },
       },
       {
         id: "fld-first-og-date",
         type: "date_signed",
         signerId: "sig-first-oliver",
         required: true,
-        rect: { page: 2, x: 56, y: 96, width: 150, height: 28 },
+        rect: signingDemo ? { ...demoFields.visitorDate } : { page: 2, x: 56, y: 96, width: 150, height: 28 },
       },
       {
         id: "fld-first-jw-sig",
         type: "signature",
         signerId: "sig-first-julia",
         required: true,
-        rect: { page: 2, x: 320, y: 185, width: 210, height: 46 },
+        rect: signingDemo ? { ...demoFields.designerSignature } : { page: 2, x: 320, y: 185, width: 210, height: 46 },
         value: "Julia Wrona",
         filledAt: "2026-12-01T16:23:00Z",
       },
@@ -905,7 +906,7 @@ export function createStandaloneSigningSeeds(signingDemo = false): StandaloneSig
         type: "date_signed",
         signerId: "sig-first-julia",
         required: true,
-        rect: { page: 2, x: 320, y: 96, width: 150, height: 28 },
+        rect: signingDemo ? { ...demoFields.designerDate } : { page: 2, x: 320, y: 96, width: 150, height: 28 },
         value: "2026-12-01T16:23:00Z",
         filledAt: "2026-12-01T16:23:00Z",
       },
@@ -945,13 +946,13 @@ export function createStandaloneSigningSeeds(signingDemo = false): StandaloneSig
       label: t("editor.fieldType.full_name"),
       signerId: visitor.id,
       required: true,
-      rect: { page: 2, x: 56, y: 268, width: 210, height: 25 },
+      rect: { ...demoFields.name },
     }, {
       id: "fld-first-og-company",
       type: "company",
       signerId: visitor.id,
       required: true,
-      rect: { page: 2, x: 56, y: 238, width: 210, height: 25 },
+      rect: { ...demoFields.company },
     });
   }
 

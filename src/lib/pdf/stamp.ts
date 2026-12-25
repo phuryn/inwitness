@@ -159,7 +159,7 @@ export async function drawAgreementPdf(
         if (field.value === DRAWN_FIELD_VALUE) {
           const mark = signer?.drawnAdoption?.[field.type];
           if (!mark) throw new Error("Missing committed drawing for the assigned field.");
-          drawStrokeMark(page, mark.strokes, writingArea);
+          drawStrokeMark(page, mark.strokes, field.rect, band);
           continue;
         }
         const printable = validatePrintableNameForPdf(displayText);
@@ -197,9 +197,10 @@ export async function drawAgreementPdf(
         const size = naturalWidth > innerWidth
           ? Math.max(MIN_PDF_TEXT_SIZE_PT, fit.fontSizePt * innerWidth / naturalWidth)
           : fit.fontSizePt;
+        const { capHeight, unitsPerEm } = signatureFonts.sans;
         page.drawText(displayText, {
           x: field.rect.x + FIELD_HORIZONTAL_PADDING_PT,
-          y: field.rect.y + Math.max(4, (field.rect.height - fit.fontSizePt) / 2),
+          y: field.rect.y + (field.rect.height - size * capHeight / unitsPerEm) / 2,
           size,
           font: sansFont,
           color: ink,

@@ -374,6 +374,8 @@ dialog.hb-dialog.hb-site-menu[open]{align-content:start;gap:var(--hb-space-2)}
 .hb-fbox{display:flex;align-items:center;justify-content:space-between;gap:var(--hb-space-2);min-height:var(--hb-fbox-h);padding:0 var(--hb-space-1) 0 var(--hb-space-2);border:var(--hb-border-strong) solid var(--hb-color-edge);border-radius:var(--hb-radius-sm);font-family:var(--hb-font-ui);font-size:var(--hb-text-sm);font-weight:var(--hb-weight-medium);line-height:var(--hb-leading-tight);text-align:start}
 button.hb-fbox{width:100%;min-height:var(--hb-control-h);cursor:pointer}
 .hb-fbox-label{display:flex;align-items:center;gap:var(--hb-space-1);min-width:0}
+.hb-fbox-label:has(>.hb-fbox-stamp){flex:1}
+.hb-fbox-stamp{flex:1;min-inline-size:0;block-size:calc(var(--hb-control-h) - 2 * var(--hb-border-strong));fill:var(--hb-color-paper-ink)}
 .hb-fbox-chip{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:var(--hb-tag-h);height:var(--hb-chip-h);padding:0 var(--hb-space-1);border:var(--hb-border) solid currentColor;border-radius:var(--hb-radius-pill);background:var(--hb-color-paper);font-size:var(--hb-text-xs);font-weight:var(--hb-weight-semibold);white-space:nowrap}
 .hb-fbox-active{width:100%;min-height:var(--hb-fbox-active-h);cursor:pointer;outline:var(--hb-border-strong) solid var(--hb-color-focus);outline-offset:var(--hb-space-0)}
 .hb-paper .hb-fbox-active{outline-color:var(--hb-color-paper-accent)}
@@ -442,7 +444,6 @@ dialog.hb-dialog::backdrop{background:var(--hb-color-scrim)}
 .hb-adopt-pad,.hb-adopt-typed-preview{display:block;width:100%;background:var(--hb-color-paper);color:var(--hb-color-paper-ink);border:var(--hb-border) solid var(--hb-color-edge);border-radius:var(--hb-radius-btn)}
 .hb-adopt-pad{height:var(--hb-sign-pad-h);touch-action:none;user-select:none;cursor:crosshair}
 .hb-adopt-pad.hb-adopt-pad-small{height:var(--hb-sign-pad-initials-h)}
-.hb-adopt-pad-rule{stroke:var(--hb-color-paper-line);stroke-width:var(--hb-border);vector-effect:non-scaling-stroke}
 .hb-adopt-pad-ink{fill:none;stroke:var(--hb-color-paper-ink);stroke-width:var(--hb-border-strong);stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
 .hb-adopt-typed-preview{aspect-ratio:var(--hb-sign-preview-ratio);fill:currentColor}
 .hb-adopt-preview-loading{display:grid;place-items:center;font-size:var(--hb-text-sm);color:var(--hb-color-paper-muted)}

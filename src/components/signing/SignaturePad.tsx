@@ -111,8 +111,6 @@ export function SignaturePad({ target, value, disabled, onChange }: {
         className={`hb-adopt-pad${target === "initials" ? " hb-adopt-pad-small" : ""}`}
         viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`}
         onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>
-        <line x1={view.x + view.width * 0.05} x2={view.x + view.width * 0.95}
-          y1={view.y + view.height * 0.76} y2={view.y + view.height * 0.76} className="hb-adopt-pad-rule" />
         <path d={smoothPath(value?.strokes ?? [])} className="hb-adopt-pad-ink" />
       </svg>
       <div className="hb-adopt-pad-controls">

@@ -985,7 +985,7 @@ describe("PDF.js worker, fonts, sample PDFs, freezing, stamping, and PDF-point f
       if (!signature) throw new Error("Missing signature text run.");
       const embedded = page.commonObjs.get(signature.fontName) as { name: string };
       expect(embedded.name).toContain(font);
-      expect(signature.transform[4]).toBeCloseTo(rect.x + 4);
+      expect(Math.abs(signature.transform[4] + signature.width / 2 - (rect.x + rect.width / 2))).toBeLessThan(3);
       expect(signature.transform[5]).toBeGreaterThan(rect.y + 10);
       expect(signature.transform[5]).toBeLessThan(rect.y + rect.height);
       expect(text.find((item) => item.str === "Approved by QA")?.transform[5]).toBeGreaterThan(120);

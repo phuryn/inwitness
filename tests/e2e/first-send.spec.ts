@@ -993,7 +993,7 @@ test("j-first-send and j-phone: sends, signs and serves one canonical PDF across
     await expect(adopt).toBeHidden();
     const filledValue = unauthenticated.locator(".hb-sign-fields-list").getByText("Approved by QA", { exact: true });
     await expect(filledValue).toBeVisible();
-    await expect(unauthenticated.locator(".hb-sign-fields-list").getByText("Drawn on screen", { exact: true }).first()).toBeVisible();
+    await expect(unauthenticated.locator(".hb-sign-fields-list .hb-fbox-stamp .hb-drawn-stamp-ink").first()).toBeVisible();
     await expect(unauthenticated.locator(".hb-drawn-stamp-ink").first()).toBeAttached();
     const stamp = unauthenticated.locator(".hb-signature-stamp").first();
     await stamp.scrollIntoViewIfNeeded();

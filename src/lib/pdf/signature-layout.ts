@@ -1,6 +1,7 @@
 import fontkit, { type Font, type Glyph } from "@pdf-lib/fontkit";
 import type { FieldRectPdfPoints, SignatureStyle } from "@/lib/data";
 import { isHandwritingStyle } from "@/lib/domain/signature-styles";
+import { signatureInkArea } from "@/lib/domain/drawn-signature";
 import { FIELD_HORIZONTAL_PADDING_PT, signatureFieldBand } from "./fit";
 import { ADDITIONAL_HANDWRITING_FONTS, handwritingFontFace, type PdfStampFontBytes } from "./fonts";
 
@@ -60,8 +61,8 @@ function measure(font: Font, text: string) {
   let ascent = 0;
   let descent = 0;
   let width = 0;
-  let left = 0;
-  let right = 0;
+  let left = Infinity;
+  let right = -Infinity;
   for (const glyph of glyphs) {
     if (Number.isFinite(glyph.bbox.maxY)) ascent = Math.max(ascent, glyph.bbox.maxY);
     if (Number.isFinite(glyph.bbox.minY)) descent = Math.max(descent, -glyph.bbox.minY);
@@ -70,7 +71,8 @@ function measure(font: Font, text: string) {
     width += glyph.advanceWidth;
   }
   return { glyphs, ascent: (ascent || font.ascent) / font.unitsPerEm, descent: descent / font.unitsPerEm,
-    width: width / font.unitsPerEm, left: left / font.unitsPerEm, right: right / font.unitsPerEm };
+    width: width / font.unitsPerEm, left: Number.isFinite(left) ? left / font.unitsPerEm : 0,
+    right: Number.isFinite(right) ? right / font.unitsPerEm : 0 };
 }
 
 interface SignatureRun {
@@ -90,7 +92,7 @@ export function layoutSignature(
   type: "signature" | "initials",
   style: SignatureStyle,
   text: string,
-  markText: string,
+  markText?: string,
 ) {
   const order = signatureFontOrder(style);
   const primary = order[0];
@@ -99,16 +101,19 @@ export function layoutSignature(
   });
 
   const padding = Math.min(FIELD_HORIZONTAL_PADDING_PT, rect.width / 4);
-  const innerWidth = rect.width - 2 * padding;
-  const band = signatureFieldBand(rect.height);
-  const top = rect.height - Math.min(1, rect.height * 0.05);
-  const mark = measure(fonts.sans, markText);
-  const markSize = Math.max(0, Math.min(7.5, (band - 1) / (mark.ascent + mark.descent)));
-  const markRun: SignatureRun = {
-    face: "sans", text: markText, size: markSize, x: padding,
-    baseline: band - markSize * mark.ascent - Math.min(1, band * 0.2),
-    unitsPerEm: fonts.sans.unitsPerEm, glyphs: mark.glyphs,
-  };
+  const band = markText ? signatureFieldBand(rect.height) : 0;
+  const area = signatureInkArea(rect.width, rect.height, band);
+  let markRun: SignatureRun | undefined;
+  if (markText) {
+    const mark = measure(fonts.sans, markText);
+    const markSize = Math.max(0, Math.min(7.5, (band - 1) / (mark.ascent + mark.descent),
+      (rect.width - 2 * padding) / mark.width));
+    markRun = {
+      face: "sans", text: markText, size: markSize, x: padding,
+      baseline: band - markSize * mark.ascent - Math.min(1, band * 0.2),
+      unitsPerEm: fonts.sans.unitsPerEm, glyphs: mark.glyphs,
+    };
+  }
 
   const runs = textRuns.map((run) => {
     const font = fonts[run.face]!;
@@ -117,15 +122,19 @@ export function layoutSignature(
   });
   const ascent = Math.max(0, ...runs.map((run) => run.ascent * run.scale));
   const descent = Math.max(0, ...runs.map((run) => run.descent * run.scale));
-  const custom = isHandwritingStyle(style) ? runs[0] : undefined;
-  const width = custom ? Math.max(custom.width, custom.right) - custom.left
-    : runs.reduce((total, run) => total + run.width * run.scale, 0);
-  const availableHeight = top - band;
+  let advance = 0;
+  let left = Infinity;
+  let right = -Infinity;
+  for (const run of runs) {
+    left = Math.min(left, advance + run.left * run.scale);
+    right = Math.max(right, advance + run.right * run.scale);
+    advance += run.width * run.scale;
+  }
   const scriptSize = style === "script" || isHandwritingStyle(style);
   const preferred = type === "signature" ? (scriptSize ? 30 : 19) : (scriptSize ? 22 : 16);
-  const size = Math.min(preferred, availableHeight / (ascent + descent), innerWidth / width);
-  const baseline = band + (availableHeight - size * (ascent + descent)) / 2 + size * descent;
-  let x = padding - (custom?.left ?? 0) * size;
+  const size = Math.min(preferred, area.height / (ascent + descent), area.width / (right - left));
+  const baseline = rect.height - area.centerY - size * (ascent - descent) / 2;
+  let x = area.centerX - size * (right + left) / 2;
   const signature: SignatureRun[] = runs.map((run) => {
     const runSize = size * run.scale;
     const positioned = { face: run.face, text: run.text, glyphs: run.glyphs,
@@ -133,5 +142,5 @@ export function layoutSignature(
     x += run.width * runSize;
     return positioned;
   });
-  return { signature, mark: markRun, band };
+  return { signature, mark: markRun };
 }
