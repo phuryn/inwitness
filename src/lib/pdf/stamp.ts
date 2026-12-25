@@ -3,6 +3,7 @@ import { formatDateTime, t } from "@/i18n";
 import { EVIDENCE_TIME_ZONE } from "@/lib/data/agreement-evidence";
 import {
   PDFDocument,
+  StandardFonts,
   clip,
   endPath,
   popGraphicsState,
@@ -41,6 +42,7 @@ export interface StampableSigner {
 
 export interface StampableAgreement {
   code: string;
+  demo?: boolean;
   signers: readonly StampableSigner[];
   fields: readonly AgreementField[];
   senderValueRects?: readonly FieldRectPdfPoints[];
@@ -75,6 +77,7 @@ export async function drawAgreementPdf(
 ): Promise<PDFDocument> {
   let start = performance.now();
   const pdfDoc = await PDFDocument.load(sourceBytes);
+  if (agreement.demo) pdfDoc.setTitle(t("demo.pdf.title"));
   measure?.("parse PDF", start);
   // Embedders need fresh glyph state for each PDF's Unicode map.
   pdfDoc.registerFontkit(fontkit);
@@ -82,6 +85,7 @@ export async function drawAgreementPdf(
   start = performance.now();
   const fontBytes = await loadFonts(agreement.signers.map(({ adoptedStyle }) => adoptedStyle));
   const sansFont = await pdfDoc.embedFont(fontBytes.sans, { subset: true });
+  const demoNoticeFont = agreement.demo ? await pdfDoc.embedFont(StandardFonts.HelveticaBold) : null;
   const signatureFonts = readSignatureFonts(fontBytes);
   measure?.("prepare fonts", start);
   const embeddedFonts: Partial<Record<keyof PdfStampFontBytes, PDFFont>> = { sans: sansFont };
@@ -147,9 +151,10 @@ export async function drawAgreementPdf(
         const rect = frame.view.visualBox(field.rect);
         const band = signatureFieldBand(field.rect.height);
         const writingArea = { ...field.rect, y: field.rect.y + band, height: field.rect.height - band };
-        frame.marks.push({ rect, text: signedAt
+        const auditMark = agreement.demo ? t("demo.pdf.signature") : t("pdf.auditMark", { code: agreement.code });
+        frame.marks.push({ rect, text: signedAt && !agreement.demo
           ? t("pdf.signedProofMark", { code: agreement.code, date: formatDateTime(signedAt, EVIDENCE_TIME_ZONE, false) })
-          : t("pdf.auditMark", { code: agreement.code }) });
+          : auditMark });
         frame.occupied.push(frame.view.visualBox(writingArea));
         if (field.value === DRAWN_FIELD_VALUE) {
           const mark = signer?.drawnAdoption?.[field.type];
@@ -167,7 +172,7 @@ export async function drawAgreementPdf(
         }
 
         const layout = layoutSignature(signatureFonts, field.rect, field.type,
-          signer?.adoptedStyle ?? "script", displayText, t("pdf.auditMark", { code: agreement.code }));
+          signer?.adoptedStyle ?? "script", displayText, auditMark);
         for (const run of layout.signature) {
           if (run.size <= 0) continue;
           // A subset of Allura still loses painted strokes in PDF.js.
@@ -207,7 +212,13 @@ export async function drawAgreementPdf(
 
   for (const [index, page] of pages.entries()) {
     const { view, marks, occupied } = frames[index];
-    const footer = t("pdf.proofFooter", { code: agreement.code, page: index + 1, total: pages.length });
+    const footer = agreement.demo ? t("demo.pdf.notice")
+      : t("pdf.proofFooter", { code: agreement.code, page: index + 1, total: pages.length });
+    if (demoNoticeFont) {
+      page.drawText(footer, {
+        ...view.drawPoint(56, view.height - 25), rotate: view.rotate, size: 12, font: demoNoticeFont, color: ink,
+      });
+    }
     for (const { text, box, size } of planProofMarks(view, sansFont, footer, marks, occupied)) {
       const descent = box.height - sansFont.heightAtSize(size, { descender: false });
       page.drawText(text, {

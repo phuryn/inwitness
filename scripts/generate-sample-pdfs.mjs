@@ -126,22 +126,26 @@ function drawSignatureColumns(page, leftBlock, rightBlock, fonts) {
   const leftX = MARGIN_X;
   const rightX = 320;
   const colW = 215;
+  const signatureLineY = leftBlock.demo ? 192 : 182;
 
   // Left party header
   page.drawText(leftBlock.party, {
     x: leftX,
-    y: 300,
+    y: leftBlock.demo ? 315 : 300,
     size: 10.5,
     font: fonts.bold,
     color: INK,
   });
   page.drawText("Full name", {
     x: leftX,
-    y: 282,
+    y: leftBlock.demo ? 294 : 282,
     size: 9,
     font: fonts.sans,
     color: MUTED,
   });
+  if (leftBlock.demo) {
+    page.drawText("Company", { x: leftX, y: 264, size: 9, font: fonts.sans, color: MUTED });
+  }
   page.drawText("Signature", {
     x: leftX,
     y: 236,
@@ -150,19 +154,19 @@ function drawSignatureColumns(page, leftBlock, rightBlock, fonts) {
     color: MUTED,
   });
   page.drawLine({
-    start: { x: leftX, y: 182 },
-    end: { x: leftX + colW, y: 182 },
+    start: { x: leftX, y: signatureLineY },
+    end: { x: leftX + colW, y: signatureLineY },
     thickness: 0.9,
     color: INK,
   });
-  page.drawText(leftBlock.caption, {
+  if (leftBlock.caption) page.drawText(leftBlock.caption, {
     x: leftX,
     y: 169,
     size: 9.5,
     font: fonts.regular,
     color: MUTED,
   });
-  page.drawText("Title / Date", {
+  page.drawText(leftBlock.demo ? "Date" : "Title / Date", {
     x: leftX,
     y: 130,
     size: 9,
@@ -186,14 +190,14 @@ function drawSignatureColumns(page, leftBlock, rightBlock, fonts) {
     color: MUTED,
   });
   page.drawLine({
-    start: { x: rightX, y: 182 },
-    end: { x: rightX + colW, y: 182 },
+    start: { x: rightX, y: signatureLineY },
+    end: { x: rightX + colW, y: signatureLineY },
     thickness: 0.9,
     color: INK,
   });
   page.drawText(rightBlock.caption, {
     x: rightX,
-    y: 169,
+    y: leftBlock.demo ? 160 : 169,
     size: 9.5,
     font: fonts.regular,
     color: MUTED,
@@ -330,7 +334,7 @@ async function generateNordhavnServicesPdf(outPath) {
   console.log(`Generated ${outPath} (${bytes.length} bytes, 3 pages)`);
 }
 
-async function generateFernhillRedesignPdf(outPath) {
+async function generateFernhillRedesignPdf(outPath, demo = false) {
   const pdfDoc = await PDFDocument.create();
   pdfDoc.setTitle("Website redesign contract - Fernhill Studio");
   pdfDoc.setAuthor("Julia Wrona Design");
@@ -397,7 +401,7 @@ async function generateFernhillRedesignPdf(outPath) {
   );
   drawSignatureColumns(
     p2,
-    {
+    demo ? { party: "Demo signer", demo } : {
       party: "For Fernhill Studio Ltd",
       caption: "Oliver Grant, Director",
     },
@@ -516,6 +520,10 @@ async function generatePracticeSamplePdf(outPath) {
 
 const outDir = path.resolve(import.meta.dirname, "..", "public", "samples");
 const completedDir = path.join(outDir, "completed");
+if (process.argv.includes("--demo-only")) {
+  await generateFernhillRedesignPdf(path.join(outDir, "website-redesign-fernhill-demo.pdf"), true);
+  process.exit(0);
+}
 const certificateOnly = process.argv.includes("--certificate-only");
 const regenerateAll = !certificateOnly && !process.argv.includes("--fernhill-only");
 fs.mkdirSync(completedDir, { recursive: true });
@@ -527,6 +535,7 @@ await generateNordhavnServicesPdf(
 await generateFernhillRedesignPdf(
   path.join(outDir, "website-redesign-fernhill.pdf")
 );
+await generateFernhillRedesignPdf(path.join(outDir, "website-redesign-fernhill-demo.pdf"), true);
 await generateSimpleTwoPagePdf(path.join(outDir, "mutual-nda-fernhill.pdf"), {
   docTitle: "Mutual NDA - Fernhill Studio",
   author: "Brightline Software sp. z o.o.",

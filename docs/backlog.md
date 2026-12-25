@@ -74,5 +74,5 @@ Report vulnerabilities privately as described in [SECURITY.md](../SECURITY.md).
 - The contact and security mailboxes were verified on 8 Dec 2026.
 - The certificate names a drawn signer consistently with the name recorded at Finish.
 - Public legal and signing copy was aligned with Google sign-in, data residency, colleague signing and the certificate's recorded timestamp source.
-- Landing pictures bypass identity middleware. The public demo uses document navigation when leaving its own CSP and serves a signed sample PDF with an unsealed certificate that records its SHA-256.
+- Landing pictures bypass identity middleware. The public demo uses document navigation when leaving its own CSP. It prepares the visitor's marked copy in the browser and labels the static certificate separately.
 - [Audit summaries](audits/README.md) record other resolved findings.

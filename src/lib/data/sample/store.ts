@@ -4,7 +4,6 @@ import {
   validateFieldTextForPdf,
   validatePrintableNameForPdf,
 } from "@/lib/pdf/fit";
-import { freezePdfDocument } from "@/lib/pdf/freeze";
 import {
   getAutoFilledSignerValue,
   getInitials,
@@ -49,6 +48,7 @@ import type {
 import {
   SAMPLE_DOCUMENT_PRESETS,
   SAMPLE_DOCUMENT_PRESET_STORAGE,
+  DEMO_NAME_FIELD_ID,
   createInitialSampleDocumentRegistry,
   createInitialSampleTokenRegistry,
   createInitialSampleWorkspaces,
@@ -159,7 +159,7 @@ function createSeedDatabase(signingDemo = false): PersistedDatabase {
     workspaces: createInitialSampleWorkspaces(),
     standaloneSigning: createStandaloneSigningSeeds(signingDemo),
     signerTokens: createInitialSampleTokenRegistry(),
-    documents: createInitialSampleDocumentRegistry(),
+    documents: createInitialSampleDocumentRegistry(signingDemo),
   };
 }
 
@@ -799,6 +799,7 @@ export function createSampleDataStore(
     async uploadDocument(input: UploadDocumentInput): Promise<AgreementDocument> {
       const bytes = input.file ? new Uint8Array(await input.file.arrayBuffer()) : input.bytes;
       if (!bytes) throw new Error("Missing document");
+      const { freezePdfDocument } = await import("@/lib/pdf/freeze");
       const frozen = await freezePdfDocument(bytes);
       const docId = generateUniqueId("doc-up");
       const storageRef = await saveStoredPdfBytes(docId, frozen.bytes, persist);
@@ -1308,6 +1309,20 @@ export function createSampleDataStore(
           updatedAt: new Date().toISOString(),
         };
         existingDraft.values[fieldId] = normalizedValue;
+        if (options.signingDemo && fieldId === DEMO_NAME_FIELD_ID && typeof normalizedValue === "string" &&
+            normalizedValue !== match.signer.name) {
+          match.signer.name = normalizedValue;
+          match.signer.initials = getInitials(normalizedValue);
+          if (existingDraft.adoptedStyle) {
+            delete existingDraft.adoptedStyle;
+            for (const assigned of match.agreement.fields) {
+              if (assigned.signerId === match.signer.id &&
+                  (assigned.type === "signature" || assigned.type === "initials" || assigned.type === "date_signed")) {
+                delete existingDraft.values[assigned.id];
+              }
+            }
+          }
+        }
         existingDraft.updatedAt = new Date().toISOString();
         writeSigningDraft(match.agreement.id, match.signer.id, existingDraft);
 

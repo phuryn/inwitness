@@ -11,6 +11,7 @@ import { AdoptSignatureDialog } from "@/components/signing/AdoptSignatureDialog"
 import { SigningExperience } from "@/components/signing/SigningExperience";
 import { SigningTurnNotice } from "@/components/signing/SigningTurnNotice";
 import { DataProvider } from "@/lib/data";
+import { t } from "@/i18n";
 import type { SigningRepository } from "@/lib/data/interfaces";
 import type { AgreementField, SigningSession } from "@/lib/data/types";
 import { createSampleDataStore } from "@/lib/data/sample/store";
@@ -749,10 +750,17 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
     ).toBeInTheDocument();
   });
 
-  it("completes the public demo with only a static PDF read and resets when remounted", async () => {
+  it("prepares the public demo copy with only static asset reads and resets when remounted", async () => {
     const user = userEvent.setup();
-    const readAsset = vi.fn(globalThis.fetch);
+    const fetchStatic = globalThis.fetch;
+    const readAsset = vi.fn((url: string) => fetchStatic(decodeURIComponent(url)));
     vi.stubGlobal("fetch", readAsset);
+    const makeUrl = vi.fn(() => "blob:demo-copy");
+    const revokeUrl = vi.fn();
+    vi.stubGlobal("URL", class extends URL {
+      static createObjectURL = makeUrl;
+      static revokeObjectURL = revokeUrl;
+    });
     const seed = await createSigningDemoStore().signing.getSession(demoSigningAccess);
     if (seed.state !== "active") throw new Error("Missing demo signing session.");
     const demo = render(<SigningDemo initialSession={seed.session} />);
@@ -761,18 +769,22 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
     await waitFor(() => expect(consent).toBeEnabled());
     await user.click(consent);
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    await user.click(await screen.findByRole("button", { name: "Next · 1 of 2" }));
-    await user.type(await screen.findByRole("textbox", { name: /company/i }), "Fernhill Studio{Enter}");
+    await user.click(await screen.findByRole("button", { name: "Next · 1 of 3" }));
+    await user.type(await screen.findByRole("textbox", { name: /full name/i }), "Mila Avery{Enter}");
+    await user.type(await screen.findByRole("textbox", { name: /company/i }), "Cedar Grove Studio{Enter}");
     await confirmTyped(user, await screen.findByRole("dialog", { name: "Adopt your signature" }));
     await user.click(screen.getByRole("button", { name: "Finish" }));
 
     expect(await screen.findByRole("heading", { name: "Demo complete" })).toHaveFocus();
-    expect(screen.getByText("These sample files are unsealed. Real agreement files carry Inwitness’s seal.")).toBeVisible();
+    expect(screen.getByText(t("demo.done.sealNote"))).toBeVisible();
+    expect(await screen.findByRole("link", { name: t("demo.done.signed") })).toHaveAttribute("href", "blob:demo-copy");
     expect(screen.getByRole("link", { name: "Start free" })).toHaveAttribute("href", "/sign-up");
-    expect(readAsset.mock.calls).toEqual([["/samples/website-redesign-fernhill.pdf"]]);
+    expect(readAsset.mock.calls[0]).toEqual(["/samples/website-redesign-fernhill-demo.pdf"]);
+    expect(readAsset.mock.calls.slice(1).every(([url]) => typeof url === "string" && url.startsWith("/fonts/v1/"))).toBe(true);
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
     demo.unmount();
+    expect(revokeUrl).toHaveBeenCalledWith("blob:demo-copy");
     render(<SigningDemo initialSession={seed.session} />);
     expect(await screen.findByRole("checkbox", { name: "I agree" })).not.toBeChecked();
   });

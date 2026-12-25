@@ -2,6 +2,8 @@
 
 Inwitness is a free e-signature web application for small organizations. The hosted service runs at [inwitness.app](https://inwitness.app). If you run your own instance, start with [Self-hosting](#self-hosting).
 
+[Try signing without an account](https://inwitness.app/try).
+
 ## What it does
 
 - **Sending:** Upload PDF or Word (`.doc`, `.docx`) files, add signers and copy recipients, place fields (signature, initials, full name, email, company, job title, date signed, date, text, checkbox) in PDF points, set an optional signing order, configure deadlines and reminders, and send. Senders can remind or correct unsigned signers, decline or void waiting agreements with a reason, copy closed agreements into a fresh draft, and organize reusable documents and templates with sender-filled text in shared folders.

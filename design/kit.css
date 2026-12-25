@@ -661,6 +661,7 @@ button.hb-placed-field-value{pointer-events:auto}
 .hb-input.hb-sign-sheet-input{min-width:0;font-size:var(--hb-text-lg)}
 .hb-sign-body.hb-sign-sheet-open{padding-bottom:calc(var(--hb-sign-sheet-space) + var(--hb-sign-keyboard-inset,0px))}
 .hb-done{width:100%;max-width:var(--hb-phone-max);margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:var(--hb-space-4);padding:var(--hb-space-6) var(--hb-space-4);text-align:center}
+.hb-done-downloads{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--hb-space-3)}
 .hb-sign-offer{gap:var(--hb-space-2);text-align:start}
 .hb-sign-status-icon{justify-self:center;display:grid;place-items:center;width:calc(var(--hb-control-h) * 1.75);height:calc(var(--hb-control-h) * 1.75);border:var(--hb-border-strong) solid currentColor;border-radius:var(--hb-radius-pill);background:var(--hb-color-good-wash);color:var(--hb-color-good)}
 .hb-sign-status-icon[data-state=wait]{background:var(--hb-color-wait-wash);color:var(--hb-color-wait)}

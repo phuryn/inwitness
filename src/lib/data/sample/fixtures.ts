@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import type {
   Agreement,
   AgreementDocument,
@@ -69,7 +70,9 @@ export const SAMPLE_DOCUMENT_PRESET_STORAGE: Record<
 /**
  * Initial organization-owned documents for the pre-seeded sample agreements.
  */
-export function createInitialSampleDocumentRegistry(): Record<
+export const DEMO_NAME_FIELD_ID = "fld-demo-name";
+
+export function createInitialSampleDocumentRegistry(signingDemo = false): Record<
   string,
   StoredDocumentRecord
 > {
@@ -128,7 +131,7 @@ export function createInitialSampleDocumentRegistry(): Record<
     "doc-first-fernhill": {
       id: "doc-first-fernhill",
       orgId: "org-julia",
-      storageRef: "/samples/website-redesign-fernhill.pdf",
+      storageRef: signingDemo ? "/samples/website-redesign-fernhill-demo.pdf" : SAMPLE_DOCUMENT_PRESET_STORAGE.fernhill.storageRef,
       fileName: "Fernhill_Website_Redesign_Contract.pdf",
       originalFileName: "Fernhill_Website_Redesign_Contract.docx",
       pageCount: 2,
@@ -933,12 +936,22 @@ export function createStandaloneSigningSeeds(signingDemo = false): StandaloneSig
   };
 
   if (signingDemo) {
+    const visitor = fernhillFirstSend.signers[1];
+    visitor.name = t("demo.signer");
+    visitor.initials = "DS";
     fernhillFirstSend.fields.push({
+      id: DEMO_NAME_FIELD_ID,
+      type: "text",
+      label: t("editor.fieldType.full_name"),
+      signerId: visitor.id,
+      required: true,
+      rect: { page: 2, x: 56, y: 268, width: 210, height: 25 },
+    }, {
       id: "fld-first-og-company",
       type: "company",
-      signerId: "sig-first-oliver",
+      signerId: visitor.id,
       required: true,
-      rect: { page: 2, x: 56, y: 242, width: 210, height: 28 },
+      rect: { page: 2, x: 56, y: 238, width: 210, height: 25 },
     });
   }
 

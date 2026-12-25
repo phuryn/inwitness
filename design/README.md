@@ -300,10 +300,12 @@ The member frame uses the existing PDF stage and a roles and warnings column. Th
 | Decide whether to send agreements with Inwitness | Home | What do my team and my signers get? | Start free |
 | Check the team's price and sending allowance | Home, Pricing | What does it cost and how much can we send? | Start free |
 | Try the outside signer experience | Signing demo | What will my signer see and do? | Continue, then Next and Finish |
+| Check that the demo used my signature and details | Signing demo Done | Can I download the copy I just filled in? | Download your demo copy |
 
 - Landing bands alternate the existing background and surface tokens. Their contents share the public page width. The closing band uses ink in light mode and the accent wash in dark mode. The pricing card and signer panels use the kit card. Sending, proof and legal comparisons use open grids, with a top rule above the workspace capabilities.
 - The proof section places the numbered certificate portrait beside the explanation on laptops and above it on phones. Its link opens the full-size artwork in the active theme.
 - The demo reuses the signer frame, consent sheet, guided fields, signature dialog and Done layout. The sample ribbon stays visible during signing. The demo follows the current theme and omits the theme control so the visit writes no preference cookie.
+- `hb-done-downloads` spaces download controls, helper copy and related links in both Done views. The demo puts the visitor's copy first and uses a secondary sign-up action. Its PDF uses the same white paper in both themes and marks every page as a demo.
 
 - The landing hero shows the signed Fernhill Studio contract and its certificate. The hero fallback uses the first page from the completion certificate renderer with the same fictional agreement. Paper stays white in light and dark themes. The brand renderer combines the fallback preview with the light logo, the light paper and ink palette and Source Serif 4 in the social card.
 - Public, authentication, member and signer footers share the Site navigation styling. The member footer flows below the page content inside its scroll region.

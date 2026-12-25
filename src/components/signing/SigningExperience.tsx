@@ -58,6 +58,7 @@ const SignatureStampPreview = dynamic(() => import("@/components/pdf/SignatureSt
   .then((module) => module.SignatureStampPreview));
 const SigningClosedNotice = dynamic(() => import("./SigningClosedNotice").then((module) => module.SigningClosedNotice));
 const SigningTurnNotice = dynamic(() => import("./SigningTurnNotice").then((module) => module.SigningTurnNotice));
+const DemoDone = dynamic(() => import("./DemoDone").then((module) => module.DemoDone));
 import { SigningCompanyDetails, SigningOrganizationMark } from "./SigningOrganization";
 
 const FIELD_LABEL_KEYS: Record<FieldType, TranslationKey> = {
@@ -155,23 +156,6 @@ function DemoRibbon() {
     <span className="hb-tag hb-tag-dashed">{t("demo.label")}</span>
     <span>{t("demo.ribbon")}</span>
   </p>;
-}
-
-function DemoDone() {
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { heading.current?.focus(); }, []);
-  return <main className="hb-done">
-    <span className="hb-sign-status-icon" aria-hidden="true"><Icon name="check" size="lg" /></span>
-    <h1 className="hb-h1" ref={heading} tabIndex={-1}>{t("demo.done.title")}</h1>
-    <p className="hb-sub">{t("demo.done.body")}</p>
-    <div className="hb-stack-xs">
-      <a className="hb-link hb-tap-link" href="/samples/completed/website-redesign-fernhill-signed.pdf" download>{t("demo.done.signed")}</a>
-      <a className="hb-link hb-tap-link" href="/samples/completed/website-redesign-fernhill-certificate.pdf" download>{t("demo.done.certificate")}</a>
-      <p className="hb-meta">{t("demo.done.sealNote")}</p>
-    </div>
-    <ButtonLink variant="primary" href="/sign-up">{t("landing.hero.primaryCta")}</ButtonLink>
-    <SignerFooter />
-  </main>;
 }
 
 function withFieldValue(session: SigningSession, fieldId: string, value: string | boolean | undefined, revision = session.revision) {
@@ -553,6 +537,10 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
   }, [checkboxFocus]);
 
   function focusAndActivateField(field: AgreementField, keepPhoneEditor = false) {
+    if (demo && field.type === "signature") {
+      const name = session?.myFields.find((entry) => entry.type === "text" && !isFieldValueFilled(entry));
+      if (name) field = name;
+    }
     if (isReadOnlySignerField(field.type)) {
       return;
     }
@@ -603,6 +591,13 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
     setSession(withFieldValue(current, field.id, value));
     try {
       const saved = await signingRepo.saveFieldValue(stableAccess, field.id, value, current.revision);
+      if (demo && field.type === "text") {
+        const lookup = await signingRepo.getSession(stableAccess);
+        if (lookup.state === "active") {
+          setSession(lookup.session);
+          return lookup.session;
+        }
+      }
       const updated = withFieldValue(current, saved.fieldId, saved.value, saved.revision);
       setSession(updated);
       return updated;
@@ -1157,7 +1152,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                                 <SignatureStampPreview rect={field.rect} type={field.type}
                                   strokes={field.committedStrokes}
                                   style={owner?.adoptedStyle} text={displayText}
-                                  mark={t("pdf.auditMark", { code: agreement.code })} />
+                                  mark={demo ? t("demo.pdf.signature") : t("pdf.auditMark", { code: agreement.code })} />
                               ) : (
                                 <span
                                   style={
@@ -1252,7 +1247,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                                   <SignatureStampPreview rect={field.rect} type={field.type}
                                   strokes={field.committedStrokes ?? session.drawnAdoption?.[field.type]?.strokes}
                                   style={signer.adoptedStyle} text={displayText}
-                                  mark={t("pdf.auditMark", { code: agreement.code })} />
+                                  mark={demo ? t("demo.pdf.signature") : t("pdf.auditMark", { code: agreement.code })} />
                                 ) : (
                                   <span
                                     style={
@@ -1496,7 +1491,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
       ) : null}
 
       {/* STATE 3: Done (scr-sign-done / scr-first-sign-done) */}
-      {isDone && demo && <DemoDone />}
+      {isDone && demo && <DemoDone session={session} source={pdf.bytes} />}
       {isDone && !demo ? (
         <main className="hb-done">
           <span className="hb-sign-status-icon" aria-hidden="true">
@@ -1597,11 +1592,15 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
             })}
           </ol>
 
-          {!store.isSampleData && session.downloadUrl ? (
-            <div className="hb-stack-xs">
-              <CompletionDownloadLinks base={session.downloadUrl} hasCertificate={session.hasCertificate === true} signedFirst block />
-              {!session.hasCertificate && agreement.status === "completed" &&
+          {!store.isSampleData && (session.downloadUrl || agreement.status === "completed") ? (
+            <div className="hb-done-downloads">
+              {session.downloadUrl && <div className="hb-stack-sm">
+                <CompletionDownloadLinks base={session.downloadUrl} hasCertificate={session.hasCertificate === true} signedFirst block />
+              </div>}
+              {session.downloadUrl && !session.hasCertificate && agreement.status === "completed" &&
                 <p className="hb-help">{t("proof.legacy")}</p>}
+              {agreement.status === "completed" &&
+                <p className="hb-meta">{t("sign.done.findEmail")}</p>}
             </div>
           ) : store.isSampleData ? <Button
             variant="primary"
@@ -1616,9 +1615,6 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                 : t("sign.done.downloadYours")}
             </span>
           </Button> : null}
-
-          {agreement.status === "completed" && !store.isSampleData &&
-            <p className="hb-meta">{t("sign.done.findEmail")}</p>}
 
           {accessKind === "member" ? (
             <ButtonLink href="/agreements" variant="secondary" block>

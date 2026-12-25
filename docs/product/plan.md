@@ -34,7 +34,7 @@ Release 1 covers five phases (P1 to P5, plus the drawn-signature and handwriting
 
 - On-document desktop field editing and keyboard-aware mobile field sheet.
 - **Draw** (mouse, touch, pen — stored as bounded integer vectors and embedded as reusable PDF vector XObjects) and **Type** (eight OFL handwriting fonts with server-checked glyph coverage and lazy preview font loading) signature adoption.
-- Anonymous signing demo at `/try`, with downloadable sample PDFs.
+- Anonymous signing demo at `/try`, with a personalized demo PDF and a separately labelled sample certificate.
 - Independent security and performance audit fixes (see `docs/audits/`).
 
 ## Agent-written agreements (Done)
