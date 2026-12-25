@@ -1607,7 +1607,7 @@ export const en = {
   "landing.faq.reader.answer": "Inwitness uses its own sealing certificate. If your PDF reader does not trust it, compare the SHA-256 fingerprint in the seal’s signature properties with the one on How signing works.",
   "landing.faq.mcp.question": "Can I use Inwitness from ChatGPT or Claude?",
   "landing.faq.mcp.url": "https://inwitness.app/mcp",
-  "landing.faq.mcp.answer": "Yes. Add Inwitness from Claude’s connector directory, or as a custom MCP server in ChatGPT or Claude, and your agent can {actions}.",
+  "landing.faq.mcp.answer": "Yes. Add Inwitness from Claude’s connector directory, or as a custom MCP server in Claude, and your agent can {actions}. ChatGPT can connect too, as a custom MCP server, to list your agreements and check who has signed.",
   "landing.social.alt": "Inwitness — Free e-signature for small organizations",
   "legal.lastUpdated": "Last updated 7 Dec 2026",
   "legal.mailRetention": "Postmark keeps message content, including attachments, and individual message activity and metadata for 45 days by default. It keeps records of hard bounces and spam complaints indefinitely to suppress future delivery to those addresses. Copies already held by Postmark follow its retention when a workspace closes.",
