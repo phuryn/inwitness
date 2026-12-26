@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Icon } from "@/components/ui/Icon";
 import { t } from "@/i18n";
+import { ActionError } from "@/lib/actions/client";
 import type { AgreementSigner } from "@/lib/data";
 
 export function CorrectSignerDialog({ signer, onClose, onSave }: {
@@ -16,7 +17,10 @@ export function CorrectSignerDialog({ signer, onClose, onSave }: {
   const [name, setName] = useState(signer.name);
   const [email, setEmail] = useState(signer.email);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; field?: "name" | "email" } | null>(null);
+  const errorId = `${formId}-error`;
+  const nameInvalid = error?.field === "name";
+  const emailInvalid = error?.field === "email";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -26,7 +30,12 @@ export function CorrectSignerDialog({ signer, onClose, onSave }: {
     try {
       await onSave({ name, email, identityVersion: signer.identityVersion ?? 0 });
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : t("auth.actionFailed"));
+      setError({
+        message: problem instanceof Error ? problem.message : t("auth.actionFailed"),
+        field: problem instanceof ActionError
+          ? problem.code === "correct_name_fit" ? "name" : problem.code === "correct_email_fit" ? "email" : undefined
+          : undefined,
+      });
     } finally {
       setBusy(false);
     }
@@ -47,17 +56,25 @@ export function CorrectSignerDialog({ signer, onClose, onSave }: {
         <label className="hb-field">
           <span className="hb-label">{t("schedule.correctName")}</span>
           <input className="hb-input" autoComplete="off" required maxLength={255} value={name} disabled={busy}
-            onChange={(event) => setName(event.target.value)} />
+            aria-invalid={nameInvalid || undefined} aria-describedby={nameInvalid ? errorId : undefined}
+            onChange={(event) => {
+              setName(event.target.value);
+              if (nameInvalid) setError(null);
+            }} />
         </label>
         <label className="hb-field">
           <span className="hb-label">{t("schedule.correctAddress")}</span>
           <input className="hb-input" type="email" autoComplete="off" required maxLength={254} value={email} disabled={busy}
-            onChange={(event) => setEmail(event.target.value)} />
+            aria-invalid={emailInvalid || undefined} aria-describedby={emailInvalid ? errorId : undefined}
+            onChange={(event) => {
+              setEmail(event.target.value);
+              if (emailInvalid) setError(null);
+            }} />
         </label>
         <p className="hb-meta">{t("schedule.correctBody")}</p>
-        {error && <p className="hb-error" role="alert">
+        {error && <p className="hb-error" id={errorId} role="alert">
           <Icon name="alertCircle" size="sm" />
-          <span>{error}</span>
+          <span>{error.message}</span>
         </p>}
       </form>
     </Dialog>

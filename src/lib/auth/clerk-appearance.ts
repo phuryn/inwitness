@@ -4,9 +4,8 @@
  * collides with Clerk's own custom property names).
  *
  * `colorBorder` receives full-strength `--hb-color-ink` because Clerk fades
- * `colorBorder` to 7-11% opacity; inputs and both social button variants
- * (`socialButtonsBlockButton` and `socialButtonsIconButton`) also take explicit
- * kit classes for 3:1 resting edges in both light and dark themes.
+ * `colorBorder` to 7-11% opacity. Inputs, verification code cells and both
+ * social button variants take kit classes for 3:1 resting edges.
  */
 export const clerkAppearance = {
   variables: {
@@ -27,6 +26,7 @@ export const clerkAppearance = {
   elements: {
     card: "hb-clerk-card",
     formFieldInput: "hb-clerk-input",
+    otpCodeFieldInput: "hb-clerk-code",
     socialButtonsBlockButton: "hb-clerk-social-btn",
     socialButtonsIconButton: "hb-clerk-social-btn",
     formButtonPrimary: "hb-clerk-primary-btn",

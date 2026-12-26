@@ -4,14 +4,17 @@ import userEvent from "@testing-library/user-event";
 import { PDFDocument } from "pdf-lib";
 import { parse } from "postcss";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { startMarkdownTemplateDraftAction, startTemplateDraftAction } from "@/app/actions/agreements";
+import { replacementPagesAction, sendAgreementAction, startMarkdownTemplateDraftAction, startTemplateDraftAction } from "@/app/actions/agreements";
+import { CorrectSignerDialog } from "@/components/agreements/CorrectSignerDialog";
 import { AgreementDetailView } from "@/components/agreements/AgreementDetailView";
 import { TemplateFieldEditor } from "@/components/templates/TemplateFieldEditor";
 import { UseTemplateForm } from "@/components/templates/UseTemplateForm";
 import { DocumentsAndPeopleStep } from "@/components/wizard/DocumentsAndPeopleStep";
 import { FieldEditorStep } from "@/components/wizard/FieldEditorStep";
 import { ReviewAndSendStep } from "@/components/wizard/ReviewAndSendStep";
+import { ActionError } from "@/lib/actions/client";
 import { DataProvider } from "@/lib/data";
+import { createAgreementsRepository } from "@/lib/data/real/agreements-client";
 import { createSampleDataStore } from "@/lib/data/sample/store";
 import type { AgreementField } from "@/lib/data/types";
 import { DRAWN_FIELD_VALUE, drawingPath, type DrawingStrokes } from "@/lib/domain/drawn-signature";
@@ -22,6 +25,7 @@ let currentSearchParams = new URLSearchParams();
 
 vi.mock("@/app/actions/agreements", async (original) => ({
   ...await original<typeof import("@/app/actions/agreements")>(),
+  replacementPagesAction: vi.fn(), sendAgreementAction: vi.fn(),
   startMarkdownTemplateDraftAction: vi.fn(), startTemplateDraftAction: vi.fn(),
 }));
 
@@ -187,6 +191,61 @@ describe("Stage A2 sender flow", () => {
     expect(start).toHaveBeenCalledExactlyOnceWith("brightline", "contract", expect.objectContaining({
       values: { constructor: "Fernhill Studio" },
     }));
+  });
+
+  it.each([false, true])("shows the template steps through Review with replacement=%s", async (replaceFile) => {
+    const sample = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const document = await sample.agreements.createSampleDocument!("fernhill");
+    const draft = { ...(await sample.agreements.createDraft({ title: "Test draft", documentId: document.id })),
+      sourceTemplateId: "template" };
+    const signature: AgreementField = { id: "sign", signerId: draft.signers[0].id, type: "signature", required: true,
+      rect: { page: 2, x: 25, y: 25, width: 140, height: 30 } };
+    let activeDraft = { ...draft, fields: replaceFile ? [] : [signature] };
+    const store = { ...sample, agreements: { ...sample.agreements,
+      uploadDocument: vi.fn().mockResolvedValue(document), getAgreement: async () => activeDraft,
+    } };
+    vi.mocked(startTemplateDraftAction).mockResolvedValue({ ok: true, data: activeDraft });
+    vi.mocked(replacementPagesAction).mockResolvedValue({ ok: true, data: [{ width: 595, height: 842 }] });
+    const view = render(<DataProvider store={store}>
+      <UseTemplateForm workspace="brightline" folders={[]} template={{
+        id: "template", revision: 1, name: "Template", fileName: "template.pdf", folderId: null,
+        definition: { signInOrder: false, values: [], fields: [signature],
+          roles: [{ id: signature.signerId, label: "Signer", kind: "signer",
+            defaultPerson: { name: "Alex Reader", email: "reader@example.test" } }] },
+      }} />
+    </DataProvider>);
+    const steps = () => screen.getByRole("navigation", { name: "Steps" });
+    const current = () => steps().querySelector('[aria-current="step"]');
+    expect(current()).toHaveTextContent("1People and values");
+    expect(steps()).not.toHaveTextContent("Fields");
+    expect(screen.getByRole("link", { name: "Inwitness" })).toHaveAttribute("target", "_blank");
+    if (replaceFile) {
+      fireEvent.change(screen.getByLabelText("Swap the file for this agreement only"), {
+        target: { files: [new File(["pdf"], "replacement.pdf", { type: "application/pdf" })] },
+      });
+      await screen.findByRole("button", { name: "Continue to place fields" });
+      expect(steps()).toHaveTextContent("2Fields");
+      expect(steps()).toHaveTextContent("3Review and send");
+    }
+    await userEvent.click(screen.getByRole("button", { name: replaceFile ? "Continue to place fields" : "Continue to review" }));
+    const templateSteps = replaceFile ? "template-fields" : "template";
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith(
+      `/agreements/new/${replaceFile ? "fields" : "review"}?draft=${draft.id}&steps=${templateSteps}`,
+    ));
+    view.unmount();
+    currentSearchParams = new URLSearchParams({ draft: draft.id, steps: templateSteps });
+    if (replaceFile) {
+      const fieldView = render(<DataProvider store={store}><FieldEditorStep /></DataProvider>);
+      await waitFor(() => expect(steps()).toHaveTextContent("People and values"));
+      expect(current()).toHaveTextContent("2Fields");
+      fieldView.unmount();
+      activeDraft = { ...activeDraft, fields: [{ ...signature, rect: { ...signature.rect, page: 1 } }] };
+    }
+    render(<DataProvider store={store}><ReviewAndSendStep /></DataProvider>);
+    await screen.findByRole("region", { name: "Who gets what" });
+    expect(steps().querySelector(".hb-step-done")).toHaveTextContent("People and values");
+    expect(current()).toHaveTextContent(replaceFile ? "3Review and send" : "2Review and send");
+    expect(steps().querySelectorAll(".hb-step")).toHaveLength(replaceFile ? 3 : 2);
   });
 
   it("keeps a template checkbox label ahead of its role chip at the minimum field width", async () => {
@@ -821,9 +880,8 @@ describe("Stage A2 sender flow", () => {
       </DataProvider>
     );
 
-    expect(
-      await screen.findByText("No invitation email goes out: nobody else signs.")
-    ).toBeInTheDocument();
+    expect(await screen.findByText("After you sign, you and the copy recipients below get the signed PDF.")).toBeInTheDocument();
+    expect(screen.getAllByText("No invitation email goes out.")).toHaveLength(1);
     const signNowBtn = screen.getByRole("button", { name: /Sign now/i });
     expect(signNowBtn).toBeEnabled();
 
@@ -850,7 +908,7 @@ describe("Stage A2 sender flow", () => {
     });
   });
 
-  it("uses grammatical singular and plural verbs in Review summary sentences", async () => {
+  it("includes the sender in the Review delivery sentence when they sign with someone else", async () => {
     const store = createSampleDataStore({
       initialWorkspace: "brightline",
       persist: false,
@@ -907,7 +965,7 @@ describe("Stage A2 sender flow", () => {
 
     expect(
       await screen.findByText(
-        /When everyone has signed, Sofia Lindqvist and you get the signed PDF\./i
+        "When everyone has signed, everyone below gets the signed PDF."
       )
     ).toBeInTheDocument();
     const sendBtn = screen.getByRole("button", {
@@ -918,6 +976,117 @@ describe("Stage A2 sender flow", () => {
     const sent = await store.agreements.sendAgreement(draft.id);
     const sentEvent = sent.events.find((e) => e.kind === "sent");
     expect(sentEvent?.detail).toBe("Sent to Sofia Lindqvist");
+  });
+
+  it.each([
+    { self: false, ordered: false, copies: false, summary: "When everyone has signed, everyone below gets the signed PDF, and so do you." },
+    { self: false, ordered: true, copies: true, summary: "When everyone has signed, everyone below gets the signed PDF, and so do you." },
+    { self: true, ordered: true, copies: false, summary: "After you sign, you get the signed PDF." },
+    { self: true, ordered: false, copies: false, summary: "After you sign, you get the signed PDF." },
+  ])("explains final delivery with self=$self, order=$ordered and copies=$copies", async ({ self, ordered, copies, summary }) => {
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const document = await store.agreements.createSampleDocument!("fernhill");
+    const draft = await store.agreements.createDraft({ title: "Test draft", documentId: document.id });
+    const outside = { id: "reader", name: "Outside Reader", email: "reader@example.test", initials: "OR", colorSlot: 2 as const, isOrgMember: false };
+    const colleague = { id: "colleague", name: "Colleague", email: "colleague@example.test", initials: "C", colorSlot: 3 as const, isOrgMember: true };
+    const copy = { id: "copy", name: "Copy Recipient", email: "copy@example.test", initials: "CR" };
+    const updated = await store.agreements.updateDraft(draft.id, {
+      signers: self ? draft.signers : ordered ? [outside, colleague] : [outside],
+      copyRecipients: copies ? [copy] : [],
+    });
+    currentSearchParams = new URLSearchParams({ draft: draft.id });
+    render(<DataProvider store={{ ...store, agreements: { ...store.agreements,
+      getAgreement: async () => ({ ...updated, signInOrder: ordered }),
+    } }}><ReviewAndSendStep /></DataProvider>);
+    const people = within(await screen.findByRole("region", { name: "Who gets what" }));
+    expect(people.getByText(summary)).toBeVisible();
+    expect(people.queryAllByText(/No invitation email goes out/)).toHaveLength(self && !ordered ? 1 : 0);
+    expect(people.queryAllByText("Gets the first signing email")).toHaveLength(ordered ? 1 : 0);
+    if (!self) {
+      expect(people.getAllByText(outside.name)).toHaveLength(1);
+      expect(people.getByText("Opens the signing email")).toBeVisible();
+    }
+    if (copies) {
+      expect(people.getAllByText(copy.name)).toHaveLength(1);
+      expect(people.getByText("Signs with a workspace account")).toBeVisible();
+    }
+  });
+
+  it.each([
+    { code: "daily_agreement_limit", message: "Your organization reached its daily sending limit. It resets 27 Dec 2026, 00:00 CET." },
+    { code: "workspace_sending_paused", message: "Sending is paused for your organization. Contact contact@inwitness.app." },
+    { code: undefined, message: "Something went wrong. Please try again." },
+  ])("handles the Send response $code next to the correct control", async ({ code, message }) => {
+    const sample = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const { member } = await sample.member.getCurrentMember();
+    const document = await sample.agreements.createSampleDocument!("fernhill");
+    const draft = await sample.agreements.createDraft({ title: "Test draft", documentId: document.id });
+    const signer = { id: "reader", name: "Outside Reader", email: "reader@example.test", initials: "OR", colorSlot: 1 as const, isOrgMember: false };
+    await sample.agreements.updateDraft(draft.id, {
+      signers: [signer], fields: [{ id: "signature", signerId: signer.id, type: "signature", required: true,
+        rect: { page: 1, x: 25, y: 25, width: 140, height: 30 } }],
+    });
+    const { sendAgreement } = createAgreementsRepository(member, vi.fn());
+    const send = vi.mocked(sendAgreementAction).mockReset();
+    if (code) send.mockResolvedValueOnce({ ok: false, error: message, code });
+    else send.mockResolvedValueOnce({ ok: false, error: message }).mockResolvedValueOnce({ ok: true, data: draft });
+    const store = { ...sample, agreements: { ...sample.agreements, sendAgreement } };
+    currentSearchParams = new URLSearchParams({ draft: draft.id });
+    render(<DataProvider store={store}><ReviewAndSendStep /></DataProvider>);
+    const button = await screen.findByRole("button", { name: "Send to Outside Reader" });
+    expect(button).toBeEnabled();
+    await userEvent.click(button);
+    const notice = await screen.findByText(message);
+    expect(screen.getAllByText(message)).toHaveLength(1);
+    if (code) {
+      expect(button).toBeDisabled();
+      expect(button).toHaveAccessibleDescription(message);
+      expect(button.parentElement).toContainElement(notice);
+    } else {
+      expect(button).toBeEnabled();
+      expect(notice.closest(".hb-banner")).toHaveAttribute("data-state", "bad");
+      await userEvent.click(button);
+      await waitFor(() => expect(pushMock).toHaveBeenCalledWith(`/agreements/${draft.id}?justSent=1`));
+    }
+  });
+
+  it.each([
+    ["correct_name_fit", "Name", "Email", "The name needs a larger field."],
+    ["correct_email_fit", "Email", "Name", "The email needs a larger field."],
+  ])("marks only the input affected by %s and clears its message when edited", async (code, affected, other, message) => {
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const agreement = (await store.agreements.getAgreement("agr-nordhavn"))!;
+    const signer = agreement.signers[0];
+    render(<CorrectSignerDialog signer={signer} onClose={vi.fn()} onSave={vi.fn().mockRejectedValue(new ActionError(message, code))} />);
+    const input = screen.getByRole("textbox", { name: affected });
+    const value = affected === "Name" ? "Alex Reader" : "reader@example.test";
+    fireEvent.change(input, { target: { value } });
+    await userEvent.click(screen.getByRole("button", { name: "Save and resend" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAccessibleDescription(message);
+    expect(screen.getByRole("textbox", { name: other })).not.toHaveAttribute("aria-invalid");
+    fireEvent.change(input, { target: { value: `a${value}` } });
+    expect(input).not.toHaveAttribute("aria-invalid");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows a waiting member's route and an empty Activity card", async () => {
+    const sample = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const { member } = await sample.member.getCurrentMember();
+    const existing = (await sample.agreements.getAgreement("agr-nordhavn"))!;
+    const agreement = { ...existing, senderId: member.id, status: "waiting" as const, events: [],
+      signers: existing.signers.map((signer) => ({ ...signer, status: "waiting" as const })) };
+    const store = { ...sample, agreements: { ...sample.agreements, getAgreement: async () => agreement } };
+    render(<DataProvider store={store}><AgreementDetailView agreementId={agreement.id} initial={{ agreement, member, timezone: "UTC" }} /></DataProvider>);
+    const signers = within(screen.getByRole("region", { name: "Signers" }));
+    expect(signers.getByText("Workspace account")).toBeVisible();
+    expect(signers.getByText("Email link")).toBeVisible();
+    expect(signers.queryByText("Signed in as a member")).not.toBeInTheDocument();
+    const activity = within(screen.getByRole("region", { name: "Activity" }));
+    expect(activity.getByText("Nothing has happened yet.")).toBeVisible();
+    expect(activity.queryByRole("list")).not.toBeInTheDocument();
+    expect(activity.queryByText(/All times/)).not.toBeInTheDocument();
   });
 
   it("loads the current committed drawing when the sender opens Preview", async () => {

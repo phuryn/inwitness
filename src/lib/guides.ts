@@ -94,7 +94,7 @@ export const guides: readonly Guide[] = [
       { title: "guides.send.upload", paragraphs: ["guides.send.start", "guides.send.uploadFile", "guides.send.fileLimits"] },
       { title: "guides.send.people", paragraphs: ["guides.send.addPeople", "guides.send.addCopies"] },
       { title: "guides.send.fields", paragraphs: ["guides.send.placeFields", "guides.send.reviewNext"] },
-      { title: "guides.send.review", paragraphs: ["guides.send.checkAndSend", "guides.send.afterSending", "guides.send.checkJunk"] },
+      { title: "guides.send.review", paragraphs: ["guides.send.checkAndSend", "guides.send.blocked", "guides.send.afterSending", "guides.send.checkJunk"] },
     ],
     controls: {
       sendDocument: { label: "homeFirst.sendDocument", file: "src/components/agreements/FirstRunHome.tsx" },

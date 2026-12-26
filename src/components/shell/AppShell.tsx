@@ -92,7 +92,7 @@ export interface AppShellProps {
   activeView?: AgreementView;
   onSelectView?: (view: AgreementView) => void;
   onWorkspaceSwitched?: (id: SampleWorkspaceId) => void;
-  onNavigateHome?: () => void;
+  homeInNewTab?: boolean;
   hideRail?: boolean;
   allowRenameOrg?: boolean;
   allowOrganizationSettings?: boolean;
@@ -106,7 +106,7 @@ export function AppShell({
   activeView = "all",
   onSelectView,
   onWorkspaceSwitched,
-  onNavigateHome,
+  homeInNewTab,
   hideRail = false,
   allowRenameOrg = false,
   allowOrganizationSettings = false,
@@ -324,10 +324,7 @@ export function AppShell({
           </Button>
         ) : null}
 
-        <ProductLogoLink href="/agreements" onNavigate={onNavigateHome && ((event) => {
-          event.preventDefault();
-          onNavigateHome();
-        })} />
+        <ProductLogoLink href="/agreements" newTab={homeInNewTab} />
 
         {!store.isSampleData ? (
           <ClerkDesktopOrgControls

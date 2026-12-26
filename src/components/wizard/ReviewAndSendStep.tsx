@@ -13,7 +13,8 @@ import {
   CardHead,
   EmptyState,
 } from "@/components/ui/Primitives";
-import { joinNames, t } from "@/i18n";
+import { t } from "@/i18n";
+import { ActionError } from "@/lib/actions/client";
 import {
   useAgreementsRepository,
   useMemberRepository,
@@ -38,6 +39,8 @@ export function ReviewAndSendStep() {
   const agreementsRepo = useAgreementsRepository();
 
   const draftId = searchParams.get("draft");
+  const stepPath = searchParams.get("steps");
+  const requestedTemplatePath = stepPath === "template" || stepPath === "template-fields" ? stepPath : undefined;
 
   const [member, setMember] = useState<Member | null>(null);
   const [draft, setDraft] = useState<Agreement | null>(null);
@@ -45,12 +48,14 @@ export function ReviewAndSendStep() {
   const [sigDialogOpen, setSigDialogOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [sendBlock, setSendBlock] = useState<{ draftId: string; message: string } | null>(null);
   const [scheduleFields, setScheduleFields] = useState(initialScheduleFields);
 
   const whoHeadingId = useId();
   const docHeadingId = useId();
   const mailHeadingId = useId();
   const scheduleHeadingId = useId();
+  const sendBlockId = useId();
 
   useEffect(() => {
     let active = true;
@@ -83,7 +88,7 @@ export function ReviewAndSendStep() {
   if (!loaded) {
     return (
       <AppShell hideRail onWorkspaceSwitched={handleWorkspaceSwitched}>
-        <WizardHeader currentStep={3} />
+        <WizardHeader currentStep={3} templatePath={requestedTemplatePath} />
         <MemberLoading />
       </AppShell>
     );
@@ -118,49 +123,17 @@ export function ReviewAndSendStep() {
   const otherSigners = activeDraft.signers.filter(
     (s) => normalizeEmail(s.email) !== normalizeEmail(activeMember.email)
   );
-  const copyNames = activeDraft.copyRecipients.map((c) => c.name ?? c.email);
   const signatureCheck = checkRequiredSignatureFields(activeDraft);
   const schedule = parseScheduleFields(scheduleFields);
-
-  const everyoneForCopy = joinNames([
-    ...copyNames,
-    ...otherSigners.map((s) => s.name),
-    "you",
-  ]);
-
-  let summarySentence: string;
-  if (activeDraft.signInOrder) {
-    summarySentence = t("order.review", { name: activeDraft.signers[0]?.name ?? "" });
-  } else if (onlySelf) {
-    summarySentence =
-      copyNames.length > 0
-        ? copyNames.length === 1
-          ? t("review.summarySelfOnlyWithCopyOne", {
-              copies: joinNames(copyNames),
-            })
-          : t("review.summarySelfOnlyWithCopyMany", {
-              copies: joinNames(copyNames),
-            })
-        : t("review.summarySelfOnlyNoCopy");
-  } else if (memberIsSigner) {
-    summarySentence = t("review.summarySelfAndOthers", {
-      others: joinNames(otherSigners.map((s) => s.name)),
-      everyone: everyoneForCopy,
-    });
-  } else if (otherSigners.length === 1) {
-    summarySentence = t("review.summaryOthersOnlyOne", {
-      other: otherSigners[0].name,
-      everyone: everyoneForCopy,
-    });
-  } else {
-    summarySentence = t("review.summaryOthersOnlyMany", {
-      others: joinNames(otherSigners.map((s) => s.name)),
-      everyone: everyoneForCopy,
-    });
-  }
+  const blockMessage = sendBlock?.draftId === activeDraft.id ? sendBlock.message : undefined;
+  const templatePath = activeDraft.sourceTemplateId ? requestedTemplatePath : undefined;
+  const fieldsHref = `/agreements/new/fields?draft=${encodeURIComponent(activeDraft.id)}${templatePath ? "&steps=template-fields" : ""}`;
+  const summarySentence = onlySelf
+    ? t(activeDraft.copyRecipients.length ? "review.summarySelfWithCopies" : "review.summarySelf")
+    : t(memberIsSigner ? "review.summaryEveryone" : "review.summaryEveryoneAndYou");
 
   async function finalizeSend() {
-    if (!schedule) return;
+    if (!schedule || blockMessage) return;
     setSending(true);
     setSendError(null);
     try {
@@ -171,16 +144,18 @@ export function ReviewAndSendStep() {
         router.push(`/agreements/${encodeURIComponent(sent.id)}?justSent=1`);
       }
     } catch (err) {
-      setSendError(
-        err instanceof Error ? err.message : t("detail.notFoundBody")
-      );
+      if (err instanceof ActionError && (err.code === "daily_agreement_limit" || err.code === "workspace_sending_paused")) {
+        setSendBlock({ draftId: activeDraft.id, message: err.message });
+      } else {
+        setSendError(err instanceof Error ? err.message : t("detail.notFoundBody"));
+      }
     } finally {
       setSending(false);
     }
   }
 
   async function handlePrimaryAction() {
-    if (!signatureCheck.canProceed) return;
+    if (!signatureCheck.canProceed || blockMessage) return;
     if (memberIsSigner && activeMember.savedSignatureStyle === null) {
       setSigDialogOpen(true);
       return;
@@ -215,8 +190,8 @@ export function ReviewAndSendStep() {
   );
 
   return (
-    <AppShell hideRail onWorkspaceSwitched={handleWorkspaceSwitched}>
-      <WizardHeader currentStep={3} />
+    <AppShell hideRail homeInNewTab onWorkspaceSwitched={handleWorkspaceSwitched}>
+      <WizardHeader currentStep={3} templatePath={templatePath} />
 
       {sendError ? <Banner tone="bad">{sendError}</Banner> : null}
 
@@ -232,7 +207,7 @@ export function ReviewAndSendStep() {
           }
           actions={
             <ButtonLink
-              href={`/agreements/new/fields?draft=${encodeURIComponent(activeDraft.id)}`}
+              href={fieldsHref}
               variant="secondary"
             >
               {t("wizard.back")}
@@ -263,9 +238,9 @@ export function ReviewAndSendStep() {
 
             <p>{summarySentence}</p>
 
-            {onlySelf && !activeDraft.signInOrder ? (
-              <Banner>{t("review.noInviteBanner")}</Banner>
-            ) : null}
+            {onlySelf && !activeDraft.signInOrder && activeDraft.signers[0]?.isOrgMember && activeMember.emailVerified !== false && (
+              <p className="hb-meta">{t("review.noInvitation")}</p>
+            )}
 
             <div className="hb-stack-sm">
               <p className="hb-label">{t(activeDraft.signInOrder ? "order.inSequence" : "review.signersSubheading")}</p>
@@ -274,6 +249,9 @@ export function ReviewAndSendStep() {
                   const isMe =
                     normalizeEmail(signer.email) ===
                     normalizeEmail(activeMember.email);
+                  const method = isMe && !activeDraft.signInOrder
+                    ? t(onlySelf ? "review.selfSignsOnlySubline" : "review.selfSignsNowSubline")
+                    : t(signer.isOrgMember ? "review.memberSignsSubline" : "review.emailSignsSubline");
                   return (
                     <li key={signer.id}>
                       {activeDraft.signInOrder && <span className="hb-step-n">{index + 1}</span>}
@@ -287,20 +265,21 @@ export function ReviewAndSendStep() {
                           {isMe ? ` ${t("wizard.people.youTag")}` : ""}
                         </span>
                         <span className="hb-meta hb-line">{signer.email}</span>
-                        <span className="hb-meta hb-line">
-                          {activeDraft.signInOrder
-                            ? index === 0 ? t("order.first") : t("order.after", { name: activeDraft.signers[index - 1].name })
-                            : isMe
-                            ? onlySelf
-                              ? t("review.selfSignsOnlySubline")
-                              : t("review.selfSignsNowSubline")
-                            : t("review.externalSignsSubline")}
-                        </span>
+                        {activeDraft.signInOrder && index === 0 && (
+                          <span className="hb-meta hb-line">{t("review.firstInvitation")}</span>
+                        )}
+                        <span className="hb-meta hb-line">{method}</span>
                       </span>
                     </li>
                   );
                 })}
               </ol>
+              {activeDraft.signInOrder && activeDraft.signers.length > 1 && (
+                <p className="hb-meta">{t("review.laterInvitations")}</p>
+              )}
+              {otherSigners.some((signer) => !signer.isOrgMember) && (
+                <p className="hb-meta">{t("review.emailSignersHelp")}</p>
+              )}
             </div>
 
             {activeDraft.copyRecipients.length > 0 ? (
@@ -391,7 +370,7 @@ export function ReviewAndSendStep() {
 
       <div className="hb-foot">
         <ButtonLink
-          href={`/agreements/new/fields?draft=${encodeURIComponent(activeDraft.id)}`}
+          href={fieldsHref}
           variant="secondary"
         >
           <Icon name="arrowLeft" />
@@ -399,15 +378,11 @@ export function ReviewAndSendStep() {
         </ButtonLink>
 
         <div className="hb-foot-end">
-          {memberIsSigner && !onlySelf && !activeDraft.signInOrder ? (
-            <span className="hb-meta hb-inline">
-              <Icon name="pen" size="sm" />
-              <span>{t("review.youSignAfterHint")}</span>
-            </span>
-          ) : null}
+          {blockMessage && <p className="hb-meta hb-foot-notice" id={sendBlockId} role="status">{blockMessage}</p>}
           <Button
             variant="primary"
-            disabled={!signatureCheck.canProceed || !schedule || sending}
+            disabled={!signatureCheck.canProceed || !schedule || sending || Boolean(blockMessage)}
+            aria-describedby={blockMessage ? sendBlockId : undefined}
             onClick={() => void handlePrimaryAction()}
           >
             <Icon name={onlySelf ? "pen" : "send"} />

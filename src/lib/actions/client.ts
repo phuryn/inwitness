@@ -1,6 +1,12 @@
 export type ActionResult<T> =
   | { readonly ok: true; readonly data: T }
-  | { readonly ok: false; readonly error: string };
+  | { readonly ok: false; readonly error: string; readonly code?: string };
+
+export class ActionError extends Error {
+  constructor(message: string, readonly code?: string) {
+    super(message);
+  }
+}
 
 /**
  * Client wrapper around every awaited Server Action.

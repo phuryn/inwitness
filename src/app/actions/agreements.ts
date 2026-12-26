@@ -32,6 +32,7 @@ async function memberAction<T>(
   run: (auth: Awaited<ReturnType<typeof requireCurrentWorkspace>>,
     profile: MemberProfile, incoming: Headers) => Promise<T>,
   resolveProfile = getMemberProfile,
+  reportedCodes: readonly string[] = [],
 ): Promise<ActionResult<T>> {
   try {
     const incoming = await headers();
@@ -39,6 +40,9 @@ async function memberAction<T>(
     const auth = await requireCurrentWorkspace(workspaceId, permission);
     return { ok: true, data: await run(auth, await resolveProfile(auth), incoming) };
   } catch (error) {
+    if (error instanceof AgreementInputError && reportedCodes.includes(error.code)) {
+      return { ok: false, error: error.message, code: error.code };
+    }
     if (error instanceof AuthzError || error instanceof AgreementInputError) return { ok: false, error: error.message };
     return { ok: false, error: t("auth.actionFailed") };
   }
@@ -153,7 +157,7 @@ export async function sendAgreementAction(workspace: string, id: string, revisio
       throw new AgreementInputError(t("b2.staleDraft"));
     }
     return sendMemberDraft(auth, profile, id, revision, incoming, schedule);
-  }, getInvitationSenderProfile);
+  }, getInvitationSenderProfile, ["daily_agreement_limit", "workspace_sending_paused"]);
 }
 
 export async function remindSignerAction(workspace: string, id: string, signerId: string) {
@@ -176,7 +180,7 @@ export async function correctSignerAction(workspace: string, id: string, signerI
   return memberAction(workspace, "agreements:send", async (auth, profile, incoming) => {
     await correctMemberSigner(auth, profile, id, signerId, input, incoming);
     return null;
-  }, getInvitationSenderProfile);
+  }, getInvitationSenderProfile, ["correct_email_fit", "correct_name_fit"]);
 }
 
 export async function updateScheduleAction(workspace: string, id: string, input: unknown) {

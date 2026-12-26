@@ -618,7 +618,7 @@ export function DocumentsAndPeopleStep({ folders, startingFolder, returnHref = "
   const copyNames = joinNames(copyRecipients.map((c) => c.name || c.email));
 
   return (
-    <AppShell hideRail onWorkspaceSwitched={handleWorkspaceSwitched}>
+    <AppShell hideRail homeInNewTab onWorkspaceSwitched={handleWorkspaceSwitched}>
       <WizardHeader currentStep={1} onClose={() => router.push(returnHref)}
         draftAction={existingDraft && <DeleteAgreementButton agreement={existingDraft} returnHref={returnHref}
           disabled={submitting || uploading} />}

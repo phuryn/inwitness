@@ -900,10 +900,12 @@ it("refuses corrections that overflow a frozen identity field without changing t
       await deliverNextInvitation(db, workspace, member, agreement);
       const email = `${"w".repeat(60)}@example.test`;
       expect(await correctSignerAction(workspace, agreement, "first", { name: "Ada Example", email, identityVersion: 0 }))
-        .toEqual({ ok: false, error: "The new email doesn’t fit the Email field. Use Copy and edit to resize it." });
+        .toEqual({ ok: false, code: "correct_email_fit",
+          error: "The new email doesn’t fit the Email field. To make room, close this and choose Void: signing stops, and you can start a new draft with a larger field." });
       expect(await correctSignerAction(workspace, agreement, "first", {
         name: "Wide ".repeat(20).trim(), email: "ada@example.test", identityVersion: 0,
-      })).toEqual({ ok: false, error: "The new name doesn’t fit the Full name field. Use Copy and edit to resize it." });
+      })).toEqual({ ok: false, code: "correct_name_fit",
+        error: "The new name doesn’t fit the Full name field. To make room, close this and choose Void: signing stops, and you can start a new draft with a larger field." });
       expect(await requireSigner(invitation)).toMatchObject({ signerId: "first", identityVersion: 0 });
       expect((await db.query(`select status, identity_version from public.email_outbox
         where workspace_id = $1 and agreement_id = $2 and signer_id = 'first' and kind = 'signing_request'`,

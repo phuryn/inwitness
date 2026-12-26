@@ -577,7 +577,8 @@ export function FieldEditorStep() {
       if (path.endsWith("/review") &&
           (!checkRequiredSignatureFields({ signers: draft.signers, fields: snapshot }).canProceed ||
             signerFieldValueOverlap(snapshot, senderValues))) return;
-      router.push(path === "/agreements" ? path : `${path}?draft=${encodeURIComponent(draft.id)}`);
+      const steps = templatePath && path.endsWith("/review") ? "&steps=template-fields" : "";
+      router.push(path === "/agreements" ? path : `${path}?draft=${encodeURIComponent(draft.id)}${steps}`);
     } finally {
       leaving.current = false;
       setNavigating(false);
@@ -593,10 +594,13 @@ export function FieldEditorStep() {
     router.replace("/agreements/new");
   }
 
+  const templatePath = (!loaded || draft?.sourceTemplateId) && searchParams.get("steps") === "template-fields"
+    ? "template-fields" : undefined;
+
   if (!loaded) {
     return (
       <AppShell hideRail onWorkspaceSwitched={handleWorkspaceSwitched}>
-        <WizardHeader currentStep={2} />
+        <WizardHeader currentStep={2} templatePath={templatePath} />
         <MemberLoading />
       </AppShell>
     );
@@ -647,8 +651,8 @@ export function FieldEditorStep() {
   }
 
   return (
-    <AppShell hideRail onWorkspaceSwitched={handleWorkspaceSwitched} onNavigateHome={() => void leaveEditor("/agreements")}>
-      <WizardHeader currentStep={2} onClose={() => void leaveEditor("/agreements")} />
+    <AppShell hideRail homeInNewTab onWorkspaceSwitched={handleWorkspaceSwitched}>
+      <WizardHeader currentStep={2} templatePath={templatePath} onClose={() => void leaveEditor("/agreements")} />
 
       {/* Placing bar */}
       <div className="hb-placing">

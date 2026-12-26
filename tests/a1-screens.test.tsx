@@ -173,6 +173,8 @@ describe("Stage A1 screens", () => {
     const lead = hero.getByText(/Send PDFs and Word documents for signature/);
     const start = hero.getByRole("link", { name: "Start free" });
     expect(pricing.getByText("487 agreements a month, 42 a day")).toBeInTheDocument();
+    expect(pricing.getByText("Only a free version exists today. There is no trial that ends.")).toBeVisible();
+    expect(pricing.getAllByText(/per-seat/i)).toHaveLength(1);
     expect(allowance).toHaveClass("hb-strong");
     expect(google).toHaveClass("hb-meta");
     expect(lead.compareDocumentPosition(allowance) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

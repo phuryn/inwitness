@@ -81,7 +81,7 @@ export function TemplateSettingsForm({ workspace, folders, initial, document, so
     });
   }
 
-  return <AppShell activeTemplates folders={folders}>
+  return <AppShell activeTemplates folders={folders} homeInNewTab>
     <div className="hb-stack">
       <nav className="hb-crumbs" aria-label={t("detail.breadcrumbAriaLabel")}>
         <ButtonLink href={backHref}><Icon name="arrowLeft" />{t("wizard.back")}</ButtonLink>

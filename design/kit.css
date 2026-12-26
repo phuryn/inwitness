@@ -165,8 +165,7 @@ dialog.hb-dialog.hb-site-menu[open]{align-content:start;gap:var(--hb-space-2)}
 }
 .hb-guide-legend{display:grid;gap:var(--hb-space-3);margin:0}
 .hb-guide-legend>div{display:grid;justify-items:start;gap:var(--hb-space-1)}
-.hb-guide-note{display:flex;align-items:flex-start;gap:var(--hb-space-2);padding:var(--hb-space-3);border-inline-start:var(--hb-border-strong) solid var(--hb-color-accent);background:var(--hb-color-surface);border-radius:var(--hb-radius-sm)}
-.hb-guide-note[data-tone=caution]{border-color:var(--hb-color-warn)}
+.hb-guide-note{display:flex;align-items:flex-start;gap:var(--hb-space-2);padding:var(--hb-space-3);border:var(--hb-border) solid var(--hb-color-line);background:var(--hb-color-surface);border-radius:var(--hb-radius-md)}
 .hb-guide-note>.hb-icon{flex:none;color:var(--hb-color-accent)}
 .hb-guide-note[data-tone=caution]>.hb-icon{color:var(--hb-color-warn)}
 .hb-brand{gap:var(--hb-space-5)}
@@ -297,7 +296,7 @@ dialog.hb-dialog.hb-site-menu[open]{align-content:start;gap:var(--hb-space-2)}
 .hb-seg-item:first-child{border-left:0;border-top-left-radius:calc(var(--hb-radius-btn) - var(--hb-border));border-bottom-left-radius:calc(var(--hb-radius-btn) - var(--hb-border))}
 .hb-seg-item:last-child{border-top-right-radius:calc(var(--hb-radius-btn) - var(--hb-border));border-bottom-right-radius:calc(var(--hb-radius-btn) - var(--hb-border))}
 .hb-seg-item:hover{background:var(--hb-color-hover);color:var(--hb-color-ink)}
-.hb-seg-item:is([aria-pressed=true],[aria-selected=true]){background:var(--hb-color-accent-wash);color:var(--hb-color-accent);font-weight:var(--hb-weight-semibold);text-decoration:underline;text-decoration-thickness:var(--hb-border-strong);text-underline-offset:.35em}
+.hb-seg-item:is([aria-pressed=true],[aria-selected=true]){background:var(--hb-color-accent-wash);color:var(--hb-color-accent);text-decoration:underline;text-decoration-thickness:var(--hb-border-strong);text-underline-offset:.35em}
 .hb-seg-item:focus-visible{position:relative;z-index:var(--hb-z-sticky);outline-offset:calc(var(--hb-border-strong) * -1)}
 .hb-field{display:grid;gap:var(--hb-space-1);min-width:0}
 .hb-label{font-size:var(--hb-text-sm);font-weight:var(--hb-weight-semibold);color:var(--hb-color-ink)}
@@ -463,6 +462,10 @@ dialog.hb-drawer::backdrop{background:var(--hb-color-scrim)}
 .hb-clerk-input:focus,.hb-clerk-input:focus-visible{border-color:var(--hb-color-focus);outline:var(--hb-border-strong) solid var(--hb-color-focus);outline-offset:var(--hb-space-0)}
 .hb-clerk-social-btn{min-height:var(--hb-control-h);background:var(--hb-color-raised);color:var(--hb-color-ink);border:var(--hb-border) solid var(--hb-color-edge);border-radius:var(--hb-radius-btn)}
 .hb-clerk-social-btn:hover{background:var(--hb-color-hover)}
+/* Clerk loads its own rules after the kit. Scope the resting edge to the auth card and leave focus to Clerk. */
+.hb-auth-clerk .hb-clerk-input:not(:focus),
+.hb-auth-clerk .hb-clerk-code:not(:focus),
+.hb-auth-clerk .hb-clerk-social-btn:not(:focus-visible){border:var(--hb-border) solid var(--hb-color-edge);box-shadow:none}
 .hb-clerk-primary-btn{min-height:var(--hb-control-h);background:var(--hb-color-accent-fill);color:var(--hb-color-on-accent);border-radius:var(--hb-radius-btn)}
 .hb-clerk-primary-btn:hover{background:var(--hb-color-accent-fill-hover)}
 .hb-clerk-switcher-btn{min-height:var(--hb-control-h);padding:0 var(--hb-space-2);border:var(--hb-border) solid transparent;border-radius:var(--hb-radius-btn);color:var(--hb-color-ink)}
@@ -530,6 +533,7 @@ input.hb-switch:checked::before{left:auto;right:var(--hb-space-0);background:var
 .hb-pager{display:inline-flex;flex-wrap:nowrap;align-items:center;gap:var(--hb-space-2)}
 .hb-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--hb-space-3);margin-top:var(--hb-space-5);padding-top:var(--hb-space-4);border-top:var(--hb-border) solid var(--hb-color-line)}
 .hb-foot-end{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--hb-space-3);margin-left:auto}
+.hb-foot-notice{flex-basis:100%;text-align:end}
 .hb-filecard{display:flex;flex-wrap:wrap;align-items:center;gap:var(--hb-space-3);min-height:var(--hb-control-h);padding:var(--hb-space-3);border:var(--hb-border) solid var(--hb-color-line);border-radius:var(--hb-radius-md);background:var(--hb-color-raised)}
 .hb-filecard>.hb-who{flex:1 1 200px}
 .hb-filecard-flat{flex-wrap:nowrap;padding:0;border:0;background:transparent}

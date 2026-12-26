@@ -8,6 +8,7 @@ import { AppShell } from "@/components/shell/AppShell";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Avatar, Banner } from "@/components/ui/Primitives";
+import { WizardSteps } from "@/components/wizard/WizardHeader";
 import { t } from "@/i18n";
 import { runClientAction } from "@/lib/actions/client";
 import { MAX_MULTILINE_VALUE } from "@/lib/agreement-markdown/limits";
@@ -101,7 +102,8 @@ export function UseTemplateForm({ workspace, folders, template }: {
         draft = result.data;
       }
       const path = checkRequiredSignatureFields(draft).canProceed ? "review" : "fields";
-      router.push(saveOnly ? "/agreements?view=drafts" : `/agreements/new/${path}?draft=${encodeURIComponent(draft.id)}`);
+      const steps = path === "fields" ? "template-fields" : "template";
+      router.push(saveOnly ? "/agreements?view=drafts" : `/agreements/new/${path}?draft=${encodeURIComponent(draft.id)}&steps=${steps}`);
     });
   }
 
@@ -130,7 +132,7 @@ export function UseTemplateForm({ workspace, folders, template }: {
     </fieldset>;
   }
 
-  return <AppShell hideRail>
+  return <AppShell hideRail homeInNewTab>
     <form className="hb-stack" onSubmit={(event) => {
       event.preventDefault();
       const submit = (event.nativeEvent as SubmitEvent).submitter;
@@ -139,11 +141,7 @@ export function UseTemplateForm({ workspace, folders, template }: {
       <div className="hb-head hb-head-flush">
         <div className="hb-head-text">
           <h1 className="hb-h1">{t("templates.useTitle", { name: template.name })}</h1>
-          <nav className="hb-steps" aria-label={t("wizard.stepsAriaLabel")}>
-            <span className="hb-step" aria-current="step"><span className="hb-step-n">1</span>{t("templates.peopleAndValues")}</span>
-            <span className="hb-step-sep" aria-hidden="true" />
-            <span className="hb-step"><span className="hb-step-n">2</span>{t("wizard.step3")}</span>
-          </nav>
+          <WizardSteps currentStep={1} templatePath={needsFields ? "template-fields" : "template"} />
         </div>
         <div className="hb-row">
           <Button type="submit" value="save" disabled={busy}>{t("library.saveDraft")}</Button>

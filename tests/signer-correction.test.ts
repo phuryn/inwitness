@@ -2,7 +2,9 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { correctSignerAction } from "@/app/actions/agreements";
 
-const { rpc, deliver, state } = vi.hoisted(() => ({ rpc: vi.fn(), deliver: vi.fn(), state: { paused: false } }));
+const { rpc, deliver, state } = vi.hoisted(() => ({
+  rpc: vi.fn(), deliver: vi.fn(), state: { paused: false, initialsOnly: false },
+}));
 const auth = { workspaceId: "workspace", memberId: "sender" };
 const profile = {
   member: { id: "sender", name: "Alex Sender", email: "sender@example.test", firstName: "Alex" },
@@ -35,8 +37,8 @@ vi.mock("@/lib/supabase/server", () => ({
         documents: { id: "pdf", file_name: "test.pdf", page_count: 1, byte_size: 10 },
         agreement_signers: [{ id: "signer", name: "Ada", email: "ada@example.test", color_slot: 1, identity_version: 0 }],
         workspace_agreement_limits: state.paused ? { pause_reason: "Under review" } : null,
-        agreement_fields: ["full_name", "email"].map((type) => ({
-          id: type, type, signer_id: "signer", required: true, page: 1, x: 10, y: 10, width: 110, height: 24,
+        agreement_fields: (state.initialsOnly ? ["initials"] : ["full_name", "email"]).map((type) => ({
+          id: type, type, signer_id: "signer", required: true, page: 1, x: 10, y: 10, width: state.initialsOnly ? 24 : 110, height: 24,
         })),
       };
       const result = () => Promise.resolve({ data: tables[table] ?? [], error: null });
@@ -50,6 +52,7 @@ vi.mock("@/lib/supabase/server", () => ({
 
 beforeEach(() => {
   state.paused = false;
+  state.initialsOnly = false;
   rpc.mockReset().mockResolvedValue({ error: null });
   deliver.mockReset().mockResolvedValue(undefined);
 });
@@ -76,8 +79,20 @@ it.each([
   { field: "Full name", name: "Wide ".repeat(20).trim(), email: "ada@example.test" },
 ])("refuses a correction that overflows the frozen $field field before mutation", async ({ field, name, email }) => {
   expect(await correctSignerAction("workspace", "agreement", "signer", { name, email, identityVersion: 0 })).toEqual({
-    ok: false, error: `The new ${field === "Email" ? "email" : "name"} doesn’t fit the ${field} field. Use Copy and edit to resize it.`,
+    ok: false, code: field === "Email" ? "correct_email_fit" : "correct_name_fit",
+    error: `The new ${field === "Email" ? "email" : "name"} doesn’t fit the ${field} field. To make room, close this and choose Void: signing stops, and you can start a new draft with a larger field.`,
   });
+  expect(rpc).not.toHaveBeenCalled();
+  expect(deliver).not.toHaveBeenCalled();
+});
+
+it("points a frozen Initials field refusal to Void and identifies the name input", async () => {
+  state.initialsOnly = true;
+  expect(await correctSignerAction("workspace", "agreement", "signer", {
+    // Both initials expand to SS when uppercased, exceeding the narrow frozen field.
+    name: "ßara ßim", email: "ada@example.test", identityVersion: 0,
+  })).toEqual({ ok: false, code: "correct_name_fit",
+    error: "The new name’s initials don’t fit the Initials field. To make room, close this and choose Void: signing stops, and you can start a new draft with a larger field." });
   expect(rpc).not.toHaveBeenCalled();
   expect(deliver).not.toHaveBeenCalled();
 });

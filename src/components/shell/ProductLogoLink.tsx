@@ -8,7 +8,7 @@ import { brandDownloads } from "@/lib/brand-assets";
 
 const lightLogo = brandDownloads[0].href;
 
-export function ProductLogoLink({ href, onNavigate }: Pick<ComponentProps<typeof PageLink>, "href" | "onNavigate">) {
+export function ProductLogoLink({ href, newTab }: Pick<ComponentProps<typeof PageLink>, "href"> & { newTab?: boolean }) {
   const link = useRef<HTMLAnchorElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const menuId = useId();
@@ -71,7 +71,8 @@ export function ProductLogoLink({ href, onNavigate }: Pick<ComponentProps<typeof
   }
 
   return <>
-    <PageLink ref={link} href={href} onNavigate={onNavigate} className="hb-product hb-product-lockup"
+    <PageLink ref={link} href={href} className="hb-product hb-product-lockup"
+      target={newTab ? "_blank" : undefined} rel={newTab ? "noopener noreferrer" : undefined}
       aria-haspopup="menu" aria-expanded={point !== null} aria-controls={point ? menuId : undefined}
       onContextMenu={(event) => {
         if ("pointerType" in event.nativeEvent && event.nativeEvent.pointerType === "touch") return;

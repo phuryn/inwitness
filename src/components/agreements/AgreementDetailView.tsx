@@ -403,6 +403,7 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
   const decline = evidence?.events.find((event) => event.kind === "declined");
   const timezone = evidence ? EVIDENCE_TIME_ZONE : workspaceTimezone;
   const activity = evidence ? collapseEvidenceActivity(evidence.events) : null;
+  const activityCount = evidence?.events.length ?? agreement.events.length;
   const dateTime = (at: string) => formatDateTime(at, timezone, !evidence);
   const shortDateTime = (at: string) => formatShortDateTime(at, timezone, !evidence);
   const workspaceShortTime = (at: string, showZone = false) => formatShortDateTime(at, workspaceTimezone, showZone);
@@ -890,7 +891,8 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
                             </StateTag>
                           )}
                           <span className="hb-meta">
-                            {t(identificationLabel[identification])}
+                            {t(identification === "member" && signer.status !== "signed"
+                              ? "detail.signerRouteMember" : identificationLabel[identification])}
                           </span>
                         </span>
                         {sentAt && linkState !== "opened" && (signer.status !== "waiting" || summary.currentTurn?.id === signer.id) && (
@@ -1018,15 +1020,15 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
             <Card labelledBy={activityHeadingId}>
               <CardHead>
                 <h2 className="hb-h2" id={activityHeadingId}>
-                  {agreement.events.length === 1
-                    ? t("detail.activityCountOne")
-                    : t("detail.activityCount", { count: agreement.events.length })}
+                  {activityCount === 0 ? t("detail.activityHeading")
+                    : activityCount === 1 ? t("detail.activityCountOne")
+                    : t("detail.activityCount", { count: activityCount })}
                 </h2>
-                {evidence && <span className="hb-meta">{evidenceTimezoneLabel([
+                {activityCount > 0 && evidence && <span className="hb-meta">{evidenceTimezoneLabel([
                   evidence.createdAt, ...evidence.events.map((event) => event.at), ...(seal ? [seal.at] : []),
                 ])}</span>}
               </CardHead>
-              <ol className="hb-timeline">
+              {activityCount === 0 ? <p className="hb-meta">{t("detail.activityEmpty")}</p> : <ol className="hb-timeline">
                 {activity ? activity.map(({ event, fieldCount }) => (
                   <li key={event.id} className="hb-event">
                     <time className="hb-event-time" dateTime={event.at}>{shortDateTime(event.at)}</time>
@@ -1051,7 +1053,7 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
                     <span>{event.detail}</span>
                   </li>
                 ))}
-              </ol>
+              </ol>}
             </Card>
           </div>
 

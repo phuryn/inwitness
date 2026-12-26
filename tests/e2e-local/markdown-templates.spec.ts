@@ -174,8 +174,10 @@ test("views, downloads and uses an agent-saved Markdown template in the web app"
         await folderPicker.getByRole("combobox").selectOption(folderId);
         await folderPicker.getByRole("button", { name: "Change", exact: true }).click();
         await continueToReview.click();
-        await expect(page).toHaveURL(/\/agreements\/new\/review\?draft=/);
-        await expect(page.locator('[aria-current="step"]')).toContainText("Review and send");
+        await expect(page).toHaveURL(/\/agreements\/new\/review\?draft=[^&]+&steps=template$/);
+        const steps = page.getByRole("navigation", { name: "Steps" });
+        await expect(steps.locator(".hb-step")).toHaveText([/People and values/, /Review and send/]);
+        await expect(steps.locator('[aria-current="step"] .hb-step-n')).toHaveText("2");
         await expect(page.getByText(`${title}.pdf`, { exact: false }).first()).toBeVisible();
         expect(drafts).toMatchObject([{ source_template_id: id, folder_id: folderId }]);
         const bytes = [...pdfObjects].find(([path]) => path.endsWith(`/${drafts[0].document_id}/frozen.pdf`))![1];

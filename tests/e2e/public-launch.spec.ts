@@ -1,8 +1,11 @@
 import { mkdir } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { setupClerkTestingToken } from "@clerk/testing/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { unzipSync } from "fflate";
 import { t } from "../../src/i18n";
+import { clerkAppearance } from "../../src/lib/auth/clerk-appearance";
 import { assertPinnedSupabaseHost } from "../../scripts/target-pins.mjs";
 import { captureBrandMenu, productLogo } from "./brand-menu";
 
@@ -31,6 +34,94 @@ const publicFooter = {
   Help: ["/guides", "/support", statusUrl, githubUrl],
   Legal: legal.map(([href]) => href),
 };
+
+// Clerk's script loads from its own host after the page; on a loaded machine that takes longer than the default expect timeout.
+async function clerkLoaded(page: Page) {
+  await page.waitForFunction(() => window.Clerk?.loaded === true, null, { timeout: 30_000 });
+}
+
+async function expectClerkEdges(controls: Locator) {
+  await expect(controls.first()).toBeVisible({ timeout: 15_000 });
+  for (const control of await controls.all()) {
+    await expect(control).toBeVisible();
+    await expect.poll(() => control.evaluate((element) => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      const style = getComputedStyle(element);
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext("2d")!;
+      function luminance(colors: string[]) {
+        context.clearRect(0, 0, 1, 1);
+        for (const color of colors) {
+          context.fillStyle = color;
+          context.fillRect(0, 0, 1, 1);
+        }
+        const [r, g, b] = Array.from(context.getImageData(0, 0, 1, 1).data).slice(0, 3).map((value) => {
+          const channel = value / 255;
+          return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      }
+      const backdrop = ["white"];
+      for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+        backdrop.splice(1, 0, getComputedStyle(parent).backgroundColor);
+      }
+      const edge = luminance([style.borderTopColor]);
+      const contrast = (background: number) => (Math.max(edge, background) + 0.05) / (Math.min(edge, background) + 0.05);
+      const sides = ["top", "right", "bottom", "left"];
+      const fullEdge = sides.every((side) => style.getPropertyValue(`border-${side}-style`) === "solid" &&
+        style.getPropertyValue(`border-${side}-width`) === "1px" &&
+        style.getPropertyValue(`border-${side}-color`) === style.borderTopColor);
+      return {
+        fullEdge,
+        noRestingShadow: style.boxShadow === "none",
+        meetsContrast: Math.min(contrast(luminance(backdrop)), contrast(luminance([...backdrop, style.backgroundColor]))) >= 3,
+      };
+    })).toEqual({ fullEdge: true, noRestingShadow: true, meetsContrast: true });
+  }
+}
+
+for (const theme of ["light", "dark"] as const) {
+  test(`Clerk auth controls have a 3:1 resting edge in ${theme} mode`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await setupClerkTestingToken({ page });
+    await page.goto("/sign-in");
+    await clerkLoaded(page);
+    const identifier = page.locator(".cl-formFieldInput__identifier");
+    await expectClerkEdges(identifier);
+    await expectClerkEdges(page.locator(".cl-socialButtonsBlockButton"));
+    await identifier.focus();
+    await expect(identifier).toBeFocused();
+    await expect.poll(() => identifier.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return style.boxShadow !== "none" || (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0);
+    })).toBe(true);
+
+    // Render the icon layout with the same Clerk instance and appearance, without changing its provider settings.
+    await page.locator(".hb-auth-clerk").evaluate((root, appearance) => {
+      const mount = document.createElement("div");
+      mount.id = "clerk-icon-layout";
+      root.append(mount);
+      window.Clerk.mountSignIn(mount, { routing: "hash", appearance: {
+        ...appearance, options: { socialButtonsVariant: "iconButton" },
+      } });
+    }, clerkAppearance);
+    await expectClerkEdges(page.locator("#clerk-icon-layout .cl-socialButtonsIconButton"));
+
+    await page.goto("/sign-up");
+    await clerkLoaded(page);
+    await expectClerkEdges(page.locator(".cl-socialButtonsBlockButton"));
+    await expect(page.locator(".cl-formFieldInput__firstName")).toBeVisible();
+    await expectClerkEdges(page.locator(".cl-formFieldInput"));
+    const email = `auth-edge-${randomUUID()}+clerk_test@example.com`;
+    await page.locator(".cl-formFieldInput__firstName").fill("Alex");
+    await page.locator(".cl-formFieldInput__lastName").fill("Reader");
+    await page.locator("input[name=emailAddress]").fill(email);
+    await page.locator("input[name=password]").fill(`Pw-${randomUUID()}!-Q`);
+    await page.locator(".cl-formButtonPrimary").first().click();
+    await expectClerkEdges(page.locator(".cl-otpCodeFieldInput"));
+  });
+}
 
 test("P5 public pages share the site footer, use no browser storage and lead to Clerk sign-up", async ({ browser, page }) => {
   await mkdir(directory, { recursive: true });
@@ -325,6 +416,36 @@ test("guide picture popups follow the field editor and workspace drawer breakpoi
   }
 });
 
+test("tip and caution notes use the same frame and keep their icon colours", async ({ page }) => {
+  for (const [slug, tone, iconToken] of [
+    ["download-and-check-the-signed-pdf", "tip", "--hb-color-accent"],
+    ["connect-chatgpt-or-claude", "caution", "--hb-color-warn"],
+  ] as const) {
+    await page.goto(`/guides/${slug}`);
+    const note = page.locator(`.hb-guide-note[data-tone=${tone}]`);
+    for (const theme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      await expect(note).toBeVisible();
+      const expected = await note.evaluate((element, token) => {
+        const probe = document.createElement("span");
+        probe.style.color = "var(--hb-color-line)";
+        probe.style.backgroundColor = `var(${token})`;
+        probe.style.borderRadius = "var(--hb-radius-md)";
+        element.append(probe);
+        const css = getComputedStyle(probe);
+        const values = { border: css.color, radius: css.borderTopLeftRadius, icon: css.backgroundColor };
+        probe.remove();
+        return values;
+      }, iconToken);
+      for (const side of ["top", "right", "bottom", "left"]) {
+        await expect(note).toHaveCSS(`border-${side}`, `1px solid ${expected.border}`);
+      }
+      await expect(note).toHaveCSS("border-top-left-radius", expected.radius);
+      await expect(note.locator(".hb-icon")).toHaveCSS("color", expected.icon);
+    }
+  }
+});
+
 test("the signed-in public header and menu show a single primary agreement link", async ({ page }) => {
   // The public header uses this Clerk marker to select its signed-in label.
   await page.addInitScript(() => { document.cookie = "__client_uat=1; path=/"; });
@@ -528,6 +649,8 @@ test("pricing displays the configured organization limits from the same source a
   await page.goto("/");
   const pricing = page.locator("#pricing");
   await expect(pricing.getByText(limits, { exact: true })).toBeVisible();
+  await expect(pricing.getByText("Only a free version exists today. There is no trial that ends.")).toBeVisible();
+  await expect(pricing.getByText(/per-seat/i)).toHaveCount(1);
   await pricing.getByRole("link", { name: "See pricing details" }).click();
   await expect(page).toHaveURL("/pricing");
   await expect(page.getByRole("main").getByText(limits, { exact: true })).toBeVisible();

@@ -913,8 +913,12 @@ export async function correctMemberSigner(
     ...previous, name, email, initials: getInitials(name, email), isOrgMember: false, memberId: undefined,
   };
   const overflow = agreement.fields.find((field) => field.signerId === signerId && !signerIdentityFieldFits(field, replacement));
-  if (overflow) throw new AgreementInputError(t(overflow.type === "email" ? "schedule.correctEmailFit" :
-    overflow.type === "initials" ? "schedule.correctInitialsFit" : "schedule.correctNameFit"));
+  if (overflow) {
+    const emailFit = overflow.type === "email";
+    throw new AgreementInputError(t(emailFit ? "schedule.correctEmailFit" :
+      overflow.type === "initials" ? "schedule.correctInitialsFit" : "schedule.correctNameFit"),
+    emailFit ? "correct_email_fit" : "correct_name_fit");
+  }
   if (profile.member.emailVerified && address === normalizeEmail(profile.member.email)) {
     replacement.isOrgMember = true;
     replacement.memberId = auth.memberId;

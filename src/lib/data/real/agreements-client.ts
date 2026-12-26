@@ -3,7 +3,7 @@ import {
   correctSignerAction, remindSignerAction, sendAgreementAction, takeOverAgreementAction, updateDraftAction, updateScheduleAction,
 } from "@/app/actions/agreements";
 import { t } from "@/i18n";
-import { runClientAction, type ActionResult } from "@/lib/actions/client";
+import { ActionError, runClientAction, type ActionResult } from "@/lib/actions/client";
 import { summarizeAgreementState } from "@/lib/domain/rules";
 import type { AgreementsRepository } from "../interfaces";
 import type { Agreement, AgreementDocument, AgreementView, AgreementViewCounts, Member } from "../types";
@@ -39,7 +39,7 @@ export function createAgreementsRepository(member: Member, notify: () => void): 
   }
   async function action<T>(run: () => Promise<ActionResult<T>>): Promise<T> {
     const result = await runClientAction(run, t("auth.actionFailed"));
-    if (!result.ok) throw new Error(result.error);
+    if (!result.ok) throw new ActionError(result.error, result.code);
     pendingLists.clear();
     pendingCounts = undefined;
     notify();

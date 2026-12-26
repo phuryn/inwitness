@@ -7,6 +7,34 @@ const ROOT_DIR = path.resolve(__dirname, "..");
 const TOKENS_PATH = path.join(ROOT_DIR, "design", "tokens.css");
 const KIT_PATH = path.join(ROOT_DIR, "design", "kit.css");
 
+it("uses the same weight for both segment states and marks selection with an underline", () => {
+  const kit = postcss.parse(fs.readFileSync(KIT_PATH, "utf8"));
+  const selected: Rule[] = [];
+  kit.walkRules((rule) => {
+    if (rule.selector.includes(".hb-seg-item") && /aria-(pressed|selected)/.test(rule.selector)) selected.push(rule);
+  });
+  expect(selected).toHaveLength(1);
+  expect(selected[0].nodes).toContainEqual(expect.objectContaining({ prop: "text-decoration", value: "underline" }));
+  expect(selected[0].nodes).not.toContainEqual(expect.objectContaining({ prop: "font-weight" }));
+});
+
+it("gives both guide note tones a neutral border and keeps their icon tones", () => {
+  const kit = postcss.parse(fs.readFileSync(KIT_PATH, "utf8"));
+  const properties = new Map<string, string>();
+  kit.walkRules((rule) => {
+    if (rule.selector.startsWith(".hb-guide-note")) {
+      rule.walkDecls((decl) => { properties.set(`${rule.selector}:${decl.prop}`, decl.value); });
+    }
+  });
+  expect([...properties.keys()].filter((key) => key.includes(":border"))).toEqual([
+    ".hb-guide-note:border", ".hb-guide-note:border-radius",
+  ]);
+  expect(properties.get(".hb-guide-note:border")).toBe("var(--hb-border) solid var(--hb-color-line)");
+  expect(properties.get(".hb-guide-note:border-radius")).toBe("var(--hb-radius-md)");
+  expect(properties.get(".hb-guide-note>.hb-icon:color")).toBe("var(--hb-color-accent)");
+  expect(properties.get(".hb-guide-note[data-tone=caution]>.hb-icon:color")).toBe("var(--hb-color-warn)");
+});
+
 function walkFiles(dir: string, exts: string[]): string[] {
   const results: string[] = [];
   if (!fs.existsSync(dir)) return results;
