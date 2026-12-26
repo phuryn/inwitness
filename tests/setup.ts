@@ -6,9 +6,20 @@ import { afterEach, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-// In jsdom tests, serve static local `/samples/...` and `/fonts/...` assets from `public/`
-// so repository `getDocumentBytes` calls mirror browser behavior without touching production code.
 if (typeof window !== "undefined") {
+  // jsdom has dialog elements and the closed styles, but does not run the modal focusing steps.
+  if (typeof HTMLDialogElement.prototype.showModal !== "function") {
+    Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
+      configurable: true,
+      writable: true,
+      value(this: HTMLDialogElement) {
+        this.setAttribute("open", "");
+        this.querySelector<HTMLElement>("[autofocus]")?.focus();
+      },
+    });
+  }
+
+  // Serve static samples and fonts locally so repository reads mirror the browser.
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (async (
     input: RequestInfo | URL,

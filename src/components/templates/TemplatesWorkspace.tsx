@@ -1,8 +1,7 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AppShell } from "@/components/shell/AppShell";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
@@ -11,11 +10,12 @@ import { formatDate, t } from "@/i18n";
 import type { Organization } from "@/lib/data/types";
 import type { TemplateCard } from "@/lib/data/real/templates";
 import { folderDestinations, libraryHref, type Folder } from "@/lib/domain/library";
+import { readTemplatesMine, selectListFilters } from "@/lib/domain/list-filters";
 
 export function TemplatesWorkspace({ folders, organization, templates }: {
   folders: Folder[]; organization: Organization; templates: TemplateCard[];
 }) {
-  const [mine, setMine] = useState(false);
+  const mine = readTemplatesMine(useSearchParams());
   const router = useRouter();
   const visible = mine ? templates.filter((template) => template.mine) : templates;
   const paths = new Map(folderDestinations(folders).map(({ id, path }) => [id, path]));
@@ -30,8 +30,8 @@ export function TemplatesWorkspace({ folders, organization, templates }: {
         </div>
         <div className="hb-row">
           <div className="hb-seg" role="group" aria-label={t("templates.whose")}>
-            <button type="button" className="hb-seg-item" aria-pressed={mine} onClick={() => setMine(true)}>{t("templates.mine")}</button>
-            <button type="button" className="hb-seg-item" aria-pressed={!mine} onClick={() => setMine(false)}>{t("shell.nav.all")}</button>
+            <button type="button" className="hb-seg-item" aria-pressed={mine} onClick={() => selectListFilters({ owner: "mine" })}>{t("templates.mine")}</button>
+            <button type="button" className="hb-seg-item" aria-pressed={!mine} onClick={() => selectListFilters({ owner: null })}>{t("shell.nav.all")}</button>
           </div>
           {create}
         </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { t } from "@/i18n";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
@@ -36,32 +36,26 @@ export function Dialog({
   const titleId = useId();
   const descId = useId();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = dialogRef.current;
-    if (!el) return;
-    if (open) {
-      if (!el.open && typeof el.showModal === "function") {
-        el.showModal();
-      } else if (!el.open) {
-        el.setAttribute("open", "");
+    if (!el || !open) return;
+    const previousFocus = document.activeElement;
+    const preferred =
+      el.querySelector("[data-dialog-initial-focus]:not(:disabled)") ??
+      el.querySelector('input[type="radio"]:checked:not(:disabled)') ??
+      el.querySelector('input:not(:disabled):not([type="hidden"]):not([tabindex="-1"]), textarea:not(:disabled), select:not(:disabled)');
+    preferred?.setAttribute("autofocus", "");
+    if (typeof el.showModal === "function") el.showModal();
+    else el.setAttribute("open", "");
+    return () => {
+      preferred?.removeAttribute("autofocus");
+      if (el.open && typeof el.close === "function") el.close();
+      else el.removeAttribute("open");
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected &&
+        (document.activeElement === document.body || el.contains(document.activeElement))) {
+        previousFocus.focus({ preventScroll: true });
       }
-      // Move initial focus to the checked choice / first input rather than Close.
-      const preferred =
-        el.querySelector<HTMLElement>("[data-dialog-initial-focus]") ??
-        el.querySelector<HTMLElement>('input[type="radio"]:checked') ??
-        el.querySelector<HTMLElement>(
-          'input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled])'
-        );
-      if (preferred && typeof preferred.focus === "function") {
-        preferred.focus();
-      }
-    } else if (el.open) {
-      if (typeof el.close === "function") {
-        el.close();
-      } else {
-        el.removeAttribute("open");
-      }
-    }
+    };
   }, [open]);
 
   useEffect(() => {

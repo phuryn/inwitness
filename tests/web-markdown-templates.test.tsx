@@ -24,6 +24,7 @@ vi.mock("next/navigation", () => ({
   redirect: (url: string) => { mocks.redirect(url); throw new Error("redirect"); },
   useRouter: () => ({}),
   usePathname: () => "/templates",
+  useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/lib/auth/session", () => ({ verifySession: mocks.session, getMemberProfile: mocks.profile }));
 vi.mock("@/lib/data/real/agreements", () => ({ startRenderedDraft: mocks.start }));

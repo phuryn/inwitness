@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useId, useRef, useState, type ChangeEvent } from "react";
 import { editFolderAction, editLibraryDocumentAction, startLibraryDraftAction } from "@/app/actions/agreements";
 import { AgreementStatusTag } from "@/components/agreements/AgreementStatusTag";
@@ -15,6 +15,7 @@ import { runClientAction } from "@/lib/actions/client";
 import type { Agreement, Member, Organization } from "@/lib/data";
 import { uploadLibraryFile } from "@/lib/data/real/upload-client";
 import { libraryHref, type Folder } from "@/lib/domain/library";
+import { readLibraryKind, selectListFilters } from "@/lib/domain/list-filters";
 import type { LibraryDocumentRow } from "@/lib/supabase/types";
 import type { TemplateCard } from "@/lib/data/real/templates";
 import { FolderBreadcrumbs, FolderOptions } from "./FolderPicker";
@@ -48,7 +49,7 @@ export function LibraryWorkspace({ member, organization, folders, folderId, docu
   const formId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
   const replacementInput = useRef<HTMLInputElement>(null);
-  const [filter, setFilter] = useState<(typeof filters)[number]["value"]>("all");
+  const filter = readLibraryKind(useSearchParams());
   const [edit, setEdit] = useState<Edit>();
   const [name, setName] = useState("");
   const [destination, setDestination] = useState("");
@@ -93,7 +94,6 @@ export function LibraryWorkspace({ member, organization, folders, folderId, docu
       await uploadLibraryFile(workspace, file,
         documentId ? { operation: "replace", documentId } : { operation: "upload", folderId });
       setEdit(undefined);
-      setFilter("all");
       router.refresh();
     });
   }
@@ -129,8 +129,8 @@ export function LibraryWorkspace({ member, organization, folders, folderId, docu
     });
   }
 
-  function more(target: Target) {
-    return <Button variant="icon" aria-label={t("library.controls", { name: target.name })} disabled={busy}
+  function more(target: Target, className?: string) {
+    return <Button variant="icon" className={className} aria-label={t("library.controls", { name: target.name })} disabled={busy}
       onClick={() => show({ operation: "menu", target })}><Icon name="more" /></Button>;
   }
   const newFolderButton = <Button disabled={busy} onClick={() => show({ operation: "create" })}>
@@ -166,7 +166,7 @@ export function LibraryWorkspace({ member, organization, folders, folderId, docu
       <div className="hb-toolbar">
         <div className="hb-seg hb-seg-compact" role="group" aria-label={t("library.filters")}>
           {filters.map(({ value, label }) => <button key={value} type="button" className="hb-seg-item"
-            aria-pressed={filter === value} onClick={() => setFilter(value)}>{t(label)}</button>)}
+            aria-pressed={filter === value} onClick={() => selectListFilters({ kind: value === "all" ? null : value })}>{t(label)}</button>)}
         </div>
         {filter === "templates" ? <ButtonLink href={`/templates/new?folder=${encodeURIComponent(folderId ?? "")}`}>
           <Icon name="plus" />{t("templates.new")}
@@ -187,47 +187,47 @@ export function LibraryWorkspace({ member, organization, folders, folderId, docu
               <th scope="col"><span className="hb-sr">{t("agreements.table.actions")}</span></th>
             </tr></thead>
             <tbody>
-              {children.map((item) => <tr key={item.id} className="hb-row-compact">
+              {children.map((item) => <tr key={item.id} className="hb-row-compact hb-row-target">
                 <td><div className="hb-doc"><span className="hb-folder-mark"><Icon name="folder" /></span>
-                  <div className="hb-doc-text"><Link href={libraryHref(item.id)} className="hb-row-title">{item.name}</Link>
+                  <div className="hb-doc-text"><Link href={libraryHref(item.id)} className="hb-row-title hb-row-link"><span>{item.name}</span></Link>
                     <span className="hb-row-sub">{t("library.folder")}</span></div></div></td>
                 <td />
                 <td><time className="hb-meta" dateTime={item.updatedAt}>{formatDate(item.updatedAt, organization.timezone)}</time></td>
                 <td className="hb-cell-end"><div className="hb-row-actions">
-                  {more({ kind: "folder", id: item.id, name: item.name, parent: item.parentId })}
+                  {more({ kind: "folder", id: item.id, name: item.name, parent: item.parentId }, "hb-row-control")}
                 </div></td>
               </tr>)}
               {files.map((item) => {
                 const uses = historyByDocument.get(item.id)?.length ?? 0;
-                return <tr key={item.id}>
+                return <tr key={item.id} className="hb-row-target">
                   <td><div className="hb-doc"><DocThumb /><div className="hb-doc-text">
-                    <a className="hb-row-title" href={`/library/documents/${item.id}/file`}>{item.name}</a>
+                    <a className="hb-row-title hb-row-link" href={`/library/documents/${item.id}/file`}><span>{item.name}</span></a>
                     <span className="hb-row-sub">{t(item.page_count === 1 ? "library.documentMetaOne" : "library.documentMeta", {
                       type: item.extension.toUpperCase(), pages: item.page_count,
                     })}</span>
                   </div></div></td>
-                  <td>{uses ? <button className="hb-link hb-tap-link hb-link-button" type="button" onClick={() => setHistory(item)}>
+                  <td>{uses ? <button className="hb-link hb-tap-link hb-link-button hb-row-control" type="button" onClick={() => setHistory(item)}>
                     {uses === 1 ? t("library.sentOnce") : t("library.sentMany", { count: uses })}
                   </button> : <span className="hb-meta">{t("library.notSent")}</span>}</td>
                   <td><time className="hb-meta" dateTime={item.updated_at}>{formatDate(item.updated_at, organization.timezone)}</time></td>
                   <td className="hb-cell-end"><div className="hb-row-actions">
-                    <Button disabled={busy} onClick={() => void start(item.id)}><Icon name="send" />{t("agreements.newMenu.sendForSignature")}</Button>
-                    {more({ kind: "document", id: item.id, name: item.name })}
+                    <Button className="hb-row-control" disabled={busy} onClick={() => void start(item.id)}><Icon name="send" />{t("agreements.newMenu.sendForSignature")}</Button>
+                    {more({ kind: "document", id: item.id, name: item.name }, "hb-row-control")}
                   </div></td>
                 </tr>;
               })}
               {filed.map((agreement) => {
                 const href = agreement.status === "draft" ? `/agreements/new?draft=${agreement.id}` : `/agreements/${agreement.id}`;
                 const date = agreement.completedAt ?? agreement.closure?.at ?? agreement.sentAt ?? agreement.createdAt;
-                return <tr key={agreement.id}>
+                return <tr key={agreement.id} className="hb-row-target">
                   <td><div className="hb-doc"><DocThumb /><div className="hb-doc-text">
-                    <Link href={href} className="hb-row-title">{agreement.title}</Link>
+                    <Link href={href} className="hb-row-title hb-row-link"><span>{agreement.title}</span></Link>
                     {agreement.isSample && <Tag>{t("sign.sampleTag")}</Tag>}
                     <span className="hb-row-sub">{t("library.agreementMeta", { reference: agreement.code })}</span>
                   </div></div></td>
                   <td><AgreementStatusTag agreement={agreement} member={member} timezone={organization.timezone} /></td>
                   <td><time className="hb-meta" dateTime={date}>{formatDate(date, organization.timezone)}</time></td>
-                  <td className="hb-cell-end"><ButtonLink href={href}>{t("agreements.row.openAction")}</ButtonLink></td>
+                  <td className="hb-cell-end"><Icon name="chevronRight" className="hb-row-chevron" /></td>
                 </tr>;
               })}
               {reusable.map((template) => <tr key={template.id}>

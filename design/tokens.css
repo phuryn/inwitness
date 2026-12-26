@@ -51,6 +51,7 @@
   --hb-dur-base:200ms;
   --hb-ease:cubic-bezier(.2,0,0,1);
   --hb-z-base:0;
+  --hb-z-row-control:1;
   --hb-z-sticky:5;
   --hb-z-overlay:20;
   --hb-z-dialog:40;

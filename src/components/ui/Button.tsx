@@ -3,6 +3,7 @@ import type {
   AnchorHTMLAttributes,
   ButtonHTMLAttributes,
   ReactNode,
+  Ref,
 } from "react";
 
 export type ButtonVariant = "secondary" | "primary" | "danger" | "icon";
@@ -42,11 +43,13 @@ export function Button({
   className,
   type = "button",
   children,
+  ref,
   ...rest
-}: ButtonProps) {
+}: ButtonProps & { ref?: Ref<HTMLButtonElement> }) {
   return (
     <button
       type={type}
+      ref={ref}
       className={buildButtonClasses(variant, block, className)}
       {...rest}
     >

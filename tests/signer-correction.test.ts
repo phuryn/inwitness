@@ -80,7 +80,7 @@ it.each([
 ])("refuses a correction that overflows the frozen $field field before mutation", async ({ field, name, email }) => {
   expect(await correctSignerAction("workspace", "agreement", "signer", { name, email, identityVersion: 0 })).toEqual({
     ok: false, code: field === "Email" ? "correct_email_fit" : "correct_name_fit",
-    error: `The new ${field === "Email" ? "email" : "name"} doesn’t fit the ${field} field. To make room, close this and choose Void: signing stops, and you can start a new draft with a larger field.`,
+    error: `The new ${field === "Email" ? "email" : "name"} doesn’t fit the ${field} field. To make room, close this, open More and choose Void. Signing stops, and you can start a new draft with a larger field.`,
   });
   expect(rpc).not.toHaveBeenCalled();
   expect(deliver).not.toHaveBeenCalled();
@@ -92,7 +92,7 @@ it("points a frozen Initials field refusal to Void and identifies the name input
     // Both initials expand to SS when uppercased, exceeding the narrow frozen field.
     name: "ßara ßim", email: "ada@example.test", identityVersion: 0,
   })).toEqual({ ok: false, code: "correct_name_fit",
-    error: "The new name’s initials don’t fit the Initials field. To make room, close this and choose Void: signing stops, and you can start a new draft with a larger field." });
+    error: "The new name’s initials don’t fit the Initials field. To make room, close this, open More and choose Void. Signing stops, and you can start a new draft with a larger field." });
   expect(rpc).not.toHaveBeenCalled();
   expect(deliver).not.toHaveBeenCalled();
 });

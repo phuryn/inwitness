@@ -30,9 +30,9 @@ export function ProductLogoLink({ href, newTab }: Pick<ComponentProps<typeof Pag
     setPoint({ x, y });
   }
 
-  function close() {
+  function close(restoreFocus = true) {
     setPoint(null);
-    link.current?.focus({ preventScroll: true });
+    if (restoreFocus) link.current?.focus({ preventScroll: true });
   }
 
   function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
@@ -91,7 +91,11 @@ export function ProductLogoLink({ href, newTab }: Pick<ComponentProps<typeof Pag
       <span className="hb-product-name">{t("app.name")}</span>
     </PageLink>
     {point && <div ref={menu} id={menuId} popover="auto" className="hb-context-menu"
-      onToggle={(event) => { if (event.newState === "closed") close(); }}>
+      onToggle={(event) => {
+        if (event.newState !== "closed") return;
+        const focused = document.activeElement;
+        close(focused === document.body || event.currentTarget.contains(focused));
+      }}>
       <div role="menu" aria-label={t("brand.menu")} className="hb-menu" onKeyDown={moveFocus}>
         <button type="button" className="hb-menu-item" role="menuitem" tabIndex={-1} onClick={copyLogo}>
           {t("brand.copyLogo")}

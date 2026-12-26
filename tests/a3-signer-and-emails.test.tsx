@@ -79,9 +79,16 @@ function createFakePdfDoc(numPages = 3) {
 
 const originalIntersectionObserver = globalThis.IntersectionObserver;
 
+function signerMenuChoices(trigger: HTMLElement) {
+  const popover = document.getElementById(trigger.getAttribute("popovertarget")!);
+  expect(popover).toHaveAttribute("popover", "auto");
+  // jsdom applies the closed style. The browser test exercises the actual invoker.
+  popover!.style.display = "block";
+  return within(popover!);
+}
+
 describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () => {
-  it("frames an early signing turn with the agreement, sender and Inwitness footer", async () => {
-    const user = userEvent.setup();
+  it("frames an early signing turn with the agreement, sender and Inwitness footer", () => {
     render(<SigningTurnNotice
       title="Ordered services agreement"
       senderName="Bea Tester"
@@ -94,9 +101,9 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
     expect(header.getByText("Ordered services agreement")).toBeVisible();
     expect(header.getByText("From Bea Tester")).toBeVisible();
     expect(header.getByRole("button", { name: "Switch colour theme" })).toBeVisible();
-    await user.click(header.getByRole("button", { name: /^Menu$/ }));
-    expect(header.getByRole("menuitem", { name: "Help: how signing works" })).toBeVisible();
-    expect(header.queryByRole("menuitem", { name: "Download PDF" })).not.toBeInTheDocument();
+    const menu = signerMenuChoices(header.getByRole("button", { name: /^Menu$/ }));
+    expect(menu.getByRole("menuitem", { name: "Help: how signing works" })).toBeVisible();
+    expect(menu.queryByRole("menuitem", { name: "Download PDF" })).not.toBeInTheDocument();
 
     const footer = within(screen.getByRole("contentinfo", { name: "Inwitness links" }));
     expect(footer.getByText("Inwitness")).toBeVisible();
@@ -480,7 +487,6 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
     { state: "final PDF ready", sample: false, signed: true, completed: true, available: true, show: true },
     { state: "sample signer done", sample: true, signed: true, completed: false, available: false, show: true },
   ])("shows the Download PDF menu item only when available ($state)", async ({ sample, signed, completed, available, show }) => {
-    const user = userEvent.setup();
     const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
     const access = { kind: "token", token: "tok-nordhavn-sofia" } as const;
     const lookup = await store.signing.getSession(access);
@@ -509,8 +515,7 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
       expect(await screen.findByRole("heading", { name: "Done. You've signed." })).toBeVisible();
     }
 
-    await user.click(await screen.findByRole("button", { name: /^Menu\b/ }));
-    const menu = within(screen.getByRole("menu"));
+    const menu = signerMenuChoices(await screen.findByRole("button", { name: /^Menu\b/ }));
     expect(menu.getByRole("menuitem", { name: "Help: how signing works" })).toBeVisible();
     const download = menu.queryByRole("menuitem", { name: "Download PDF" });
     if (show) expect(download).toBeVisible();

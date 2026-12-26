@@ -1,7 +1,8 @@
 "use client";
 
 import { SiteFooter } from "@/components/shell/SiteFooter";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { ActionMenu } from "@/components/ui/ActionMenu";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Icon } from "@/components/ui/Icon";
@@ -19,25 +20,7 @@ type SignerFrameProps = Partial<SigningHeaderDetails> & {
 };
 
 export function SignerFrame({ children, title, senderName, organization, sampleData, showTools = true, downloadPdf, decline }: SignerFrameProps) {
-  const [menuOpen, setMenuOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    function dismissOutside(event: MouseEvent) {
-      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) setMenuOpen(false);
-    }
-    function dismissOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") setMenuOpen(false);
-    }
-    document.addEventListener("mousedown", dismissOutside);
-    document.addEventListener("keydown", dismissOnEscape);
-    return () => {
-      document.removeEventListener("mousedown", dismissOutside);
-      document.removeEventListener("keydown", dismissOnEscape);
-    };
-  }, [menuOpen]);
 
   const senderLine = organization && senderName
     ? organization.name.trim().toLowerCase() === senderName.trim().toLowerCase()
@@ -58,58 +41,23 @@ export function SignerFrame({ children, title, senderName, organization, sampleD
         </span>
         {sampleData && <span className="hb-tag">{t("app.sampleDataTag")}</span>}
         {showTools && <ThemeToggle />}
-        {showTools && <div className="hb-menu-anchor" ref={menuRef}>
-          <Button
-            variant="icon"
-            aria-label={t(decline ? "closure.signerMenu" : downloadPdf ? "sign.menuAriaLabel" : "common.menu")}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((prev) => !prev)}
-          >
-            <Icon name="more" />
-          </Button>
-          {menuOpen && (
-            <div className="hb-menu hb-menu-floating hb-menu-floating-end" role="menu" aria-label={t("common.menu")}>
-              {downloadPdf && (
-                <button
-                  type="button"
-                  className="hb-menu-item"
-                  role="menuitem"
-                  disabled={downloadPdf.disabled}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    downloadPdf.run();
-                  }}
-                >
-                  <Icon name="download" />
-                  <span>{t("sign.menuDownloadPdf")}</span>
-                </button>
-              )}
-              {decline && (
-                <button type="button" className="hb-menu-item hb-menu-item-danger" role="menuitem"
-                  onClick={() => {
-                    menuRef.current?.querySelector("button")?.focus();
-                    setMenuOpen(false);
-                    decline();
-                  }}>
-                  <Icon name="close" />{t("closure.declineMenu")}
-                </button>
-              )}
-              <button
-                type="button"
-                className="hb-menu-item"
-                role="menuitem"
-                onClick={() => {
-                  setMenuOpen(false);
-                  setHelpOpen(true);
-                }}
-              >
-                <Icon name="help" />
-                <span>{t("sign.menuHelp")}</span>
-              </button>
-            </div>
-          )}
-        </div>}
+        {showTools && <ActionMenu label={t("common.menu")} trigger={{
+          variant: "icon",
+          "aria-label": t(decline ? "closure.signerMenu" : downloadPdf ? "sign.menuAriaLabel" : "common.menu"),
+          children: <Icon name="more" />,
+        }}>
+          {downloadPdf && <button type="button" className="hb-menu-item" role="menuitem" tabIndex={-1}
+            disabled={downloadPdf.disabled} onClick={downloadPdf.run}>
+            <Icon name="download" />{t("sign.menuDownloadPdf")}
+          </button>}
+          {decline && <button type="button" className="hb-menu-item hb-menu-item-danger" role="menuitem" tabIndex={-1}
+            onClick={decline}>
+            <Icon name="close" />{t("closure.declineMenu")}
+          </button>}
+          <button type="button" className="hb-menu-item" role="menuitem" tabIndex={-1} onClick={() => setHelpOpen(true)}>
+            <Icon name="help" />{t("sign.menuHelp")}
+          </button>
+        </ActionMenu>}
       </header>
       {children}
       <Dialog

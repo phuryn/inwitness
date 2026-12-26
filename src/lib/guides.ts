@@ -184,7 +184,7 @@ export const guides: readonly Guide[] = [
     slug: "track-an-agreement",
     title: "guides.track.title",
     summary: "guides.track.summary",
-    lastModified: "2026-12-25",
+    lastModified: "2026-12-26",
     atGlance: ["guides.track.need", "guides.track.actions", "guides.track.result"],
     pictures: [
       picture("track-follow-up", "guides.track.followUp", 768, "guides.picture.track-follow-up", stackedColumns, 557),
@@ -209,6 +209,7 @@ export const guides: readonly Guide[] = [
       correct: { label: "schedule.correct", file: detail },
       correctEmail: { label: "schedule.correctEmail", file: detail },
       saveResend: { label: "schedule.saveResend", file: "src/components/agreements/CorrectSignerDialog.tsx" },
+      more: { label: "proof.more", file: detail },
       void: { label: "closure.void", file: detail },
       voidAgreement: { label: "closure.voidConfirm", file: "src/components/agreements/AgreementClosureDialog.tsx" },
       copy: { label: "closure.copyEdit", file: detail },

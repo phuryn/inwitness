@@ -12,6 +12,7 @@ import { AgreementsWorkspace } from "@/components/agreements/AgreementsWorkspace
 import { FirstRunHome } from "@/components/agreements/FirstRunHome";
 import { AuthChrome } from "@/components/auth/AuthChrome";
 import { AppShell } from "@/components/shell/AppShell";
+import { LibraryWorkspace } from "@/components/library/LibraryWorkspace";
 import { MemberHomeButton } from "@/components/shell/MemberHomeButton";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { t } from "@/i18n";
@@ -42,7 +43,12 @@ describe("Stage A1 screens", () => {
       Response.json(path === "/api/agreements?view=counts"
         ? { all: 2, waiting: 0, "needs-signature": 0, completed: 0, drafts: 0 } : [first, second]));
     const workspace = { ...store, agreements: createAgreementsRepository(member, vi.fn()) };
-    const screenTree = () => <DataProvider store={workspace}><AgreementsWorkspace setup={null} /></DataProvider>;
+    const screenTree = () => <DataProvider store={workspace}>
+      <AgreementsWorkspace setup={null} folders={[]} />
+    </DataProvider>;
+    const pushState = vi.spyOn(window.history, "pushState");
+    const replaceState = vi.spyOn(window.history, "replaceState");
+    const originalUrl = window.location.href;
     try {
       const { rerender } = render(screenTree());
       expect((await screen.findAllByRole("link", { name: first.title })).length).toBeGreaterThan(0);
@@ -52,6 +58,26 @@ describe("Stage A1 screens", () => {
       await user.type(screen.getByRole("searchbox", { name: "Search agreements" }), first.title);
       expect(screen.queryByRole("link", { name: second.title })).not.toBeInTheDocument();
       expect(fetch).not.toHaveBeenCalled();
+      expect(pushState).not.toHaveBeenCalled();
+      expect(replaceState).not.toHaveBeenCalled();
+      expect(pushMock).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole("checkbox", { name: "Deadline within 7 days" }));
+      expect(window.location.pathname).toBe(new URL(originalUrl).pathname);
+      expect(new URLSearchParams(window.location.search).get("deadline")).toBe("week");
+      expect(pushMock).not.toHaveBeenCalled();
+
+      await user.clear(screen.getByRole("searchbox", { name: "Search agreements" }));
+      currentSearchParams = new URLSearchParams({ sender: first.senderId });
+      rerender(screenTree());
+      expect(screen.getByRole("combobox", { name: "Sender" })).toHaveValue(first.senderId);
+      expect(screen.queryByRole("link", { name: second.title })).not.toBeInTheDocument();
+      // A sender with no loaded agreement (a stale or pasted id) falls back to every sender.
+      currentSearchParams = new URLSearchParams({ sender: "member-with-no-agreements" });
+      rerender(screenTree());
+      expect(screen.getByRole("combobox", { name: "Sender" })).toHaveValue("");
+      expect(screen.getAllByRole("link", { name: second.title })).toHaveLength(2);
+      expect(fetch).not.toHaveBeenCalled();
 
       currentSearchParams = new URLSearchParams("view=drafts");
       rerender(screenTree());
@@ -60,6 +86,9 @@ describe("Stage A1 screens", () => {
     } finally {
       currentSearchParams = new URLSearchParams();
       fetch.mockRestore();
+      pushState.mockRestore();
+      replaceState.mockRestore();
+      window.history.replaceState(null, "", originalUrl);
     }
   });
 
@@ -132,8 +161,10 @@ describe("Stage A1 screens", () => {
     expect(screen.getAllByText("Draft")).toHaveLength(2);
     expect(screen.getByText("Not sent yet")).toBeInTheDocument();
     expect(screen.queryByText(/of \d+ signed/)).not.toBeInTheDocument();
-    const links = screen.getAllByRole("link", { name: /^(Open|Unsent copy)$/ });
-    expect(links).toHaveLength(4);
+    const links = screen.getAllByRole("link", { name: "Unsent copy" });
+    expect(links).toHaveLength(2);
+    expect(screen.queryAllByRole("link", { name: "Open" })).toHaveLength(0);
+    expect(document.querySelectorAll(".hb-row-target [data-icon=chevronRight]")).toHaveLength(2);
     for (const link of links) expect(link).toHaveAttribute("href", `/agreements/new?draft=${draft.id}`);
   });
 
@@ -470,8 +501,7 @@ describe("Stage A1 screens", () => {
     currentSearchParams = new URLSearchParams();
   });
 
-  it("renders Brightline agreements list and gives distinct icons inside the New agreement menu", async () => {
-    const user = userEvent.setup();
+  it("renders Brightline agreements with separate Sign links and distinct New agreement choices", async () => {
     const store = createSampleDataStore({
       initialWorkspace: "brightline",
       persist: false,
@@ -502,15 +532,48 @@ describe("Stage A1 screens", () => {
       screen.getAllByText("Services agreement — Nordhavn Logistics").length
     ).toBeGreaterThan(0);
 
-    // Open New agreement menu and verify distinct icons on every menuitem
-    await user.click(screen.getByRole("button", { name: /New agreement/i }));
-    const menu = screen.getByRole("menu", { name: "New agreement options" });
-    const items = within(menu).getAllByRole("menuitem");
+    const signLinks = screen.getAllByRole("link", { name: "Sign" });
+    expect(signLinks.length).toBeGreaterThan(0);
+    for (const sign of signLinks) {
+      const row = sign.closest(".hb-row-target")!;
+      const titleLink = row.querySelector(".hb-row-link")!;
+      expect(sign).toHaveClass("hb-row-control");
+      expect(sign).toHaveAttribute("href", titleLink.getAttribute("href") + "/sign");
+      expect(titleLink).not.toContainElement(sign);
+    }
+
+    const trigger = screen.getByRole("button", { name: /New agreement/i });
+    const popover = document.getElementById(trigger.getAttribute("popovertarget")!)!;
+    const items = within(popover).getAllByRole("menuitem", { hidden: true });
     expect(items).toHaveLength(2);
     const iconNames = items.map((item) =>
       item.querySelector("svg")?.getAttribute("data-icon")
     );
     expect(new Set(iconNames).size).toBe(iconNames.length);
+  });
+
+  it("keeps Library row menus outside the title link and opens them by pointer and keyboard", async () => {
+    const user = userEvent.setup();
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const { member, organization } = await store.member.getCurrentMember();
+    const folders = [{ id: "client-folder", name: "Client work", parentId: null, updatedAt: "2026-12-02T10:00:00Z" }];
+    render(<DataProvider store={store}>
+      <LibraryWorkspace member={member} organization={organization} folders={folders} folderId={null} documents={[]}
+        agreements={[]} sentCopies={[]} templates={[]} />
+    </DataProvider>);
+    const row = screen.getByRole("row", { name: /Client work/ });
+    const link = within(row).getByRole("link", { name: "Client work" });
+    const trigger = within(row).getByRole("button", { name: "Actions for Client work" });
+    const originalUrl = window.location.href;
+    expect(link).toHaveClass("hb-row-link");
+    expect(trigger).toHaveClass("hb-row-control");
+    expect(link).not.toContainElement(trigger);
+    await user.click(trigger);
+    await user.click(within(screen.getByRole("dialog", { name: "Client work" })).getByRole("button", { name: "Close" }));
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    expect(within(screen.getByRole("dialog", { name: "Client work" })).getByRole("button", { name: "Rename" })).toBeVisible();
+    expect(window.location.href).toBe(originalUrl);
   });
 
   it("renders both sun and moon icons in ThemeToggle and flips from device dark preference", async () => {

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { PdfPageCanvas } from "@/components/pdf/PdfPageCanvas";
 import { ReadonlyPdfField } from "@/components/pdf/ReadonlyPdfField";
 import { useSharedPdfDocument } from "@/components/pdf/useSharedPdfDocument";
@@ -17,6 +17,7 @@ import { AgreementScheduleCard } from "@/components/agreements/AgreementSchedule
 import { CorrectSignerDialog } from "@/components/agreements/CorrectSignerDialog";
 import { MemberLoading } from "@/components/shell/MemberLoading";
 import { Button, ButtonLink } from "@/components/ui/Button";
+import { ActionMenu } from "@/components/ui/ActionMenu";
 import { Dialog } from "@/components/ui/Dialog";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import {
@@ -418,6 +419,8 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
   const canCopy = isSender && copyableAgreementStatuses.includes(agreement.status) && agreementsRepo.copyAgreementDraft;
   const canManage = isSender && windowOpen;
   const canVoid = canManage && agreementsRepo.voidAgreement;
+  const canDelete = (isSender || capabilities["organization:manage"]) && (stopped || isCompleted);
+  const hasDownloads = isCompleted && agreement.hasCertificate;
   const correctionSigner = canManage ? agreement.signers.find((signer) => signer.id === correctId && signer.status !== "signed") : undefined;
   const downloadBase = `/api/agreements/${encodeURIComponent(agreement.id)}/signed-pdf`;
   const onlySelf = isOnlySelfSigning(agreement.signers, member.email);
@@ -460,6 +463,27 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
     } finally {
       setReminding(null);
     }
+  }
+
+  function renderMore(deleteItem?: ReactNode) {
+    if (!canVoid && !deleteItem && !hasDownloads) return null;
+    return <ActionMenu label={t("proof.more")} trigger={{ children: <><Icon name="chevronDown" />{t("proof.more")}</> }}>
+      {hasDownloads && <>
+        <a className="hb-menu-item" role="menuitem" tabIndex={-1} href={downloadBase} download>
+          <Icon name="download" size="sm" />{t("proof.signed")}
+        </a>
+        {agreement?.document.hasUploadedOriginal && (
+          <a className="hb-menu-item" role="menuitem" tabIndex={-1} href={downloadBase + "?file=original"} download>
+            <Icon name="file" size="sm" />{t("proof.original")}
+          </a>
+        )}
+      </>}
+      {canVoid && <button type="button" className="hb-menu-item hb-menu-item-danger" role="menuitem" tabIndex={-1}
+        onClick={() => setVoidOpen(true)}>
+        <Icon name="close" />{t("closure.void")}
+      </button>}
+      {deleteItem}
+    </ActionMenu>;
   }
 
   return (
@@ -541,31 +565,13 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
             {isSender && agreement.sentAt && folders && <ButtonLink href={`/templates/new?agreement=${agreement.id}`}>
               <Icon name="copy" />{t("templates.saveFromAgreement")}
             </ButtonLink>}
-            {canVoid && <Button variant="danger" onClick={() => setVoidOpen(true)}>
-              <Icon name="close" />{t("closure.void")}
-            </Button>}
             {canCopy && <Button variant={stopped ? "primary" : "secondary"} disabled={copyBusy}
               onClick={() => void copyDraft()}>
               <Icon name="copy" />{t("closure.copyEdit")}
             </Button>}
-            {(isSender || capabilities["organization:manage"]) && (stopped || isCompleted) &&
-              <DeleteAgreementButton agreement={agreement} />}
-            {isCompleted && agreement.hasCertificate && <>
-              {isSender && !agreement.isSample && <SendCompletedCopy agreementId={agreement.id} workspace={agreement.orgId} />}
-              <details className="hb-menu-anchor">
-                <summary className="hb-btn"><Icon name="chevronDown" /><span>{t("proof.more")}</span></summary>
-                <div className="hb-menu hb-menu-floating hb-menu-floating-end">
-                  <a className="hb-menu-item" href={downloadBase} download>
-                    <Icon name="download" size="sm" />{t("proof.signed")}
-                  </a>
-                  {agreement.document.hasUploadedOriginal && (
-                    <a className="hb-menu-item" href={downloadBase + "?file=original"} download>
-                      <Icon name="file" size="sm" />{t("proof.original")}
-                    </a>
-                  )}
-                </div>
-              </details>
-            </>}
+            {hasDownloads && isSender && !agreement.isSample &&
+              <SendCompletedCopy agreementId={agreement.id} workspace={agreement.orgId} />}
+            <DeleteAgreementButton agreement={agreement} allowDelete={canDelete} renderMenu={renderMore} />
           </div>
         </div>
 

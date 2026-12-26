@@ -10,6 +10,7 @@ export type IconName =
   | "list"
   | "plus"
   | "chevronDown"
+  | "chevronRight"
   | "search"
   | "upload"
   | "send"
@@ -85,6 +86,7 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
   list: <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />,
   plus: <path d="M12 5v14M5 12h14" />,
   chevronDown: <path d="M7 10l5 5 5-5" />,
+  chevronRight: <path d="M7 10l5 5 5-5" transform="rotate(-90 12 12)" />,
   search: (
     <>
       <circle cx="11" cy="11" r="6.5" />

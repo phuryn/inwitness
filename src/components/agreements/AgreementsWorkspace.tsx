@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
 import { MemberLoading } from "@/components/shell/MemberLoading";
 import { Button, ButtonLink } from "@/components/ui/Button";
@@ -20,7 +20,6 @@ import {
   type Organization,
   type SampleWorkspaceId,
 } from "@/lib/data";
-import { filterAgreements } from "@/lib/data/real/agreements-client";
 import { AgreementsList } from "./AgreementsList";
 import { FirstRunHome, type WorkspaceSetup } from "./FirstRunHome";
 import type { Folder } from "@/lib/domain/library";
@@ -110,9 +109,6 @@ export function AgreementsWorkspace({ folders, setup }: { folders?: readonly Fol
     };
   }, [memberRepo, agreementsRepo, view, version]);
 
-  const filteredAgreements = useMemo(() => member ? filterAgreements(agreements, member, { query }) : agreements,
-    [agreements, member, query]);
-
   function handleSelectView(nextView: AgreementView) {
     const params = new URLSearchParams(searchParams.toString());
     if (nextView === "all") {
@@ -197,7 +193,7 @@ export function AgreementsWorkspace({ folders, setup }: { folders?: readonly Fol
             onSelectView={handleSelectView}
             query={query}
             onQueryChange={setQuery}
-            agreements={filteredAgreements}
+            agreements={agreements}
             counts={counts}
             topBanner={sampleSentBanner}
           />

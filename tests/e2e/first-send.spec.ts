@@ -21,6 +21,24 @@ const title = "Website redesign agreement";
 const copyRecipient = "bookkeeper@example.test";
 const zone = /\bCES?T\b/;
 
+async function clickRowAt(page: Page, point: Locator, options?: { button?: "middle"; newTab?: boolean }) {
+  await point.scrollIntoViewIfNeeded();
+  const box = await point.boundingBox();
+  expect(box).not.toBeNull();
+  const modifier = process.platform === "darwin" ? "Meta" : "Control";
+  if (options?.newTab) await page.keyboard.down(modifier);
+  try {
+    await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2, { button: options?.button });
+  } finally {
+    if (options?.newTab) await page.keyboard.up(modifier);
+  }
+}
+
+async function openMore(page: Page, item: string) {
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  return page.getByRole("menu", { name: "More", exact: true }).getByRole("menuitem", { name: item, exact: true });
+}
+
 function clerk(path: string, method = "GET", data?: object) {
   return fetch(`https://api.clerk.com/v1${path}`, {
     method, headers: {
@@ -1009,10 +1027,9 @@ test("j-first-send and j-phone: sends, signs and serves one canonical PDF across
       .toBe(fromDoneCombined);
     expect(await digestDownload(page, page.getByRole("link", { name: "Certificate only" }), true))
       .toBe(fromDoneCertificate);
-    await page.getByText("More", { exact: true }).click();
-    const fromAgreement = await digestDownload(page, page.getByRole("link", { name: "Signed PDF", exact: true }), true);
-    await expect(page.getByRole("link", { name: "Download the original file" })).toBeVisible();
-    await page.getByText("More", { exact: true }).click();
+    const fromAgreement = await digestDownload(page, await openMore(page, "Signed PDF"), true);
+    await expect(await openMore(page, "Download the original file")).toBeVisible();
+    await page.keyboard.press("Escape");
 
     const completionHeading = page.getByRole("heading", { name: `Completed: ${title}` });
     await expect.poll(async () => {
@@ -1358,7 +1375,12 @@ test("j-send-order: a workspace colleague sees Needs my signature only on their 
     await expect(signerRoutes.getByText("Workspace account", { exact: true })).toBeVisible();
     await capture(invited, "16b-colleague-detail");
     await invited.goto(needsSignature);
-    await invited.getByRole("link", { name: "Sign", exact: true }).click();
+    const sign = invited.getByRole("link", { name: "Sign", exact: true });
+    await sign.press("Enter");
+    await invited.waitForURL(detailRoute + "/sign");
+    await invited.goBack();
+    await expect(invited).toHaveURL(needsSignature);
+    await sign.click();
     await invited.waitForURL(detailRoute + "/sign");
     await consent(invited);
     await invited.getByRole("button", { name: /^Next ·/ }).click();
@@ -1449,14 +1471,26 @@ test("P4 library files in a nested folder can be sent again and an unsent copy o
     await dialog.getByLabel("Name", { exact: true }).fill(name);
     await dialog.getByRole("button", { name: "Create folder" }).click();
     await expect(page.getByRole("main").getByRole("link", { name, exact: true })).toBeVisible();
-    await page.getByRole("main").getByRole("link", { name, exact: true }).click();
+    const folderRow = page.getByRole("main").getByRole("row").filter({ has: page.getByRole("link", { name, exact: true }) });
+    const folderMenu = folderRow.getByRole("button", { name: `Actions for ${name}` });
+    const parentUrl = page.url();
+    for (const activate of [() => folderMenu.click(), () => folderMenu.press("Enter")]) {
+      await activate();
+      const actions = page.getByRole("dialog", { name, exact: true });
+      await expect(actions.getByRole("button", { name: "Rename", exact: true })).toBeVisible();
+      await expect(page).toHaveURL(parentUrl);
+      await actions.getByRole("button", { name: "Close", exact: true }).click();
+    }
+    await clickRowAt(page, folderRow.locator("time"));
     await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
   }
   function documentRow() {
     return page.getByRole("row").filter({ has: page.getByRole("link", { name: file, exact: true }) });
   }
-  async function sendCopy(agreementTitle: string, takeCapture = false) {
-    await documentRow().getByRole("button", { name: "Send for signature" }).click();
+  async function sendCopy(agreementTitle: string, activation: "pointer" | "keyboard", takeCapture = false) {
+    const send = documentRow().getByRole("button", { name: "Send for signature" });
+    if (activation === "keyboard") await send.press("Enter");
+    else await send.click();
     await expect(page).toHaveURL(/\/agreements\/new\?draft=/);
     await expect(page.getByText("Save the agreement in", { exact: true })).toBeVisible();
     await expect(page.getByText("Clients / Fernhill Studio", { exact: true })).toBeVisible();
@@ -1492,14 +1526,44 @@ test("P4 library files in a nested folder can be sent again and an unsent copy o
     await expect(page.getByRole("heading", { name: "Fernhill Studio", exact: true })).toBeVisible();
     await page.getByLabel("PDF or Word file").setInputFiles(`public/samples/${file}`);
     await expect(documentRow().getByText("Not sent yet")).toBeVisible();
+    const libraryFilters = page.getByRole("group", { name: "Library contents" });
+    await libraryFilters.getByRole("button", { name: "Documents", exact: true }).click();
+    const documentsUrl = `${nested}?kind=documents`;
+    await expect(page).toHaveURL(documentsUrl);
+    await page.reload();
+    await expect(libraryFilters.getByRole("button", { name: "Documents", exact: true })).toHaveAttribute("aria-pressed", "true");
+    const fileLink = documentRow().getByRole("link", { name: file, exact: true });
+    const fileHref = (await fileLink.getAttribute("href"))!;
+    // Let the real file route serve the bytes and keep the browser's PDF viewer out of the history assertion.
+    await page.route((url) => url.pathname === fileHref, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ status: response.status(), contentType: "text/plain", body: response.headers()["content-type"] });
+    }, { times: 1 });
+    await clickRowAt(page, documentRow().locator("time"));
+    await expect(page).toHaveURL(fileHref);
+    await expect(page.locator("body")).toContainText("application/pdf");
+    await page.goBack();
+    await expect(page).toHaveURL(documentsUrl);
+    await expect(libraryFilters.getByRole("button", { name: "Documents", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await libraryFilters.getByRole("button", { name: "All", exact: true }).click();
+    await expect(page).toHaveURL(nested);
+    const fileActions = documentRow().getByRole("button", { name: `Actions for ${file}` });
+    for (const activate of [() => fileActions.click(), () => fileActions.press("Enter")]) {
+      await activate();
+      const actions = page.getByRole("dialog", { name: file, exact: true });
+      await expect(actions.getByRole("button", { name: "Send for signature", exact: true })).toBeVisible();
+      await expect(page).toHaveURL(nested);
+      await actions.getByRole("button", { name: "Close", exact: true }).click();
+    }
     await captureLibrary("02-nested-folder");
-    const first = await sendCopy(title, true);
+    const first = await sendCopy(title, "pointer", true);
     await expect(page.getByRole("link", { name: "Clients / Fernhill Studio", exact: true })).toBeVisible();
     await captureLibrary("04-agreement-folder");
     await page.getByRole("link", { name: "Clients / Fernhill Studio", exact: true }).click();
     const filed = page.getByRole("main").getByRole("link", { name: title, exact: true });
     await expect(filed).toBeVisible();
-    await filed.click();
+    await clickRowAt(page, page.getByRole("main").getByRole("row").filter({ has: page.getByRole("link", { name: title, exact: true }) }).locator("time"));
+    await expect(page).toHaveURL(first);
     await page.getByRole("button", { name: "Move", exact: true }).click();
     const move = page.getByRole("dialog", { name: "Move to" });
     await move.getByLabel("Move to").selectOption({ label: "Clients" });
@@ -1520,21 +1584,70 @@ test("P4 library files in a nested folder can be sent again and an unsent copy o
     await captureLibrary("01-library");
     await navigate("Waiting for others");
     await expect(page.getByRole("heading", { name: "Waiting for others", exact: true })).toBeVisible();
-    await expect(page.getByRole("link", { name: title, exact: true }).filter({ visible: true })).toBeVisible();
+    const agreement = page.getByRole("link", { name: title, exact: true }).filter({ visible: true });
+    await expect(agreement).toBeVisible();
+    const folder = page.getByLabel("Folder", { exact: true });
+    const sender = page.getByRole("combobox", { name: "Sender" });
+    const sentSince = page.getByLabel("Sent since");
+    const deadline = page.getByRole("checkbox", { name: "Deadline within 7 days" });
+    await folder.selectOption({ label: "Clients" });
+    await sender.selectOption({ label: "Bea Tester" });
+    await sentSince.fill("2000-01-01");
+    const filtered = new URL(page.url());
+    expect(filtered.searchParams.get("view")).toBe("waiting");
+    expect(filtered.searchParams.get("folder")).toBeTruthy();
+    expect(filtered.searchParams.get("sender")).toBeTruthy();
+    expect(filtered.searchParams.get("date")).toBe("2000-01-01");
+    await deadline.press("Space");
+    await expect(deadline).toBeChecked();
+    await expect(page).toHaveURL(/deadline=week/);
+    await page.goBack();
+    await expect(deadline).not.toBeChecked();
+    await deadline.check();
+    await expect(deadline).toBeChecked();
+    await expect(page).toHaveURL(/deadline=week/);
+    await page.goto(filtered.href);
+    await expect(folder).toHaveValue(filtered.searchParams.get("folder")!);
+    await expect(sender).toHaveValue(filtered.searchParams.get("sender")!);
+    await expect(sentSince).toHaveValue("2000-01-01");
+    await page.reload();
+    await expect(agreement).toBeVisible();
+    await clickRowAt(page, page.locator(".hb-row-target").filter({ has: agreement }).locator(".hb-thumb"));
+    await expect(page).toHaveURL(first);
+    await page.goBack();
+    await expect(page).toHaveURL(filtered.href);
+    await expect(agreement).toBeVisible();
+    if (page.viewportSize()!.width === 1280) {
+      const folderLink = page.getByRole("row").filter({ has: agreement }).getByRole("link", { name: "Clients", exact: true });
+      const folderHref = (await folderLink.getAttribute("href"))!;
+      for (const activate of [() => folderLink.click(), () => folderLink.press("Enter")]) {
+        await activate();
+        await expect(page).toHaveURL(folderHref);
+        await page.goBack();
+        await expect(page).toHaveURL(filtered.href);
+      }
+    }
+    await sentSince.fill("2099-01-01");
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    await expect(page).toHaveURL(/\/agreements\?view=waiting$/);
     await navigate("Fernhill Studio");
     await expect(page).toHaveURL(nested);
     await expect(documentRow().getByRole("button", { name: "Sent once", exact: true })).toBeVisible();
-    const second = await sendCopy(`${title} again`);
+    const second = await sendCopy(`${title} again`, "keyboard");
     expect(second).not.toBe(first);
     await page.goto(nested);
     await expect(documentRow().getByRole("button", { name: "Sent 2 times", exact: true })).toBeVisible();
-    await documentRow().getByRole("button", { name: "Sent 2 times", exact: true }).click();
+    const historyButton = documentRow().getByRole("button", { name: "Sent 2 times", exact: true });
+    await historyButton.press("Enter");
+    await expect(page).toHaveURL(nested);
+    await page.getByRole("dialog", { name: file }).getByRole("button", { name: "Close", exact: true }).click();
+    await historyButton.click();
     const sentHistory = page.getByRole("dialog", { name: file });
     await expect(sentHistory).toHaveAccessibleDescription("Agreements sent from this document");
     await expect(sentHistory.getByRole("link", { name: /^Fernhill website redesign ·/ })).toHaveAttribute("href", first);
     await expect(sentHistory.getByRole("link", { name: /^Fernhill website redesign again ·/ })).toHaveAttribute("href", second);
     await page.goto(first);
-    await page.getByRole("button", { name: "Void", exact: true }).click();
+    await (await openMore(page, "Void")).click();
     const voidDialog = page.getByRole("dialog", { name: "Void this agreement?" });
     await voidDialog.getByLabel("Your reason (required)").fill("Updated terms");
     await voidDialog.getByRole("checkbox", { name: "Start a new draft with Copy and edit" }).uncheck();
@@ -1552,7 +1665,7 @@ test("P4 library files in a nested folder can be sent again and an unsent copy o
     await expect(row).toBeVisible();
     await createdSince.clear();
     await captureLibrary("06-drafts");
-    await row.getByRole("link", { name: "Open", exact: true }).click();
+    await clickRowAt(page, row.locator(".hb-thumb"));
     await expect(page.getByLabel("Title", { exact: true })).toHaveValue(title);
   } finally { await cleanup(email); }
 });
@@ -1660,8 +1773,15 @@ test("P4 templates turn a sent agreement into a reusable document with sender-fi
     await expect(card.getByText("Document in Polish and English")).toBeVisible();
     await expect(card.getByText("Not used yet")).toBeVisible();
     await page.getByRole("button", { name: "Mine", exact: true }).click();
+    await expect(page).toHaveURL(/\/templates\?owner=mine$/);
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Mine", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(card).toBeVisible();
     await page.getByRole("group", { name: "Whose templates" }).getByRole("button", { name: "All" }).click();
+    await expect(page).toHaveURL(/\/templates$/);
+    await page.goBack();
+    await expect(page.getByRole("button", { name: "Mine", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await page.goForward();
     const segments = page.getByRole("group", { name: "Whose templates" });
     const unselectedWeight = await segments.getByRole("button", { pressed: false }).evaluate((node) => getComputedStyle(node).fontWeight);
     await expect(segments.getByRole("button", { pressed: true })).toHaveCSS("font-weight", unselectedWeight);
@@ -1918,13 +2038,40 @@ test("P5 team invitation, shared work and sender takeover", async ({ page, brows
       await expect(page.getByRole("heading", { name: "Everyone", exact: true })).toBeVisible();
       const titles = page.locator(".hb-row-title").filter({ visible: true });
       await expect(titles).toHaveText([memberTitle, adminTitle]);
+      const newAgreement = page.getByRole("button", { name: "New agreement", exact: true });
+      const newChoices = page.getByRole("menu", { name: "New agreement options" });
+      await newAgreement.press("Enter");
+      await expect(newChoices.getByRole("menuitem", { name: "Send for signature" })).toBeFocused();
+      await expect(newChoices.getByRole("menuitem", { name: /^Sign a document myself/ })).toHaveAttribute("href", "/agreements/new?mode=self");
+      await expect(newChoices.getByRole("menuitem", { name: "Use a template" })).toHaveAttribute("href", "/templates");
+      await page.keyboard.press("Escape");
+      await expect(newChoices).toBeHidden();
+      await expect(newAgreement).toBeFocused();
+      await newAgreement.click();
+      await page.getByRole("heading", { name: "Everyone", exact: true }).click();
+      await expect(newChoices).toBeHidden();
+      await expect(newAgreement).toBeFocused();
+      await productLogo(page).click({ button: "right" });
+      await expect(page.getByRole("menu", { name: "Brand files" })).toBeVisible();
+      // At phone width the brand menu, opened at the logo, covers New agreement.
+      if (page.viewportSize()!.width >= 900) await newAgreement.click();
+      else await newAgreement.press("Enter");
+      await expect(page.getByRole("menu", { name: "Brand files" })).toBeHidden();
+      await expect(newChoices.getByRole("menuitem", { name: "Send for signature" })).toBeFocused();
+      await page.keyboard.press("Escape");
       await expect(page.getByText("Nora Novak", { exact: page.viewportSize()!.width >= 900 }).filter({ visible: true }).first()).toBeVisible();
       await captureBothThemes(page, "everyone", captures);
-      await page.getByRole("link", { name: memberTitle, exact: true }).filter({ visible: true }).click();
+      const agreementRow = page.locator(".hb-row-target").filter({ has: page.getByRole("link", { name: memberTitle, exact: true }).filter({ visible: true }) });
+      for (const click of [{ button: "middle" } as const, { newTab: true }]) {
+        const [opened] = await Promise.all([page.context().waitForEvent("page"), clickRowAt(page, agreementRow.locator(".hb-thumb"), click)]);
+        await expect(opened).toHaveURL(memberAgreement);
+        await opened.close();
+      }
+      await clickRowAt(page, agreementRow.locator(".hb-thumb"));
       await expect(page).toHaveURL(memberAgreement);
       await expect(page.getByRole("heading", { name: memberTitle })).toBeVisible();
       await expect(page.getByText(/^Sent \d{1,2} \w+ \d{4} by Nora Novak$/)).toBeVisible();
-      await expect(page.getByRole("button", { name: "Void", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("menuitem", { name: "Void", exact: true, includeHidden: true })).toHaveCount(0);
       await expect(page.getByRole("link", { name: "Save as template" })).toHaveCount(0);
       await captureBothThemes(page, "admin-agreement", captures);
       await page.getByRole("button", { name: "Take over as sender" }).click();
@@ -1934,7 +2081,8 @@ test("P5 team invitation, shared work and sender takeover", async ({ page, brows
       await dialog.getByRole("button", { name: "Take over as sender" }).click();
       await expect(page.getByText("Bea Tester took over from Nora Novak", { exact: true }).or(dialog.getByRole("alert")))
         .toHaveText("Bea Tester took over from Nora Novak");
-      await expect(page.getByRole("button", { name: "Void", exact: true })).toBeVisible();
+      await expect(await openMore(page, "Void")).toBeVisible();
+      await page.keyboard.press("Escape");
       await captureBothThemes(page, "sender-after-takeover", captures);
     });
 
@@ -1977,12 +2125,10 @@ test("P5 team invitation, shared work and sender takeover", async ({ page, brows
       await member.getByRole("button", { name: "Finish", exact: true }).click();
       await expect(member.getByRole("heading", { name: "Done. Everyone has signed." })).toBeVisible({ timeout: 30_000 });
       await page.goto(detailRoute);
-      await page.getByText("More", { exact: true }).click();
-      const signedPdf = await agreementPdfText(page, "Signed PDF");
-      await page.getByText("More", { exact: true }).click();
+      const signedPdf = await agreementPdfText(page, await openMore(page, "Signed PDF"));
       expect(signedPdf).toContain("Nora Novak");
       expect(signedPdf).not.toContain("Bea Tester");
-      const certificate = await agreementPdfText(page, "Certificate only");
+      const certificate = await agreementPdfText(page, page.getByRole("link", { name: "Certificate only", exact: true }));
       expect(certificate).toContain(`Sent by Nora Novak, ${memberEmail}`);
       expect(certificate).toContain("Signer 1 of 1 · Nora Novak");
       expect(certificate).toMatch(/Bea Tester took over from Nora Novak on \d{1,2} \w+ \d{4} \d{2}:\d{2}:\d{2}/);
@@ -2019,7 +2165,7 @@ test("P4 template copy opened from Void keeps editable sender values in Review",
     await page.getByRole("button", { name: "Continue to review" }).click();
     await page.getByRole("button", { name: "Send to Oliver Client" }).click();
     await page.waitForURL(/\/agreements\/[^/]+\?justSent=1/);
-    await page.getByRole("button", { name: "Void", exact: true }).click();
+    await (await openMore(page, "Void")).click();
     const voidDialog = page.getByRole("dialog", { name: "Void this agreement?" });
     await voidDialog.getByLabel("Your reason (required)").fill("Correct the rate");
     await voidDialog.getByRole("checkbox", { name: "Start a new draft with Copy and edit" }).check();
@@ -2356,9 +2502,9 @@ test("P3 sends a reminder, corrects a bounced signer and expires the agreement a
     await dialog.getByLabel("Email", { exact: true }).fill(`${"w".repeat(60)}@${"w".repeat(48)}.example.test`);
     await dialog.getByRole("button", { name: "Save and resend" }).click();
     const refusal = dialog.getByRole("alert");
-    await expect(refusal).toHaveText("The new email doesn’t fit the Email field. To make room, close this and choose Void: signing stops, and you can start a new draft with a larger field.");
+    await expect(refusal).toHaveText("The new email doesn’t fit the Email field. To make room, close this, open More and choose Void. Signing stops, and you can start a new draft with a larger field.");
     await expect(dialog.getByLabel("Email", { exact: true })).toHaveAttribute("aria-invalid", "true");
-    await expect(dialog.getByLabel("Email", { exact: true })).toHaveAccessibleDescription(/close this and choose Void/);
+    await expect(dialog.getByLabel("Email", { exact: true })).toHaveAccessibleDescription(/close this, open More and choose Void/);
     await expect(dialog.getByLabel("Name", { exact: true })).not.toHaveAttribute("aria-invalid");
     await expect(refusal).toBeInViewport({ ratio: 1 });
     await expect(dialog.getByRole("button", { name: "Save and resend" })).toBeInViewport({ ratio: 1 });
@@ -2423,9 +2569,26 @@ test("P3 decline records the reason, closes other links, and sends a replacement
     await outside.goto(firstLink!);
     const declineMenu = outside.getByRole("button", { name: "Menu: download PDF, decline, help" });
     await expect(declineMenu).toBeVisible();
+    const menu = outside.getByRole("menu", { name: "Menu", exact: true });
+    await declineMenu.press("Enter");
+    // Focus lands on the first enabled item; Download PDF is disabled until the PDF has loaded.
+    await expect(menu.locator('[role="menuitem"]:focus:not(:disabled)')).toHaveCount(1);
+    await outside.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(declineMenu).toBeFocused();
+    await declineMenu.click();
+    await expect(menu).toBeVisible();
+    await outside.locator(".hb-appbar-doc").click();
+    await expect(menu).toBeHidden();
+    await expect(declineMenu).toBeFocused();
     await declineMenu.click();
     await outside.getByRole("menuitem", { name: "Decline to sign" }).click();
     const dialog = outside.getByRole("dialog", { name: "Decline to sign?" });
+    await expect(dialog.getByLabel("Your reason (required)")).toBeFocused();
+    await dialog.getByRole("button", { name: "Back to the document" }).click();
+    await expect(declineMenu).toBeFocused();
+    await declineMenu.press("Enter");
+    await menu.getByRole("menuitem", { name: "Decline to sign" }).press("Enter");
     await dialog.getByRole("button", { name: "Decline", exact: true }).click();
     await expect(dialog.getByText("Enter a reason of 1 to 500 characters.")).toBeVisible();
     await dialog.getByLabel("Your reason (required)").fill(reason);
@@ -2463,7 +2626,7 @@ test("P3 decline records the reason, closes other links, and sends a replacement
     await expect(draftRow.getByText(/Waiting for|of \d+ signed/)).toHaveCount(0);
     if (page.viewportSize()!.width > 800) await expect(draftRow.getByText("Not sent yet")).toBeVisible();
     await captureP3Fix(page, "agreements-draft");
-    await draftRow.getByRole("link", { name: "Open", exact: true }).click();
+    await draftRow.locator('a[href^="/agreements/new?draft="]').first().click();
     await expect(page).toHaveURL(wizardPath);
     await expect(page.getByLabel("Title", { exact: true })).toHaveValue(agreementTitle);
     await page.goto("/agreements?view=waiting");
@@ -2522,15 +2685,18 @@ test("P3 void closes the next signer's link and sends no email to the held signe
     expect(await invitationResponse.json()).toEqual([{ status: "held" }]);
 
     await page.goto(detailRoute);
-    const voidButton = page.getByRole("button", { name: "Void", exact: true });
-    await expect(voidButton).toBeVisible();
-    await voidButton.click();
+    await (await openMore(page, "Void")).press("Enter");
     const dialog = page.getByRole("dialog", { name: "Void this agreement?" });
+    await expect(dialog.getByLabel("Your reason (required)")).toBeFocused();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByRole("button", { name: "More", exact: true })).toBeFocused();
+    await (await openMore(page, "Void")).click();
     await dialog.getByLabel("Your reason (required)").fill(reason);
     await captureClosure(page, "void-dialog");
     await dialog.getByRole("checkbox", { name: "Start a new draft with Copy and edit" }).uncheck();
     await dialog.getByRole("button", { name: "Void agreement" }).click();
     await expect(page.getByText("Voided", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "More", exact: true })).toBeFocused();
     await expect(page.getByText(/^Signed /).first()).toBeVisible();
 
     await outside.goto(nextLink!);
@@ -2788,8 +2954,8 @@ async function prepareSelfSigning(page: Page, title: string) {
   await expect(page.getByRole("button", { name: "Sign now", exact: true })).toBeVisible();
 }
 
-async function agreementPdfText(page: Page, file: "Signed PDF" | "Certificate only") {
-  const href = await page.getByRole("link", { name: file, exact: true }).getAttribute("href");
+async function agreementPdfText(page: Page, control: Locator) {
+  const href = await control.getAttribute("href");
   const response = await page.request.get(href!);
   expect(response.ok()).toBe(true);
   const bytes = await response.body();
@@ -2899,8 +3065,12 @@ test("P5 stage 3 reports signing mail, deletes a completed agreement, pauses Sen
     const detail = personal.pathname.replace(/\/sign$/u, "");
     await page.goto(detail);
     await paintedPdf(page);
-    await page.getByRole("button", { name: "Delete agreement", exact: true }).click();
+    await (await openMore(page, "Delete agreement")).click();
     const dialog = page.getByRole("dialog", { name: "Delete agreement" });
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "More", exact: true })).toBeFocused();
+    await (await openMore(page, "Delete agreement")).click();
     await expect(dialog.getByText(/Everyone who received a copy keeps it/)).toBeVisible();
     await captureBothThemes(page, "delete-confirmation", directory, false);
     await dialog.getByRole("button", { name: "Delete agreement" }).click();

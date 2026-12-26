@@ -1,13 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { ActionMenu } from "@/components/ui/ActionMenu";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { DocThumb, EmptyState, StateTag, Tag } from "@/components/ui/Primitives";
 import { AgreementStatusTag } from "./AgreementStatusTag";
 import { formatDateTime, formatShortDate, t } from "@/i18n";
 import { useDataStore } from "@/lib/data";
+import { filterAgreements } from "@/lib/data/real/agreements-client";
 import type {
   Agreement,
   AgreementSigner,
@@ -19,6 +22,7 @@ import type {
 import { summarizeAgreementState } from "@/lib/domain/rules";
 import { deadlineWithinWeek, signingLinkState, signingWindowOpen } from "@/lib/domain/agreement-schedule";
 import { folderDestinations, libraryHref, type Folder } from "@/lib/domain/library";
+import { readAgreementFilters, selectListFilters } from "@/lib/domain/list-filters";
 
 export interface AgreementsListProps {
   member: Member;
@@ -114,11 +118,7 @@ export function AgreementsList({
   folders,
 }: AgreementsListProps) {
   const { isSampleData } = useDataStore();
-  const [newMenuOpen, setNewMenuOpen] = useState(false);
-  const [deadlineOnly, setDeadlineOnly] = useState(false);
-  const [folderFilter, setFolderFilter] = useState("*");
-  const [senderFilter, setSenderFilter] = useState("");
-  const [dateFilter, setDateFilter] = useState("");
+  const searchParams = useSearchParams();
   const [clock, setClock] = useState(() => Date.now());
   const canFilterDeadline = view === "waiting" || view === "all" || view === "needs-signature";
   useEffect(() => {
@@ -126,44 +126,27 @@ export function AgreementsList({
     const timer = window.setInterval(() => setClock(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, [canFilterDeadline]);
-  const newMenuRef = useRef<HTMLDivElement>(null);
   const statusFilterId = useId();
   const searchInputId = useId();
 
-  useEffect(() => {
-    if (!newMenuOpen) return;
-    function handleOutside(event: MouseEvent) {
-      if (
-        newMenuRef.current &&
-        !newMenuRef.current.contains(event.target as Node)
-      ) {
-        setNewMenuOpen(false);
-      }
-    }
-    function handleKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setNewMenuOpen(false);
-    }
-    document.addEventListener("mousedown", handleOutside);
-    window.addEventListener("keydown", handleKey);
-    return () => {
-      document.removeEventListener("mousedown", handleOutside);
-      window.removeEventListener("keydown", handleKey);
-    };
-  }, [newMenuOpen]);
-
   const { heading, subtitle } = getViewCopy(view, organization.name);
   const trimmedQuery = query.trim();
-  const deadlineFilter = canFilterDeadline && deadlineOnly;
-  const filtersActive = folderFilter !== "*" || Boolean(senderFilter || dateFilter);
   const paths = folderDestinations(folders ?? []);
   const folderLabels = new Map(paths.map(({ id, path }) => [id, path]));
   const senders = [...new Map(allAgreements.map((row) => [row.senderId, row.senderName])).entries()]
     .sort(([, first], [, second]) => first.localeCompare(second));
+  const { folder: folderFilter, sender: senderFilter, date: dateFilter, deadline: deadlineFilter } = readAgreementFilters(searchParams, {
+    folderIds: new Set(folderLabels.keys()),
+    senderIds: new Set(senders.map(([id]) => id)),
+    canFilterMetadata: Boolean(folders),
+    canFilterDeadline,
+  });
+  const filtersActive = folderFilter !== "*" || Boolean(senderFilter || dateFilter);
   const localDate = new Intl.DateTimeFormat("sv-SE", { timeZone: organization.timezone ?? "UTC" });
-  const agreements = allAgreements.filter((row) => {
+  const agreements = filterAgreements(allAgreements, member, { query }).filter((row) => {
     const date = view === "drafts" ? row.createdAt : row.sentAt;
     return (!deadlineFilter || (signingWindowOpen(row, clock) && deadlineWithinWeek(row.expiresAt, clock))) &&
-      (folderFilter === "*" || (row.folderId ?? "") === folderFilter) &&
+      (folderFilter === "*" || (row.folderId ?? "root") === folderFilter) &&
       (!senderFilter || row.senderId === senderFilter) &&
       (!dateFilter || (date && localDate.format(new Date(date)) >= dateFilter));
   });
@@ -192,7 +175,7 @@ export function AgreementsList({
       return <div className="hb-stack-xs">
         <StateTag state="bad" icon="alertCircle">{t("schedule.bounced")}</StateTag>
         <span className="hb-meta">{bounce.email}</span>
-        <div className="hb-row"><ButtonLink href={`/agreements/${encodeURIComponent(agreement.id)}?correct=${encodeURIComponent(bounce.id)}`}>
+        <div className="hb-row"><ButtonLink className="hb-row-control" href={`/agreements/${encodeURIComponent(agreement.id)}?correct=${encodeURIComponent(bounce.id)}`}>
           <Icon name="pen" />{t("schedule.correctEmail")}
         </ButtonLink></div>
       </div>;
@@ -237,53 +220,26 @@ export function AgreementsList({
           <p className="hb-sub">{subtitle}</p>
         </div>
 
-        <div className="hb-menu-anchor" ref={newMenuRef}>
-          <Button
-            variant="primary"
-            aria-haspopup="menu"
-            aria-expanded={newMenuOpen}
-            onClick={() => setNewMenuOpen((prev) => !prev)}
-          >
+        <ActionMenu label={t("agreements.newMenu.label")} trigger={{ variant: "primary", children: <>
             <Icon name="plus" />
             <span>{t("agreements.newAgreement")}</span>
             <Icon name="chevronDown" size="sm" />
-          </Button>
-
-          {newMenuOpen ? (
-            <div
-              className="hb-menu hb-menu-floating hb-menu-floating-end"
-              role="menu"
-              aria-label={t("agreements.newMenu.label")}
-            >
-              <Link
-                href="/agreements/new"
-                role="menuitem"
-                className="hb-menu-item"
-                onClick={() => setNewMenuOpen(false)}
-              >
-                <Icon name="send" size="sm" />
-                <span>{t("agreements.newMenu.sendForSignature")}</span>
-              </Link>
-              <Link
-                href="/agreements/new?mode=self"
-                role="menuitem"
-                className="hb-menu-item"
-                onClick={() => setNewMenuOpen(false)}
-              >
-                <Icon name="pen" size="sm" />
-                <span className="hb-stack-xs">
-                  <span>{t("agreements.newMenu.signMyself")}</span>
-                  <span className="hb-meta">
-                    {t("agreements.newMenu.signMyselfHelp")}
-                  </span>
-                </span>
-              </Link>
-              {folders && <Link href="/templates" role="menuitem" className="hb-menu-item" onClick={() => setNewMenuOpen(false)}>
-                <Icon name="copy" size="sm" /><span>{t("templates.useTemplate")}</span>
-              </Link>}
-            </div>
-          ) : null}
-        </div>
+          </> }}>
+          <Link href="/agreements/new" role="menuitem" className="hb-menu-item" tabIndex={-1}>
+            <Icon name="send" size="sm" />
+            <span>{t("agreements.newMenu.sendForSignature")}</span>
+          </Link>
+          <Link href="/agreements/new?mode=self" role="menuitem" className="hb-menu-item" tabIndex={-1}>
+            <Icon name="pen" size="sm" />
+            <span className="hb-stack-xs">
+              <span>{t("agreements.newMenu.signMyself")}</span>
+              <span className="hb-meta">{t("agreements.newMenu.signMyselfHelp")}</span>
+            </span>
+          </Link>
+          {folders && <Link href="/templates" role="menuitem" className="hb-menu-item" tabIndex={-1}>
+            <Icon name="copy" size="sm" /><span>{t("templates.useTemplate")}</span>
+          </Link>}
+        </ActionMenu>
       </div>
 
       {/* Phone quick view switcher (scr-inbox-phone) */}
@@ -368,38 +324,39 @@ export function AgreementsList({
         </select></>}
         {folders && <>
           <select className="hb-select" aria-label={t("library.folder")} value={folderFilter}
-            onChange={(event) => setFolderFilter(event.target.value)}>
+            onChange={(event) => selectListFilters({ folder: event.target.value === "*" ? null : event.target.value })}>
             <option value="*">{t("library.anyFolder")}</option>
-            <option value="">{t("library.top")}</option>
+            <option value="root">{t("library.top")}</option>
             {paths.map(({ id, path }) => <option key={id} value={id}>{path}</option>)}
           </select>
           <select className="hb-select" aria-label={t("agreements.table.sender")} value={senderFilter}
-            onChange={(event) => setSenderFilter(event.target.value)}>
+            onChange={(event) => selectListFilters({ sender: event.target.value })}>
             <option value="">{t("library.anySender")}</option>
             {senders.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
           <label className="hb-row hb-meta">{t(view === "drafts" ? "library.createdSince" : "library.date")}
-            <input className="hb-input hb-input-auto" type="date" value={dateFilter} onChange={(event) => setDateFilter(event.target.value)} />
+            <input className="hb-input hb-input-auto" type="date" value={dateFilter}
+              onChange={(event) => selectListFilters({ date: event.target.value })} />
           </label>
         </>}
       </div>
 
       {canFilterDeadline && <label className="hb-check">
-        <input type="checkbox" checked={deadlineOnly} onChange={(event) => {
+        <input type="checkbox" checked={deadlineFilter} onChange={(event) => {
           setClock(Date.now());
-          setDeadlineOnly(event.target.checked);
+          selectListFilters({ deadline: event.target.checked ? "week" : null });
         }} />
         {t("schedule.filterWeek")}
       </label>}
       {agreements.length === 0 ? (
         filtersActive ? (
           <EmptyState icon="search" title={t("library.noMatchingAgreements")}
-            action={<Button onClick={() => { setFolderFilter("*"); setSenderFilter(""); setDateFilter(""); }}>
+            action={<Button onClick={() => selectListFilters({ folder: null, sender: null, date: null, deadline: null })}>
               {t("library.clearFilters")}
             </Button>} />
         ) : deadlineFilter ? (
           <EmptyState icon="clock" title={t("schedule.noDeadlines")} body={t("schedule.noDeadlinesBody")}
-            action={<Button onClick={() => setDeadlineOnly(false)}>{t("schedule.clearFilter")}</Button>} />
+            action={<Button onClick={() => selectListFilters({ deadline: null })}>{t("schedule.clearFilter")}</Button>} />
         ) : trimmedQuery ? (
           <EmptyState
             icon="search"
@@ -446,23 +403,23 @@ export function AgreementsList({
                     );
                     const dateIso = agreement.sentAt ?? agreement.createdAt;
                     return (
-                      <tr key={agreement.id}>
+                      <tr key={agreement.id} className="hb-row-target">
                         <td>
                           <div className="hb-doc">
                             <DocThumb />
                             <div className="hb-doc-text">
                               <Link
                                 href={agreementHref(agreement)}
-                                className="hb-row-title"
+                                className="hb-row-title hb-row-link"
                               >
-                                {agreement.title}
+                                <span>{agreement.title}</span>
                               </Link>
                               <span className="hb-row-sub">
                                 {agreement.isSample && <Tag>{t("sign.sampleTag")}</Tag>}
                                 <span className="hb-mono hb-token">
                                   {agreement.code}
                                 </span>
-                                {agreement.folderId && <Link className="hb-link hb-row" href={libraryHref(agreement.folderId)}>
+                                {agreement.folderId && <Link className="hb-link hb-row hb-row-control" href={libraryHref(agreement.folderId)}>
                                   <Icon name="folder" size="sm" />{folderLabels.get(agreement.folderId)}
                                 </Link>}
                               </span>
@@ -492,17 +449,13 @@ export function AgreementsList({
                               <ButtonLink
                                 href={`/agreements/${encodeURIComponent(agreement.id)}/sign`}
                                 variant="primary"
+                                className="hb-row-control"
                               >
                                 <Icon name="pen" />
                                 <span>{t("agreements.row.signAction")}</span>
                               </ButtonLink>
                             ) : (
-                              <ButtonLink
-                                href={agreementHref(agreement)}
-                                variant="secondary"
-                              >
-                                {t("agreements.row.openAction")}
-                              </ButtonLink>
+                              <Icon name="chevronRight" className="hb-row-chevron" />
                             )}
                           </div>
                         </td>
@@ -526,15 +479,15 @@ export function AgreementsList({
                 const latestSigned =
                   summary.signedSigners[summary.signedSigners.length - 1];
                 return (
-                  <li key={agreement.id} className="hb-mobile-row">
+                  <li key={agreement.id} className="hb-mobile-row hb-row-target">
                     <div className="hb-doc">
                       <DocThumb />
                       <div className="hb-mobile-row-text">
                         <Link
                           href={agreementHref(agreement)}
-                          className="hb-row-title"
+                          className="hb-row-title hb-row-link"
                         >
-                          {agreement.title}
+                          <span>{agreement.title}</span>
                         </Link>
                         <span className="hb-row-sub">
                           {t("agreements.row.fromSender", {
@@ -566,17 +519,13 @@ export function AgreementsList({
                       <ButtonLink
                         href={`/agreements/${encodeURIComponent(agreement.id)}/sign`}
                         variant="primary"
+                        className="hb-row-control"
                       >
                         <Icon name="pen" />
                         <span>{t("agreements.row.signAction")}</span>
                       </ButtonLink>
                     ) : (
-                      <ButtonLink
-                          href={agreementHref(agreement)}
-                        variant="secondary"
-                      >
-                        {t("agreements.row.openAction")}
-                      </ButtonLink>
+                      <Icon name="chevronRight" className="hb-row-chevron" />
                     )}
                   </li>
                 );

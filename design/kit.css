@@ -351,6 +351,11 @@ dialog.hb-dialog.hb-site-menu[open]{align-content:start;gap:var(--hb-space-2)}
 .hb-doc-text{flex:1 1 0;min-width:0}
 .hb-row-title{display:block;font-family:var(--hb-font-title);font-weight:var(--hb-weight-semibold);color:var(--hb-color-ink)}
 .hb-row-title:hover{text-decoration:underline}
+.hb-row-target{position:relative;isolation:isolate}
+.hb-row-link::before{content:"";position:absolute;inset:0;z-index:var(--hb-z-base)}
+.hb-row-control,.hb-row-link>span{position:relative;z-index:var(--hb-z-row-control)}
+.hb-row-chevron{color:var(--hb-color-muted)}
+.hb-mobile-row.hb-row-target:hover{background:var(--hb-color-hover)}
 .hb-row-sub{display:flex;flex-wrap:wrap;align-items:center;gap:var(--hb-space-1) var(--hb-space-2);font-size:var(--hb-text-sm);color:var(--hb-color-muted)}
 .hb-cell-end{text-align:right;white-space:nowrap}
 .hb-act{display:grid;grid-template-columns:var(--hb-icon-sm) minmax(0,1fr);gap:var(--hb-space-2);align-items:start;font-size:var(--hb-text-sm);color:var(--hb-color-muted)}
@@ -406,7 +411,6 @@ button.hb-fbox{width:100%;min-height:var(--hb-control-h);cursor:pointer}
 .hb-appbar{display:flex;align-items:center;gap:var(--hb-space-2);min-height:var(--hb-appbar-h);padding:var(--hb-space-1) var(--hb-space-2) var(--hb-space-1) var(--hb-space-3);background:var(--hb-color-topbar);border-bottom:var(--hb-border) solid var(--hb-color-line)}
 .hb-appbar-title{flex:1 1 auto;min-width:0;display:grid}
 .hb-org-identity{white-space:pre-line;overflow-wrap:anywhere}
-.hb-appbar .hb-menu-floating{z-index:var(--hb-z-dialog)}
 .hb-appbar-doc{font-weight:var(--hb-weight-semibold);line-height:var(--hb-leading-tight)}
 .hb-desk{flex:1 1 auto;display:grid;align-content:start;gap:var(--hb-space-3);padding:var(--hb-space-3);background:var(--hb-color-desk)}
 .hb-bottombar{display:grid;gap:var(--hb-space-2);padding:var(--hb-space-3) var(--hb-space-4) var(--hb-space-4);background:var(--hb-color-bg);border-top:var(--hb-border) solid var(--hb-color-line);position:sticky;bottom:0;z-index:var(--hb-z-sticky)}
@@ -476,10 +480,12 @@ dialog.hb-drawer::backdrop{background:var(--hb-color-scrim)}
 .hb-popover{margin:0;padding:0;border:0;background:transparent;color:var(--hb-color-ink);overflow:visible}
 .hb-mail-preview{display:block;width:100%;height:var(--hb-mail-preview-h);border:var(--hb-border) solid var(--hb-color-line);border-radius:var(--hb-radius-md);background:var(--hb-color-paper)}
 .hb-popover-inner{display:grid;gap:var(--hb-space-0);min-width:var(--hb-menu-min-w);padding:var(--hb-space-1);background:var(--hb-color-raised);border:var(--hb-border) solid var(--hb-color-line);border-radius:var(--hb-radius-md);box-shadow:var(--hb-shadow-2)}
+.hb-action-popover{position:fixed;inset:auto;top:calc(var(--hb-popover-edge) + var(--hb-space-1));left:clamp(var(--hb-space-2),calc(var(--hb-popover-end) - var(--hb-menu-min-w)),calc(100% - var(--hb-menu-min-w) - var(--hb-space-2)));width:var(--hb-menu-min-w)}
+.hb-action-popover[data-above]{top:auto;bottom:calc(var(--hb-popover-edge) + var(--hb-space-1))}
+.hb-action-popover>.hb-menu{max-height:calc(100dvh - var(--hb-popover-edge) - var(--hb-space-3));overflow:auto}
 .hb-menu-anchor{position:relative;display:inline-flex}
 .hb-menu{display:grid;gap:var(--hb-space-0);min-width:var(--hb-menu-min-w);padding:var(--hb-space-1);background:var(--hb-color-raised);border:var(--hb-border) solid var(--hb-color-line);border-radius:var(--hb-radius-md);box-shadow:var(--hb-shadow-2);z-index:var(--hb-z-overlay)}
 .hb-menu-floating{position:absolute;top:calc(100% + var(--hb-space-1));left:0;min-width:var(--hb-menu-min-w)}
-.hb-menu-floating-end{left:auto;right:0}
 .hb-context-menu{position:fixed;inset:auto;margin:0;padding:0;border:0;max-width:calc(100dvw - var(--hb-space-3));max-height:calc(100dvh - var(--hb-space-3));overflow:auto;background:transparent;color:inherit}
 .hb-menu-note{padding:var(--hb-space-1) var(--hb-space-3)}
 .hb-menu-item{display:flex;align-items:center;gap:var(--hb-space-2);width:100%;min-height:var(--hb-control-h);padding:0 var(--hb-space-3);border:0;border-radius:var(--hb-radius-sm);background:transparent;color:var(--hb-color-ink);text-align:start;cursor:pointer}
