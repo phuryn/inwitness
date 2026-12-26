@@ -224,7 +224,7 @@ describe("Stage A1 screens", () => {
     expect(graph).toContainEqual({
       ...video, "@type": "VideoObject", name: "Inwitness: free e-signature for small organizations",
       description: t("landing.film.description"), thumbnailUrl: "https://inwitness.app" + posterPath,
-      contentUrl: "https://inwitness.app" + videoPath, uploadDate: "2026-12-24", duration: "PT1M20S",
+      contentUrl: "https://inwitness.app" + videoPath, uploadDate: "2026-12-26", duration: "PT1M20S",
       inLanguage: "en", publisher: { "@id": "https://inwitness.app/#organization" },
     });
     expect(graph).toContainEqual(expect.objectContaining({ "@type": "WebPage", url: "https://inwitness.app/", video }));

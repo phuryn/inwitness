@@ -98,7 +98,7 @@ test("P5 public pages share the site footer, use no browser storage and lead to 
             description: "An 80-second tour of Inwitness: upload a PDF or Word file, add who signs, send it, and everyone gets the sealed PDF with a certificate. You can also ask Claude to write and send an agreement. Free for your whole organization.",
             thumbnailUrl: "https://inwitness.app/films/inwitness-demo-poster.jpg",
             contentUrl: "https://inwitness.app/films/inwitness-demo.mp4",
-            uploadDate: "2026-12-24", duration: "PT1M20S", inLanguage: "en", publisher,
+            uploadDate: "2026-12-26", duration: "PT1M20S", inLanguage: "en", publisher,
           });
           expect(graph).toContainEqual(expect.objectContaining({ "@type": "WebPage", url: canonical, video }));
         } else {

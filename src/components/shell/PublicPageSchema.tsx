@@ -33,7 +33,7 @@ export function PublicPageSchema({ path, name }: { path: PublicPath; name: strin
     {
       ...video, "@type": "VideoObject", name: t("landing.hero.heading"),
       description: t("landing.film.description"), thumbnailUrl: productionSite + demoFilm.poster,
-      contentUrl: productionSite + demoFilm.src, uploadDate: "2026-12-24", duration: "PT1M20S",
+      contentUrl: productionSite + demoFilm.src, uploadDate: "2026-12-26", duration: "PT1M20S",
       inLanguage: "en", publisher,
     },
     { ...page, video },
