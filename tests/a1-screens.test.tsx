@@ -301,7 +301,7 @@ describe("Stage A1 screens", () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/Supabase Pro daily backups for up to 7 days/)).toBeInTheDocument();
     expect(screen.getByText(t("privacy.signupCounts"))).toBeVisible();
-    expect(screen.getByText("Last updated 24 Dec 2026")).toBeVisible();
+    expect(screen.getByText("Last updated 26 Dec 2026")).toBeVisible();
     expect(screen.getByText(/The home page and legal pages have no analytics or advertising tags and write nothing to localStorage, sessionStorage or IndexedDB/)).toBeVisible();
     expect(within(screen.getByRole("contentinfo")).getAllByRole("link").map((link) => link.getAttribute("href")))
       .toEqual(["/try", "/how-signing-works", "/pricing", "/guides/connect-chatgpt-or-claude", "/brand", "/guides", "/support",
@@ -598,15 +598,12 @@ describe("Stage A1 screens", () => {
       expect(container.querySelector('[data-icon="sun"]')).toBeInTheDocument();
       expect(container.querySelector('[data-icon="moon"]')).toBeInTheDocument();
 
-      await user.click(
-        screen.getByRole("button", { name: "Switch colour theme" })
-      );
+      const toggle = screen.getByRole("button");
+      await user.click(toggle);
       expect(document.documentElement.getAttribute("data-theme")).toBe("light");
 
-      await user.click(
-        screen.getByRole("button", { name: "Switch colour theme" })
-      );
-      expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+      await user.click(toggle);
+      expect(document.documentElement).not.toHaveAttribute("data-theme");
     } finally {
       window.matchMedia = originalMatchMedia;
     }

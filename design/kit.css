@@ -20,14 +20,14 @@
 .hb-brand-tile{fill:var(--hb-color-accent-fill);stroke:none}
 .hb-brand-stroke{stroke:var(--hb-color-on-accent);stroke-width:var(--hb-brand-stroke)}
 
-/* theme toggle icons: both render in DOM, switched by CSS across all three theme states */
-.hb-theme-icon-sun{display:none}
-.hb-theme-icon-moon{display:block}
-:root[data-theme=dark] .hb-theme-icon-sun{display:block}
-:root[data-theme=dark] .hb-theme-icon-moon{display:none}
+/* Theme toggle icons and action names follow the same palette. */
+.hb-theme-when-dark{display:none}
+.hb-theme-when-light{display:block}
+:root[data-theme=dark] .hb-theme-when-dark{display:block}
+:root[data-theme=dark] .hb-theme-when-light{display:none}
 @media (prefers-color-scheme:dark){
-:root:not([data-theme]) .hb-theme-icon-sun{display:block}
-:root:not([data-theme]) .hb-theme-icon-moon{display:none}
+:root:not([data-theme]) .hb-theme-when-dark{display:block}
+:root:not([data-theme]) .hb-theme-when-light{display:none}
 }
 
 /* text */

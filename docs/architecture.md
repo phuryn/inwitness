@@ -10,7 +10,7 @@ Railway runs `web`, the private `gotenberg` service and the email-drain cron in 
 
 | Boundary | Implementation |
 |---|---|
-| Browser ↔ Next.js | Next.js 16 App Router, React, TypeScript, the Paper and ink kit and English translations. The proxy supplies a per-request nonce CSP with framing denied. Clerk middleware supplies session state and the policy on Clerk-enabled routes. The root layout applies the nonce to the theme script, and Clerk-enabled layouts pass it to the client SDK. Pages render dynamically. |
+| Browser ↔ Next.js | Next.js 16 App Router, React, TypeScript, the Paper and ink kit and English translations. The proxy supplies a per-request nonce CSP with framing denied. Clerk middleware supplies session state and the policy on Clerk-enabled routes. Next.js uses the nonce for framework scripts, and Clerk-enabled layouts pass it to the client SDK. Pages render dynamically. |
 | Clerk ↔ member data | `SessionVerifier` verifies the active organization and user, reads the workspace and member together and ensures any missing rows. React memoizes the session and profile per request. A server instance caches Clerk profiles for up to 60 seconds for rendering, member actions and access checks. An email-based invitation can match a member's old primary address for up to 60 seconds after it changes. Agreement email delivery fetches the Clerk user fresh. The app maps Clerk roles to capability strings. |
 | Invitation ↔ signer | `requireSigner` resolves a 128-bit bearer token by SHA-256, scopes it to one signer and checks agreement state. Separate short-lived download grants authorize completed bytes. Member and signer actions use their respective credentials. |
 | Next.js ↔ Supabase | `src/lib/supabase/server.ts` holds the server-only secret and sets `no-store`. Grants and RLS deny browser access. User-facing data reads and writes check tenant and person scope. The service-wide health response contains aggregate status. The browser receives projected agreement data and PDFs through the app. |
@@ -21,7 +21,7 @@ Railway runs `web`, the private `gotenberg` service and the email-drain cron in 
 
 | Route | Behavior and check |
 |---|---|
-| `/`, `/privacy`, `/terms`, `/dpa`, `/how-signing-works` | Public. The member-home button uses Clerk's client activity cookie for its label. |
+| `/`, `/privacy`, `/terms`, `/dpa`, `/how-signing-works` | Public. The first HTML uses Clerk's client activity cookie to choose the header's account links. The browser rechecks the cookie after hydration. |
 | `/films/inwitness-demo.mp4`, `/films/inwitness-demo-poster.jpg`, `/films/inwitness-demo.en.vtt` | Public home page film, poster and English captions. Next.js serves these static files directly. |
 | `/guides`, `/guides/[slug]` | Public member help in the shared public shell. The registry drives the index, guide metadata and sitemap. Unknown guide slugs return 404. |
 | `/sub-processors` | Public provider list shared with the privacy policy. |

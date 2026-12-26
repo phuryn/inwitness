@@ -1,6 +1,9 @@
 import { fireEvent, render, within } from "@testing-library/react";
+import { NextRequest } from "next/server";
 import type { ComponentProps } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
+import RootLayout from "@/app/layout";
 import DownloadPage from "@/app/download/[token]/files/page";
 import ReportEmailPage from "@/app/report/[token]/page";
 import { PublicShell } from "@/components/shell/PublicShell";
@@ -8,7 +11,12 @@ import { SiteFooter } from "@/components/shell/SiteFooter";
 import { publicNavigation } from "@/components/shell/public-destinations";
 import { t } from "@/i18n";
 
-const { usePathname } = vi.hoisted(() => ({ usePathname: vi.fn(() => "/pricing") }));
+const { requestCookies, usePathname } = vi.hoisted(() => ({
+  requestCookies: vi.fn(),
+  usePathname: vi.fn(() => "/pricing"),
+}));
+vi.mock("next/headers", () => ({ cookies: requestCookies, headers: async () => new Headers() }));
+vi.mock("@/app/fonts", () => ({ fontVariableClasses: "" }));
 vi.mock("next/navigation", () => ({ usePathname }));
 vi.mock("next/link", () => ({
   default: ({ href, children, className, download, "aria-current": current }: ComponentProps<"a">) =>
@@ -21,6 +29,23 @@ vi.mock("@/lib/data/real/download-grant", () => ({
 
 const expectedPaths = ["/try", "/how-signing-works", "/for-signers", "/the-law", "/guides", "/pricing"];
 const expectedLabels = ["Try it", "How it works", "For signers", "The law", "Guides", "Pricing"];
+
+it.each([
+  { cookie: "", accountHrefs: ["/sign-in", "/sign-up"] },
+  { cookie: "__client_uat=0", accountHrefs: ["/sign-in", "/sign-up"] },
+  { cookie: "__client_uat=1733190000", accountHrefs: ["/agreements"] },
+  { cookie: "__client_uat_fixture=1733190000", accountHrefs: ["/agreements"] },
+])("renders the server header snapshot from the request cookie '$cookie'", async ({ cookie, accountHrefs }) => {
+  const request = new NextRequest("https://example.test/pricing", { headers: { cookie } });
+  requestCookies.mockResolvedValue(request.cookies);
+  const html = renderToStaticMarkup(await RootLayout({
+    params: Promise.resolve({}), children: <PublicShell><h1>Pricing</h1></PublicShell>,
+  }));
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  for (const selector of [".hb-site-actions a", ".hb-site-menu-account a"]) {
+    expect([...doc.querySelectorAll(selector)].map((link) => link.getAttribute("href"))).toEqual(accountHrefs);
+  }
+});
 
 it("pins the shared navigation order, active page and fragment-free header and footer links", () => {
   expect(publicNavigation.map(({ href }) => href)).toEqual(expectedPaths);

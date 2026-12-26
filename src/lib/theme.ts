@@ -2,14 +2,6 @@ export type ThemeChoice = "light" | "dark";
 
 export const THEME_COOKIE_NAME = "inwitness-theme";
 
-/**
- * Synchronous pre-paint script inserted into <head>.
- * Keeps <html data-theme> absent when no cookie is stored so
- * @media (prefers-color-scheme: dark) under :root:not([data-theme]) applies immediately,
- * and sets data-theme="light" | "dark" before first paint when a cookie exists.
- */
-export const THEME_INIT_SCRIPT = `(function(){try{var m=document.cookie.match(/(?:^|; )${THEME_COOKIE_NAME}=(light|dark)(?:;|$)/);if(m){document.documentElement.setAttribute("data-theme",m[1]);}}catch(e){}})();`;
-
 export function readThemeCookie(cookieString?: string): ThemeChoice | null {
   const source =
     cookieString ?? (typeof document !== "undefined" ? document.cookie : "");
@@ -22,18 +14,7 @@ export function readThemeCookie(cookieString?: string): ThemeChoice | null {
   return null;
 }
 
-export function getResolvedTheme(): ThemeChoice {
-  if (typeof document === "undefined") {
-    return "light";
-  }
-  const attr = document.documentElement.getAttribute("data-theme");
-  if (attr === "light" || attr === "dark") {
-    return attr;
-  }
-  const fromCookie = readThemeCookie();
-  if (fromCookie) {
-    return fromCookie;
-  }
+function getDeviceTheme(): ThemeChoice {
   if (
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&
@@ -44,8 +25,19 @@ export function getResolvedTheme(): ThemeChoice {
   return "light";
 }
 
+export function getResolvedTheme(): ThemeChoice {
+  if (typeof document === "undefined") return "light";
+  const attr = document.documentElement.getAttribute("data-theme");
+  return attr === "light" || attr === "dark" ? attr : readThemeCookie() ?? getDeviceTheme();
+}
+
 export function applyThemeChoice(theme: ThemeChoice): void {
   if (typeof document === "undefined") return;
+  if (theme === getDeviceTheme()) {
+    document.documentElement.removeAttribute("data-theme");
+    document.cookie = `${THEME_COOKIE_NAME}=; path=/; max-age=0; SameSite=Lax`;
+    return;
+  }
   document.documentElement.setAttribute("data-theme", theme);
   document.cookie = `${THEME_COOKIE_NAME}=${theme}; path=/; max-age=31536000; SameSite=Lax`;
 }

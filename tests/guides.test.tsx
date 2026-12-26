@@ -171,7 +171,7 @@ it("keeps the full-size picture link in sync with the current crop and theme", a
     const link = source?.closest("a");
     expect(source).toHaveAttribute("media", "not all");
     expect(link).toHaveAttribute("href", guidePictureFile(picture.mobile.id, "light", 2));
-    fireEvent.click(screen.getByRole("button", { name: t("common.switchTheme") }));
+    fireEvent.click(screen.getByRole("banner").querySelector("button.hb-site-theme")!);
     await waitFor(() => expect(source).toHaveAttribute("media", picture.mobile.media));
     expect(link).toHaveAttribute("href", guidePictureFile(picture.mobile.id, "dark", 2));
     act(() => {

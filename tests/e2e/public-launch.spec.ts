@@ -464,6 +464,48 @@ test("the signed-in public header and menu show a single primary agreement link"
   }
 });
 
+test("the public response HTML selects account actions from the request cookie", async ({ page }) => {
+  const signedOut = [["/sign-in", "Sign in"], ["/sign-up", "Start free"]];
+  for (const [cookie, expected] of [
+    ["", [signedOut, signedOut]],
+    ["__client_uat=0", [signedOut, signedOut]],
+    ["__client_uat=1733190000", [[["/agreements", "Agreements"]], [["/agreements", "Go to agreements"]]]],
+  ] as const) {
+    // A raw HTML fetch with Accept: */* avoids Clerk's document handshake for a marker-only request.
+    const response = await page.request.get("/guides", {
+      headers: { accept: "*/*", ...(cookie ? { cookie } : {}) }, maxRedirects: 0,
+    });
+    expect(response.status()).toBe(200);
+    const actions = await page.evaluate((html) => {
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      return [".hb-site-actions a", ".hb-site-menu-account a"].map((selector) =>
+        Array.from(doc.querySelectorAll(selector), (link) => [link.getAttribute("href"), link.textContent?.trim()]),
+      );
+    }, await response.text());
+    expect(actions).toEqual(expected);
+  }
+});
+
+test.describe("public theme switch without JavaScript", () => {
+  test.use({ javaScriptEnabled: false, viewport: { width: 1280, height: 900 } });
+
+  for (const override of [undefined, "light", "dark"] as const) {
+    test(`names the next theme with ${override ?? "no"} theme cookie`, async ({ page, context, baseURL, colorScheme }) => {
+      if (override) await context.addCookies([{ name: "inwitness-theme", value: override, url: baseURL! }]);
+      const theme = override ?? (colorScheme === "dark" ? "dark" : "light");
+      const action = theme === "dark" ? "Switch to light theme" : "Switch to dark theme";
+
+      const response = await page.goto("/guides");
+      expect(response?.status()).toBe(200);
+      await expect(page.locator("html")).toHaveCSS("color-scheme", theme);
+      const toggle = page.getByRole("banner").locator("button.hb-site-theme");
+      await expect(toggle).toBeVisible();
+      await expect(toggle).toHaveAccessibleName(action);
+      await expect(toggle.getByText(action, { exact: true })).toHaveAttribute("title", action);
+    });
+  }
+});
+
 test("landing sections stay in place and the public header fits at 320 pixels", async ({ page }) => {
   await page.goto("/");
   const sections = [
@@ -657,7 +699,7 @@ test("pricing displays the configured organization limits from the same source a
   await expect(page.getByRole("link", { name: "Contact support" })).toHaveAttribute("href", "/support");
 });
 
-test("landing artwork follows the system theme and both explicit theme overrides", async ({ page }) => {
+test("the landing artwork and theme cookie follow the device and explicit choices", async ({ page }) => {
   for (const scheme of ["light", "dark"] as const) {
     await page.context().clearCookies();
     await page.emulateMedia({ colorScheme: scheme });
@@ -671,11 +713,22 @@ test("landing artwork follows the system theme and both explicit theme overrides
     const override = scheme === "light" ? "dark" : "light";
     const phone = page.viewportSize()!.width === 390;
     if (phone) await page.getByRole("button", { name: "Menu", exact: true }).click();
-    await page.getByRole("button", { name: "Switch colour theme", exact: true }).click();
-    if (phone) await page.getByRole("button", { name: "Close menu" }).click();
+    await page.getByRole("button", { name: `Switch to ${override} theme`, exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", override);
+    const saved = (await page.context().cookies(page.url())).find(({ name }) => name === "inwitness-theme");
+    expect(saved).toMatchObject({ value: override, path: "/", sameSite: "Lax" });
+    expect(saved!.expires).toBeGreaterThan(Date.now() / 1000 + 364 * 86400);
+    if (phone) await page.getByRole("button", { name: "Close menu" }).click();
     await expect(visibleHero).toHaveAttribute("data-picture-theme", override);
     await expect(visibleProof).toHaveAttribute("href", new RegExp(`pic-04-certificate-proof-${override}@2x\\.webp$`));
+
+    if (phone) await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await page.getByRole("button", { name: `Switch to ${scheme} theme`, exact: true }).click();
+    if (phone) await page.getByRole("button", { name: "Close menu" }).click();
+    expect(await page.locator("html").getAttribute("data-theme")).toBeNull();
+    expect((await page.context().cookies(page.url())).some(({ name }) => name === "inwitness-theme")).toBe(false);
+    await page.emulateMedia({ colorScheme: override });
+    await expect(visibleHero).toHaveAttribute("data-picture-theme", override);
   }
 });
 

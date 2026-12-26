@@ -2,7 +2,7 @@
 
 Current implementation, 8 Dec 2026.
 
-`SessionVerifier` in `src/lib/auth/session.ts` verifies the Clerk active organization and user. The active claim identifies where the member is acting. `resolveAgreement` and `resolveDocument` find the resource's tenant and `requireWorkspaceAccess` confirms it and the permission. `requireSigner` uses the independent invitation hash and agreement state. No Clerk role is stored in Postgres. The theme cookie carries a light or dark preference, with path `/`, `SameSite=Lax` and one year of persistence. Clerk supplies the session cookies and client activity marker.
+`SessionVerifier` in `src/lib/auth/session.ts` verifies the Clerk active organization and user. The active claim identifies where the member is acting. `resolveAgreement` and `resolveDocument` find the resource's tenant and `requireWorkspaceAccess` confirms it and the permission. `requireSigner` uses the independent invitation hash and agreement state. No Clerk role is stored in Postgres. The theme cookie stores a choice that differs from the device palette, with path `/`, `SameSite=Lax` and one year of persistence. Choosing the device palette clears it. Clerk supplies the session cookies and client activity marker.
 
 ## Capability matrix
 

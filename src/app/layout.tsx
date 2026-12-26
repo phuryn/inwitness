@@ -1,10 +1,11 @@
 import type { Metadata, Viewport } from "next";
-import { headers } from "next/headers";
+import { cookies } from "next/headers";
 import "../../design/tokens.css";
 import "../../design/kit.css";
 import { t } from "@/i18n";
-import { extractNonceFromCsp } from "@/lib/auth/csp";
-import { THEME_INIT_SCRIPT } from "@/lib/theme";
+import { LikelySignedInProvider } from "@/components/shell/MemberHomeButton";
+import { hasClerkSessionCookie } from "@/lib/auth/csp";
+import { readThemeCookie } from "@/lib/theme";
 import { brandColors } from "@/lib/brand-colors";
 import { fontVariableClasses } from "./fonts";
 
@@ -29,24 +30,20 @@ export const metadata: Metadata = {
 };
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
-  const requestHeaders = await headers();
-  const nonce = extractNonceFromCsp(
-    requestHeaders.get("content-security-policy")
-  );
+  const requestCookies = (await cookies()).toString();
+  const theme = readThemeCookie(requestCookies);
+  const likelySignedIn = hasClerkSessionCookie(requestCookies);
 
   return (
     <html
       lang="en"
       className={fontVariableClasses}
+      data-theme={theme ?? undefined}
       suppressHydrationWarning
     >
-      <head>
-        <script
-          nonce={nonce}
-          dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }}
-        />
-      </head>
-      <body>{children}</body>
+      <body>
+        <LikelySignedInProvider likelySignedIn={likelySignedIn}>{children}</LikelySignedInProvider>
+      </body>
     </html>
   );
 }

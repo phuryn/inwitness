@@ -1,33 +1,26 @@
 "use client";
 
-import { useLayoutEffect } from "react";
 import { t } from "@/i18n";
-import { readThemeCookie, toggleThemeChoice } from "@/lib/theme";
-import { Button } from "./Button";
+import { toggleThemeChoice } from "@/lib/theme";
 import { Icon } from "./Icon";
 
 export function ThemeToggle({ labelled = false, className }: { labelled?: boolean; className?: string }) {
-  // Re-apply stored theme cookie if React Strict Mode remount clears html attributes in dev.
-  useLayoutEffect(() => {
-    const stored = readThemeCookie();
-    if (stored) {
-      document.documentElement.setAttribute("data-theme", stored);
-    }
-  }, []);
+  const darkAction = t("common.switchToDarkTheme");
+  const lightAction = t("common.switchToLightTheme");
+  const labelClass = labelled ? "" : " hb-sr";
 
   return (
-    <Button
-      variant="icon"
-      className={className}
-      aria-label={t("common.switchTheme")}
-      title={labelled ? undefined : t("common.switchTheme")}
+    <button
+      type="button"
+      className={className ? `hb-btn hb-btn-icon ${className}` : "hb-btn hb-btn-icon"}
       onClick={() => {
         toggleThemeChoice();
       }}
     >
-      {labelled && <span>{t("common.switchTheme")}</span>}
-      <Icon name="sun" className="hb-theme-icon-sun" />
-      <Icon name="moon" className="hb-theme-icon-moon" />
-    </Button>
+      <span className={`hb-theme-when-light${labelClass}`} title={darkAction}>{darkAction}</span>
+      <span className={`hb-theme-when-dark${labelClass}`} title={lightAction}>{lightAction}</span>
+      <Icon name="sun" className="hb-theme-when-dark" />
+      <Icon name="moon" className="hb-theme-when-light" />
+    </button>
   );
 }

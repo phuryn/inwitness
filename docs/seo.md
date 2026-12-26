@@ -1,6 +1,6 @@
 # Public metadata
 
-Current implementation, 24 Dec 2026.
+Current implementation, 26 Dec 2026.
 
 Next serves titles and descriptions from the English translation file. The indexed public pages each have a canonical link, Open Graph and Twitter metadata, and JSON-LD in the served HTML. All public page URLs and the shared social image use the production origin.
 
@@ -30,5 +30,5 @@ Next.js serves the SVG tab icon at `/icon.svg`, the 16, 32 and 48 px fallback at
 The configured `APP_BASE_URL` controls discovery. A configured origin of `https://inwitness.app` enables indexing for the public pages above. The request’s Host header has no effect on that decision.
 
 - Production `/robots.txt` allows `/` and disallows the member prefixes `/agreements`, `/library` and `/templates` and the token prefixes `/sign/`, `/download/` and `/report/`. It also disallows `/api/`, `/sign-in`, `/sign-up`, `/dev`, `/health` and `/ready`. Token pages still serve `noindex, nofollow`.
-- The production crawler file points to `https://inwitness.app/sitemap.xml`. The sitemap includes the public page list and every registered guide. Update content revision dates with changes to the copy in the corresponding registry, `src/lib/public-metadata.ts` or `src/lib/guides.ts`.
+- The production crawler file points to `https://inwitness.app/sitemap.xml`. The sitemap includes the public page list and every registered guide. Update revision dates when content changes in the corresponding registry, `src/lib/public-metadata.ts` or `src/lib/guides.ts`. When replacing the home page film, keep the home revision date at or after the film’s VideoObject `uploadDate`.
 - Preview and development HTML pages serve `noindex, nofollow`, with the same directive in `X-Robots-Tag` on page responses handled by the proxy. The crawler file disallows all URLs and the sitemap is empty. Verify discovery on the deployed host during launch. [Google’s indexing guidance](https://developers.google.com/search/docs/crawling-indexing/block-indexing)

@@ -116,3 +116,15 @@ it.each([development, production])("serves the sitemap for %s", async (baseUrl) 
     url: production + path, lastModified: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
   })) : []);
 });
+
+it("keeps the home sitemap date at or after the demo film upload date", async () => {
+  configure(production);
+  const { default: sitemap } = await import("@/app/sitemap");
+  const { PublicPageSchema } = await import("@/components/shell/PublicPageSchema");
+  const { __html } = PublicPageSchema({ path: "/", name: "Home" }).props.dangerouslySetInnerHTML;
+  const data = JSON.parse(__html) as { "@graph": { "@type": string; uploadDate?: string }[] };
+  const film = data["@graph"].find((item) => item["@type"] === "VideoObject");
+  const home = sitemap().find(({ url }) => url === production + "/");
+
+  expect(Date.parse(String(home?.lastModified))).toBeGreaterThanOrEqual(Date.parse(film?.uploadDate ?? ""));
+});

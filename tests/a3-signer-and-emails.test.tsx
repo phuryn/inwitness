@@ -100,7 +100,7 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
     const header = within(screen.getByRole("banner"));
     expect(header.getByText("Ordered services agreement")).toBeVisible();
     expect(header.getByText("From Bea Tester")).toBeVisible();
-    expect(header.getByRole("button", { name: "Switch colour theme" })).toBeVisible();
+    expect(header.getByRole("button", { name: /Switch to (dark|light) theme/u })).toBeVisible();
     const menu = signerMenuChoices(header.getByRole("button", { name: /^Menu$/ }));
     expect(menu.getByRole("menuitem", { name: "Help: how signing works" })).toBeVisible();
     expect(menu.queryByRole("menuitem", { name: "Download PDF" })).not.toBeInTheDocument();

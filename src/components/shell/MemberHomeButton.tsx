@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { createContext, useContext, useSyncExternalStore, type ReactNode } from "react";
 import { t } from "@/i18n";
 import { hasClerkSessionCookie } from "@/lib/auth/csp";
 
@@ -13,16 +13,19 @@ function getClientSnapshot(): boolean {
   return hasClerkSessionCookie(document.cookie);
 }
 
-function getServerSnapshot(): boolean {
-  return false;
+const LikelySignedInContext = createContext(false);
+
+export function LikelySignedInProvider({ likelySignedIn, children }: { likelySignedIn: boolean; children: ReactNode }) {
+  return <LikelySignedInContext value={likelySignedIn}>{children}</LikelySignedInContext>;
 }
 
 /** Selects the public account links from Clerk's client activity cookie. */
 export function useLikelySignedIn() {
+  const likelySignedIn = useContext(LikelySignedInContext);
   return useSyncExternalStore(
     subscribeNoop,
     getClientSnapshot,
-    getServerSnapshot
+    () => likelySignedIn
   );
 }
 

@@ -10,10 +10,10 @@ export const demoFilm = {
   captions: "/films/inwitness-demo.en.vtt",
 };
 
-// Content revision dates for the public pages. Update a date with its page copy.
+// Content revision dates for the public pages. Update a date when the page content changes.
 export const publicPages = {
-  "/": "2026-12-24",
-  "/privacy": "2026-12-24",
+  "/": "2026-12-26",
+  "/privacy": "2026-12-26",
   "/terms": "2026-12-12",
   "/dpa": "2026-12-12",
   "/how-signing-works": "2026-12-08",

@@ -20,7 +20,7 @@ Source Sans 3, a humanist sans, reads warmly at small sizes and has true tabular
 - **Primary** (filled accent): the one action a group exists for: New agreement, Send, Finish. At most one per group.
 - **Secondary** (outlined, the default): everything else that does something, Cancel included, always.
 - **Destructive**: the secondary's twin in red (Void agreement, Decline). Never the primary, and it confirms first.
-- **Icon** (no edge): icon-only controls with an aria-label, 44px square. The only quiet variant; text never wears it.
+- **Icon** (no edge): 44 px square controls with an `aria-label` or visually hidden action text. The theme row in the public phone menu uses the icon treatment at full width with a visible action name.
 - Buttons have 8px corners; tags are pills, so a pill always means a label, never something to press.
 
 ## Public help
@@ -45,7 +45,7 @@ Refined from the first tab: a page thumbnail now leads every row (the one elemen
   - Native top-layer modal `<dialog class="hb-dialog">` and mobile navigation `<dialog class="hb-drawer">` (explicit `margin: auto`, typography/wrap resets, `display` only on `[open]`) and `[popover]` (`hb-popover` with layout on `hb-popover-inner`).
   - Responsive table/list primitives (`hb-table-wrap` with `position: relative` so `.hb-sr` headers stay contained, `hb-mobile-list` / `hb-mobile-row`, `hb-desktop-only` / `hb-mobile-only`, `hb-cell-stack`, `hb-row-actions`).
   - Layout helpers (`hb-stack`, `hb-stack-sm`, `hb-stack-xs`, `hb-cols-2`, `hb-cols-main`, `hb-inline`, `hb-grow`, `hb-push`, `hb-gap-top`, `hb-hero-actions`, `hb-hero-alt`, `hb-org-mark-lg`, `hb-org-mark-text`) and signature style variants (`hb-sig-serif`, `hb-sig-print`, `hb-sigpaper`) promoted from artboard `ps-*` / `pp-*` rules.
-  - Theme toggle icon visibility (`hb-theme-icon-sun`, `hb-theme-icon-moon`) switched purely in CSS for light, dark, and unset device-following states.
+  - Theme toggle classes `hb-theme-when-light` and `hb-theme-when-dark` select the icon and the action name together. Icon-only controls clip the active name with `hb-sr`. The phone menu shows the active name as a visible row label.
   - Removed `.hb-banner[data-state=info]` accent tint so purely informational callouts stay neutral (surface wash, muted icon).
   - `.hb-table td` inherits `overflow-wrap: anywhere` from `:root` instead of the weaker `break-word`.
 - **Exceptions for non-CSS surfaces:** The [logo and icons](#logo-and-icons) mirror tokens in standalone artwork.
@@ -271,7 +271,7 @@ Everyone reuses the Agreement rail and list rows. The confirmation uses the exis
 ### Documented departures from static artboards (Phase 1a)
 
 1. **Signer page shows real width-fitted PDF pages with a synchronized 44 px field list below each page** (departure from the artboard's single-column HTML paper cards): scaling an A4 PDF page (`595.28 pt`) to a 390 px phone shrinks 32 pt fields to ~17 px tall, which would violate the 44 px hit-target floor if interactive controls lived exclusively on the scaled canvas. Showing the real PDF (with clickable scaled visual overlays) paired with 44 px `.hb-fbox` interactive controls below each page keeps real PDF fidelity and phone usability together.
-2. **Theme cookie applied by an inline pre-paint `<script>` in `<head>` rather than server `cookies()`:** Next.js 16.5 with `cacheComponents: true` opts routes out of static/partial prerendering when `RootLayout` reads request cookies on the server. Reading `inwitness-theme` synchronously before paint avoids light/dark flash while keeping static/partial prerendering intact.
+2. The root layout renders `data-theme` from `inwitness-theme` in the first HTML. Without the cookie, the kit follows `prefers-color-scheme`. The switch remembers a choice for one year when it differs from the device palette and clears the cookie when switching back to it. The root already renders per request for the nonce CSP.
 
 Accent tints:
 - light: accent-wash hue 270 vs accent 266, 4 degrees off

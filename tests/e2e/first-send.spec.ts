@@ -2796,7 +2796,7 @@ test("P3 sends to the outside signer first and then to the sender for countersig
     const signerHeader = page.getByRole("banner");
     await expect(signerHeader.getByText(title, { exact: true })).toBeVisible();
     await expect(signerHeader.getByText("From Bea Tester", { exact: true })).toBeVisible();
-    await expect(signerHeader.getByRole("button", { name: "Switch colour theme" })).toBeVisible();
+    await expect(signerHeader.getByRole("button", { name: /^Switch to (dark|light) theme$/u })).toBeVisible();
     await expect(page.getByRole("contentinfo", { name: "Inwitness links" }).getByRole("link", { name: "Privacy policy" }))
       .toHaveAttribute("href", "/privacy");
     await expect(page.getByRole("link", { name: "Back to agreements", exact: true })).toHaveAttribute("href", "/agreements");

@@ -140,10 +140,9 @@ test("views, downloads and uses an agent-saved Markdown template in the web app"
       await expect(page).toHaveURL(origin + href);
       await expect(page.getByRole("img", { name: "PDF page 1" })).toHaveAttribute("data-pdf-status", "ready", { timeout: 25_000 });
       if (width === 1280 && colorScheme === "dark") {
-        const theme = page.getByRole("button", { name: "Switch colour theme" }).filter({ visible: true });
-        await theme.click();
+        await page.getByRole("button", { name: "Switch to light theme", exact: true }).click();
         await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
-        await theme.click();
+        await page.getByRole("button", { name: "Switch to dark theme", exact: true }).click();
         await fits();
         await page.getByRole("button", { name: "Delete template", exact: true }).click();
         const confirmDelete = page.getByRole("dialog", { name: "Delete template" });
