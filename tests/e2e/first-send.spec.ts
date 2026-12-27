@@ -1122,10 +1122,12 @@ test("j-first-send and j-phone: sends, signs and serves one canonical PDF across
       elements.map((element) => Date.parse((element as HTMLTimeElement).dateTime)));
     expect(times).toEqual([...times].sort((a, b) => b - a));
     await expect(page.getByRole("region", { name: "Seal" }).getByText(/with a trusted time stamp/)).toBeVisible();
+    await expect(page.getByRole("region", { name: "Seal" }).getByRole("link", { name: "How this was signed" }))
+      .toHaveAttribute("href", "/how-signing-works");
     await captureSealedPage(page);
     const publicPage = await other.newPage();
     await publicPage.goto("/how-signing-works");
-    await expect(publicPage.getByRole("heading", { name: "How this was signed" })).toBeVisible();
+    await expect(publicPage.getByRole("heading", { name: "How signing works", level: 1 })).toBeVisible();
     await expect(publicPage.getByText(/^([A-F0-9]{2}:){31}[A-F0-9]{2}$/)).toBeVisible();
     await captureProofScreen(publicPage, "how-signing-works");
     await publicPage.close();
@@ -1524,9 +1526,17 @@ test("P4 library files in a nested folder can be sent again and an unsent copy o
     await expect(page.getByRole("heading", { name: "Clients", exact: true })).toBeVisible();
     await page.goForward();
     await expect(page.getByRole("heading", { name: "Fernhill Studio", exact: true })).toBeVisible();
-    await page.getByLabel("PDF or Word file").setInputFiles(`public/samples/${file}`);
-    await expect(documentRow().getByText("Not sent yet")).toBeVisible();
     const libraryFilters = page.getByRole("group", { name: "Library contents" });
+    const agreementsFilter = libraryFilters.getByRole("button", { name: "Agreements", exact: true });
+    await agreementsFilter.click();
+    await expect(page).toHaveURL(`${nested}?kind=agreements`);
+    await expect(agreementsFilter).toHaveAttribute("aria-pressed", "true");
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Upload", exact: true }).click();
+    await (await chooser).setFiles(`public/samples/${file}`);
+    await expect(documentRow().getByText("Not sent yet")).toBeVisible();
+    await expect(page).toHaveURL(nested);
+    await expect(libraryFilters.getByRole("button", { name: "All", exact: true })).toHaveAttribute("aria-pressed", "true");
     await libraryFilters.getByRole("button", { name: "Documents", exact: true }).click();
     const documentsUrl = `${nested}?kind=documents`;
     await expect(page).toHaveURL(documentsUrl);
@@ -1603,7 +1613,8 @@ test("P4 library files in a nested folder can be sent again and an unsent copy o
     await expect(page).toHaveURL(/deadline=week/);
     await page.goBack();
     await expect(deadline).not.toBeChecked();
-    await deadline.check();
+    // The box follows the address, so it shows checked once the navigation lands.
+    await deadline.click();
     await expect(deadline).toBeChecked();
     await expect(page).toHaveURL(/deadline=week/);
     await page.goto(filtered.href);
@@ -1667,6 +1678,27 @@ test("P4 library files in a nested folder can be sent again and an unsent copy o
     await captureLibrary("06-drafts");
     await clickRowAt(page, row.locator(".hb-thumb"));
     await expect(page.getByLabel("Title", { exact: true })).toHaveValue(title);
+    const editedTitle = `${title} revised`;
+    await page.getByLabel("Title", { exact: true }).fill(editedTitle);
+    const removeDraft = page.getByRole("button", { name: "Delete draft", exact: true });
+    const confirmation = page.getByRole("dialog", { name: "Delete this draft?" });
+    const keep = confirmation.getByRole("button", { name: "Keep editing" });
+    for (const dismiss of ["Escape", "Keep editing"]) {
+      await removeDraft.click();
+      await expect(keep).toBeFocused();
+      if (dismiss === "Escape") await page.keyboard.press("Escape");
+      else await keep.click();
+      await expect(confirmation).toBeHidden();
+      await expect(removeDraft).toBeFocused();
+      await expect(page.getByLabel("Title", { exact: true })).toHaveValue(editedTitle);
+    }
+    await removeDraft.click();
+    await confirmation.getByRole("button", { name: "Delete draft", exact: true }).click();
+    await expect(page).toHaveURL("/agreements?view=drafts");
+    await expect(page.getByText("No drafts", { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(page.getByText("No drafts", { exact: true })).toBeVisible();
+    await expect(row).toHaveCount(0);
   } finally { await cleanup(email); }
 });
 

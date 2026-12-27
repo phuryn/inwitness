@@ -55,6 +55,10 @@ function Hero({ limits, signupHref }: { limits?: AgreementLimits; signupHref?: s
           </div>
           <p className="hb-meta">{t("landing.hero.google")}</p>
         </div>
+        <p className="hb-meta">
+          {t("landing.hero.signer", { action: t("emails.signRequest.cta") })}{" "}
+          <Link className="hb-link" href="/for-signers">{t("landing.hero.signerHelp")}</Link>
+        </p>
       </div>
       {landingPictures.hero ? <LandingPictureFigure id="hero" /> : (
         <div className="hb-landing-sample">

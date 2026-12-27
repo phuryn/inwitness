@@ -5,11 +5,13 @@ import ts from "typescript";
 import { expect, it, vi } from "vitest";
 import GuidePage from "@/app/guides/[slug]/page";
 import GuidesPage from "@/app/guides/page";
+import HowSigningWorksPage, { metadata as signingMetadata } from "@/app/how-signing-works/page";
 import { t } from "@/i18n";
 import { guidePath, guides, guidesIndex } from "@/lib/guides";
 import { guidePictureFile } from "@/lib/guide-paths";
 
 const mockedUploadLimits = vi.hoisted(() => ({ maxUploadMb: 23, maxPdfPages: 347 }));
+vi.mock("@/lib/env", () => ({ getServerEnv: () => ({}) }));
 const mockedReminderLimit = vi.hoisted(() => ({ manualReminderHours: 19 }));
 const mockedMcpLimits = vi.hoisted(() => ({
   recentMin: 3,
@@ -64,6 +66,23 @@ function labelKeysIn(file: string) {
 const numberLiteral = /\p{Decimal_Number}+|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion)\b/iu;
 const renderedNumber = /\p{Decimal_Number}+(?:,\p{Decimal_Number}{3})*(?:\.\p{Decimal_Number}+)?/gu;
 
+it("names the public signing page and links the registered PDF guide from the fingerprint instructions", () => {
+  const { container } = render(<HowSigningWorksPage />);
+  const heading = screen.getByRole("heading", { level: 1, name: "How signing works" });
+  expect(heading.nextElementSibling).toHaveTextContent("What Inwitness records when someone signs, and how anyone can check a signed PDF later.");
+  expect(signingMetadata.title).toBe("How signing works · Inwitness");
+  const schema = JSON.parse(container.querySelector('script[type="application/ld+json"]')!.textContent!);
+  expect(schema["@graph"]).toContainEqual(expect.objectContaining({ "@type": "WebPage", name: "How signing works" }));
+  const guide = guides.find(({ title }) => title === "guides.download.title");
+  expect(guide).toBeDefined();
+  const href = guidePath(guide!.slug);
+  expect(href).toBe("/guides/download-and-check-the-signed-pdf");
+  const link = screen.getByRole("link", { name: "Download and check a signed PDF, step by step" });
+  expect(link).toHaveAttribute("href", href);
+  const check = screen.getByRole("heading", { name: "Check a file’s fingerprint" });
+  expect(check.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
 it("lists every registered guide with its unique URL, title and summary", () => {
   render(<GuidesPage />);
   const main = within(screen.getByRole("main"));
@@ -115,7 +134,7 @@ it("registers distinct desktop and phone crops on real steps with four correctly
     for (const theme of ["light", "dark"] as const) {
       for (const scale of [1, 2] as const) {
         const path = `public${guidePictureFile(picture.id, theme, scale)}`;
-        expect(await sharp(path).metadata(), path).toMatchObject({
+        expect(await sharp(readFileSync(path)).metadata(), path).toMatchObject({
           format: "webp", width: picture.width * scale, height: picture.height * scale,
         });
       }

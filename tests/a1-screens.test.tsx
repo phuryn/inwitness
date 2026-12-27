@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import DataProcessingAgreement from "@/app/dpa/page";
@@ -9,6 +9,7 @@ import { landingPictures } from "@/app/landing-pictures";
 import TermsPage from "@/app/terms/page";
 import { AgreementsList } from "@/components/agreements/AgreementsList";
 import { AgreementsWorkspace } from "@/components/agreements/AgreementsWorkspace";
+import { DeleteAgreementButton } from "@/components/agreements/DeleteAgreementButton";
 import { FirstRunHome } from "@/components/agreements/FirstRunHome";
 import { AuthChrome } from "@/components/auth/AuthChrome";
 import { AppShell } from "@/components/shell/AppShell";
@@ -24,11 +25,14 @@ import { createSampleDataStore } from "@/lib/data/sample/store";
 import { providers } from "@/lib/legal/providers";
 
 const pushMock = vi.fn();
+const replaceMock = vi.fn();
+const refreshMock = vi.fn();
 let currentSearchParams = new URLSearchParams();
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
     push: pushMock,
-    replace: vi.fn(),
+    replace: replaceMock,
+    refresh: refreshMock,
   }),
   usePathname: () => "/",
   useSearchParams: () => currentSearchParams,
@@ -203,9 +207,17 @@ describe("Stage A1 screens", () => {
     expect(assistants.getByRole("link", { name: "Add Inwitness to Claude" })).toHaveAttribute("href", "https://claude.ai/directory/connectors/inwitness");
     const lead = hero.getByText(/Send PDFs and Word documents for signature/);
     const start = hero.getByRole("link", { name: "Start free" });
+    expect(hero.getByRole("link", { name: "Try signing a sample" })).toHaveAttribute("href", "/try");
+    const help = hero.getByRole("link", { name: "Help for signers" });
+    expect(help).toHaveAttribute("href", "/for-signers");
+    expect(help.closest("p")).toHaveTextContent(`Got an agreement to sign? Open the invitation email and select “${t("emails.signRequest.cta")}”. You don’t need an account if you’re an outside signer.`);
+    expect(screen.getByText("Upload a PDF or Word file and add who signs. A colleague in your workspace, such as the owner, gets the email too and signs while signed in. Anyone else signs from a personal email link, with no account. Set a signing order if needed.")).toBeVisible();
+    const privacy = within(screen.getByRole("region", { name: "EU document storage and preparation" }));
+    expect(privacy.getByRole("link", { name: "Data processing agreement" })).toHaveAttribute("href", "/dpa");
     expect(pricing.getByText("487 agreements a month, 42 a day")).toBeInTheDocument();
     expect(pricing.getByText("Only a free version exists today. There is no trial that ends.")).toBeVisible();
-    expect(pricing.getAllByText(/per-seat/i)).toHaveLength(1);
+    expect(pricing.getByText("Each agreement you send counts once, however many people sign it. Signing what others send you never counts.")).toHaveClass("hb-meta");
+    expect(pricing.getByText("Invite every colleague at no extra cost. No card.")).toBeVisible();
     expect(allowance).toHaveClass("hb-strong");
     expect(google).toHaveClass("hb-meta");
     expect(lead.compareDocumentPosition(allowance) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -291,7 +303,8 @@ describe("Stage A1 screens", () => {
       });
     }
     expect(schema.mainEntity).toEqual(entries);
-    expect(disclosures[0]).toHaveTextContent(/487 agreements per calendar month and 42 per day/);
+    expect(entries[0].acceptedAnswer.text).toBe("Yes, whether you work alone or with colleagues. Your organization shares 487 agreements per calendar month and 42 per day by default. Each agreement you send counts once, however many people sign it. The daily count resets at midnight in your workspace’s time zone, and the monthly count on the 1st. Drafts, practice samples, reminders and signer corrections don’t count toward it. New sends and signer corrections share a default of 250 distinct external addresses per UTC day. You can request 20 copies of completed agreements per UTC day by default.");
+    expect(entries[5].acceptedAnswer.text).toBe("Yes. By default, all other signers get their invitations at once. If you’re signing too, sign in Inwitness. With signing order on, the next person’s invitation goes out when the one before finishes. Copy recipients don’t sign: they get the signed PDF and certificate when everyone finishes. Completion emails use attachments when the files fit, with download links available for larger files.");
   });
 
   it("publishes the company facts and backup period with the canonical legal links", () => {
@@ -550,6 +563,73 @@ describe("Stage A1 screens", () => {
       item.querySelector("svg")?.getAttribute("data-icon")
     );
     expect(new Set(iconNames).size).toBe(iconNames.length);
+  });
+
+  it.each(["agreements", "templates", "documents", "all"])("shows a Library upload from the %s filter", async (kind) => {
+    const user = userEvent.setup();
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const { member, organization } = await store.member.getCurrentMember();
+    const originalUrl = window.location.href;
+    const path = "/library/client?source=test";
+    const file = new File(["PDF"], "offer.pdf", { type: "application/pdf" });
+    const fetch = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ uploadUrl: "https://storage.example.test/upload", contentType: file.type, ticket: "ticket" }))
+      .mockResolvedValueOnce(new Response(null, { status: 201 }))
+      .mockResolvedValueOnce(Response.json({ id: "document" }));
+    refreshMock.mockClear();
+    try {
+      window.history.replaceState(null, "", kind === "all" ? path : `${path}&kind=${kind}`);
+      function library(uploaded: boolean) {
+        currentSearchParams = new URLSearchParams(window.location.search);
+        return <DataProvider store={store}>
+          <LibraryWorkspace member={member} organization={organization} folders={[]} folderId="client"
+            documents={uploaded ? [{ id: "document", name: file.name, extension: "pdf", page_count: 1, updated_at: "2026-12-02" }] : []}
+            agreements={[]} sentCopies={[]} templates={[]} />
+        </DataProvider>;
+      }
+      const { rerender } = render(library(false));
+      await user.upload(screen.getByLabelText("PDF or Word file"), file);
+      await waitFor(() => expect(refreshMock).toHaveBeenCalledOnce());
+      rerender(library(true));
+      expect(window.location.pathname + window.location.search).toBe(kind === "documents" ? path + "&kind=documents" : path);
+      expect(screen.getByRole("link", { name: file.name })).toBeVisible();
+    } finally {
+      fetch.mockRestore();
+      currentSearchParams = new URLSearchParams();
+      window.history.replaceState(null, "", originalUrl);
+    }
+  });
+
+  it("returns focus on Keep editing and Escape and deletes a draft only after confirmation", async () => {
+    const user = userEvent.setup();
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const erase = vi.fn().mockResolvedValue(true);
+    store.agreements.deleteAgreement = erase;
+    replaceMock.mockClear();
+    render(<DataProvider store={store}>
+      <DeleteAgreementButton agreement={{ id: "draft", title: "Offer", status: "draft" }} returnHref="/agreements?view=drafts" />
+    </DataProvider>);
+    const trigger = screen.getByRole("button", { name: "Delete draft" });
+    for (const dismiss of ["Keep editing", "Escape"]) {
+      await user.click(trigger);
+      const dialog = screen.getByRole("dialog", { name: "Delete this draft?" });
+      expect(dialog).toHaveAccessibleDescription(/file and .*fields.*restored/);
+      const keep = within(dialog).getByRole("button", { name: "Keep editing" });
+      expect(keep).toHaveFocus();
+      if (dismiss === "Escape") await user.keyboard("{Escape}");
+      else await user.click(keep);
+      expect(dialog).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+      expect(erase).not.toHaveBeenCalled();
+      expect(replaceMock).not.toHaveBeenCalled();
+    }
+    await user.click(trigger);
+    const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: "Delete draft" });
+    expect(confirm).toHaveClass("hb-btn-danger");
+    expect(erase).not.toHaveBeenCalled();
+    await user.click(confirm);
+    expect(erase).toHaveBeenCalledExactlyOnceWith("draft", false);
+    expect(replaceMock).toHaveBeenCalledExactlyOnceWith("/agreements?view=drafts");
   });
 
   it("keeps Library row menus outside the title link and opens them by pointer and keyboard", async () => {

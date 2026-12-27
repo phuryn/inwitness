@@ -38,22 +38,25 @@ export function DeleteAgreementButton({ agreement, returnHref = "/agreements", d
     }
   }
 
-  const activate = () => draft ? void erase() : setOpen(true);
+  const close = () => { setOpen(false); setError(undefined); };
   const menuItem = canDelete && <button type="button" className="hb-menu-item hb-menu-item-danger"
-    role="menuitem" tabIndex={-1} disabled={disabled || busy} onClick={activate}>
+    role="menuitem" tabIndex={-1} disabled={disabled || busy} onClick={() => setOpen(true)}>
     <Icon name="trash" />{label}
   </button>;
   return <>
-    {renderMenu ? renderMenu(menuItem) : canDelete && <Button variant="danger" disabled={disabled || busy} onClick={activate}>
+    {renderMenu ? renderMenu(menuItem) : canDelete && <Button variant="danger" disabled={disabled || busy} onClick={(event) => {
+      // Some browsers leave focus in the editor on a pointer click.
+      event.currentTarget.focus({ preventScroll: true });
+      setOpen(true);
+    }}>
       <Icon name="trash" />{label}
     </Button>}
-    {draft && error && <p className="hb-error" role="alert">{error}</p>}
-    {open && <Dialog open mobileSheet busy={busy} title={label}
-      description={t(agreement.status === "completed" ? "erase.completed" : "erase.closed")}
-      onClose={() => { setOpen(false); setError(undefined); }}
+    {open && <Dialog open mobileSheet busy={busy} title={draft ? t("erase.draftTitle") : label}
+      description={t(draft ? "erase.draftWarning" : agreement.status === "completed" ? "erase.completed" : "erase.closed")}
+      onClose={close}
       footer={<>
-        <Button data-dialog-initial-focus disabled={busy} onClick={() => { setOpen(false); setError(undefined); }}>
-          {t("common.cancel")}
+        <Button data-dialog-initial-focus disabled={busy} onClick={close}>
+          {t(draft ? "erase.keepEditing" : "common.cancel")}
         </Button>
         <Button variant="danger" disabled={busy} onClick={() => void erase()}>{label}</Button>
       </>}>

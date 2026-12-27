@@ -91,9 +91,15 @@ export function LibraryWorkspace({ member, organization, folders, folderId, docu
     event.target.value = "";
     if (!file) return;
     void run(async () => {
+      const path = window.location.pathname;
       await uploadLibraryFile(workspace, file,
         documentId ? { operation: "replace", documentId } : { operation: "upload", folderId });
       setEdit(undefined);
+      // The user can change filters while the file is uploading.
+      if (!documentId && window.location.pathname === path) {
+        const current = readLibraryKind(new URLSearchParams(window.location.search));
+        if (current === "agreements" || current === "templates") selectListFilters({ kind: null });
+      }
       router.refresh();
     });
   }

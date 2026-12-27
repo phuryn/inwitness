@@ -82,7 +82,7 @@ export const guides: readonly Guide[] = [
     slug: "send-an-agreement-for-signature",
     title: "guides.send.title",
     summary: "guides.send.summary",
-    lastModified: "2026-12-25",
+    lastModified: "2026-12-27",
     atGlance: ["guides.send.need", "guides.send.actions", "guides.send.result"],
     pictures: [
       picture("send-upload", "guides.send.upload", 383, "guides.picture.send-upload", stackedColumns, 354),
@@ -91,7 +91,7 @@ export const guides: readonly Guide[] = [
       picture("send-review", "guides.send.review", 378, "guides.picture.send-review", stackedColumns, 539),
     ],
     steps: [
-      { title: "guides.send.upload", paragraphs: ["guides.send.start", "guides.send.uploadFile", "guides.send.fileLimits"] },
+      { title: "guides.send.upload", paragraphs: ["guides.send.start", "guides.send.uploadFile", "guides.send.fileLimits", "guides.send.deleteDraft"] },
       { title: "guides.send.people", paragraphs: ["guides.send.addPeople", "guides.send.addCopies"] },
       { title: "guides.send.fields", paragraphs: ["guides.send.placeFields", "guides.send.reviewNext"] },
       { title: "guides.send.review", paragraphs: ["guides.send.checkAndSend", "guides.send.blocked", "guides.send.afterSending", "guides.send.checkJunk"] },
@@ -101,6 +101,8 @@ export const guides: readonly Guide[] = [
       newAgreement: { label: "agreements.newAgreement", file: "src/components/agreements/AgreementsList.tsx" },
       sendForSignature: { label: "agreements.newMenu.sendForSignature", file: "src/components/agreements/AgreementsList.tsx" },
       upload: { label: "wizard.people.uploadButton", file: people },
+      deleteDraft: { label: "erase.draft", file: "src/components/agreements/DeleteAgreementButton.tsx" },
+      keepEditing: { label: "erase.keepEditing", file: "src/components/agreements/DeleteAgreementButton.tsx" },
       addSigner: { label: "wizard.people.addSignerButton", file: people },
       removeSelf: { label: "wizard.people.dontNeedToSign", file: people },
       addCopy: { label: "wizard.people.addCopyButton", file: people },

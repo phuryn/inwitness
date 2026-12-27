@@ -101,6 +101,7 @@ export function PricingPlan({ limits, signupHref }: { limits?: AgreementLimits; 
     <div className="hb-stack-sm">
       <p className="hb-landing-price">{t("landing.pricing.price")}</p>
       <p className="hb-strong">{limits ? t("landing.pricing.limits", limits) : t("landing.pricing.shared")}</p>
+      <p className="hb-meta">{t("landing.pricing.counting")}</p>
       <p>{t("landing.pricing.colleagues")}</p>
       <div className="hb-row"><StartFree arrow signupHref={signupHref} /></div>
     </div>

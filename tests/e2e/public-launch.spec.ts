@@ -128,7 +128,7 @@ test("P5 public pages share the site footer, use no browser storage and lead to 
   const targets = [
     ["/", "Inwitness: free e-signature for small organizations"],
     ...legal,
-    ["/how-signing-works", "How this was signed"],
+    ["/how-signing-works", "How signing works"],
     ["/try", "Agree to sign electronically"],
     ["/support", "Support"],
     ["/report/invalid", "Report this email"],
@@ -197,6 +197,10 @@ test("P5 public pages share the site footer, use no browser storage and lead to 
         }
       }
       await expect(isolated.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+      if (path === "/how-signing-works") {
+        await expect(isolated.getByRole("link", { name: "Download and check a signed PDF, step by step" }))
+          .toHaveAttribute("href", "/guides/download-and-check-the-signed-pdf");
+      }
       expect(await storage(isolated)).toEqual({ local: [], session: [], databases: [] });
       expect((await context.cookies(isolated.url())).every(({ name }) => essentialCookies.test(name))).toBe(true);
       const footer = isolated.getByRole("navigation", { name: "Site", exact: true });
@@ -539,7 +543,8 @@ test("landing sections stay in place and the public header fits at 320 pixels", 
     await expect(header.getByRole("navigation")).toHaveCount(0);
     await expect(header.getByRole("link", { name: "Sign in" })).toHaveCount(width === 320 ? 0 : 1);
   }
-  await page.getByRole("link", { name: "Try signing yourself", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Help for signers", exact: true })).toHaveAttribute("href", "/for-signers");
+  await page.getByRole("link", { name: "Try signing a sample", exact: true }).click();
   await expect(page).toHaveURL(/\/try$/);
 });
 
@@ -577,7 +582,9 @@ test("the landing film waits for playback and serves same-origin English caption
   expect(before.width / before.height).toBeCloseTo(16 / 9, 2);
   expect(filmRequests).toEqual([posterPath]);
 
-  await page.getByRole("link", { name: "Try signing yourself", exact: true }).focus();
+  await page.getByRole("link", { name: "Try signing a sample", exact: true }).focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Help for signers", exact: true })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(video).toBeFocused();
   await page.keyboard.press("Space");
@@ -651,7 +658,7 @@ test("every visible header or menu link reaches a dedicated page heading", async
   const targets = [
     ["Inwitness", "/", t("landing.hero.heading")],
     ["Try it", "/try", t("sign.consent.heading")],
-    ["How it works", "/how-signing-works", t("proof.how")],
+    ["How it works", "/how-signing-works", "How signing works"],
     ["For signers", "/for-signers", t("landing.nav.signers")],
     ["The law", "/the-law", t("landing.law.heading")],
     ["Guides", "/guides", t("guides.title")],
@@ -687,15 +694,20 @@ test("pricing displays the configured organization limits from the same source a
   expect(typeof daily).toBe("number");
   expect(typeof monthly).toBe("number");
   const limits = t("landing.pricing.limits", { daily, monthly });
+  const counting = "Each agreement you send counts once, however many people sign it. Signing what others send you never counts.";
+  const colleagues = "Invite every colleague at no extra cost. No card.";
 
   await page.goto("/");
   const pricing = page.locator("#pricing");
   await expect(pricing.getByText(limits, { exact: true })).toBeVisible();
   await expect(pricing.getByText("Only a free version exists today. There is no trial that ends.")).toBeVisible();
-  await expect(pricing.getByText(/per-seat/i)).toHaveCount(1);
+  await expect(pricing.getByText(counting, { exact: true })).toBeVisible();
+  await expect(pricing.getByText(colleagues, { exact: true })).toBeVisible();
   await pricing.getByRole("link", { name: "See pricing details" }).click();
   await expect(page).toHaveURL("/pricing");
   await expect(page.getByRole("main").getByText(limits, { exact: true })).toBeVisible();
+  await expect(page.getByRole("main").getByText(counting, { exact: true })).toBeVisible();
+  await expect(page.getByRole("main").getByText(colleagues, { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Contact support" })).toHaveAttribute("href", "/support");
 });
 
