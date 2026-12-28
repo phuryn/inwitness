@@ -47,7 +47,8 @@ async function answer(header, bytes) {
 
 // PDF.js runs with the browser viewer's tolerance, and a warning is its only
 // sign that it left something off a page. These are the ones that lose ink.
-// Fonts, glyph outlines and graphics states still show something, so they pass.
+// Missing fonts, glyph outlines and graphics states still show something, so they pass.
+// A font that fails to load shows nothing. checkPages looks for those itself.
 const DROPPED = {
   drawing: /^getOperatorList - ignoring (?:XObject|errors during)|^getContentStream - ignoring sub-stream/,
   image: /^Unable to decode (?:inline )?image|^Image dimensions are missing/,
@@ -70,9 +71,12 @@ function readWarnings(warnings, page) {
   }
 }
 
+const loaded = (store, id) => new Promise((resolve, reject) => store.get(id, resolve, reject));
+
 /** Reads every page the way the browser viewer does, without painting it. */
 async function checkPages(pdfjs, bytes, maxImagePixels) {
   const { pdfJsServerOptions } = await import("./pdfjs-server-options.mjs");
+  const { fontFailed, fontsSet } = await import("./page-fonts.mjs");
   const { AnnotationMode, getDocument, OPS } = pdfjs;
   // Only collect here. PDF.js would swallow anything thrown from its own warning.
   let warnings = [];
@@ -85,7 +89,8 @@ async function checkPages(pdfjs, bytes, maxImagePixels) {
   for (let number = 1; number <= document.numPages; number++) {
     warnings = [];
     const page = await document.getPage(number);
-    const { fnArray, argsArray } = await page.getOperatorList({ annotationMode: AnnotationMode.DISABLE });
+    const operators = await page.getOperatorList({ annotationMode: AnnotationMode.DISABLE });
+    const { fnArray, argsArray } = operators;
     // Images are still decoding. One that failed arrives as null.
     let missing = false;
     for (let index = 0; index < fnArray.length; index++) {
@@ -93,10 +98,17 @@ async function checkPages(pdfjs, bytes, maxImagePixels) {
       for (const id of argsArray[index]) {
         if (!/(?:^|_)(?:img|mask)_/.test(id)) continue;
         const store = id.startsWith("g_") ? page.commonObjs : page.objs;
-        if (!await new Promise((resolve, reject) => store.get(id, resolve, reject))) missing = true;
+        if (!await loaded(store, id)) missing = true;
       }
     }
     readWarnings(warnings, number);
+    for (const id of new Set(fontsSet(operators, OPS))) {
+      const font = await loaded(page.commonObjs, id);
+      if (!fontFailed(font)) continue;
+      // The character maps are our files. An unknown map name is the PDF's fault and reads differently.
+      if (/^Unable to load CMap/.test(font)) throw new Error("Character map unavailable");
+      throw new Refusal("incomplete", { reason: "font", page: number });
+    }
     if (missing) throw new Refusal("incomplete", { reason: "image", page: number });
     page.cleanup();
   }

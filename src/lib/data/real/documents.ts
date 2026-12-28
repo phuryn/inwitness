@@ -117,6 +117,13 @@ const budgetMessages = {
   word_conversion_limit: "b2.wordConversionLimit",
 } as const;
 
+/** Another request already used this ticket, and may still be reading its staged file. */
+export class UploadTicketUsedError extends AgreementInputError {
+  constructor() {
+    super(t("b2.uploadFailed"));
+  }
+}
+
 export async function admitUpload(workspaceId: string, id: string, conversionSlot = 0) {
   await checkUploadBudget(workspaceId, id, conversionSlot);
 }
@@ -142,7 +149,7 @@ function checkUploadBudgetError(error: Parameters<typeof checkDb>[0]) {
     throw new UploadBudgetError(t(budgetMessages[error.message as keyof typeof budgetMessages]), error.message);
   }
   // This ticket already used its start. Another try needs a new one.
-  if (error?.code === "23505") throw new AgreementInputError(t("b2.uploadFailed"));
+  if (error?.code === "23505") throw new UploadTicketUsedError();
   checkDb(error);
 }
 
@@ -202,7 +209,7 @@ export async function finalizeDocumentUpload(auth: VerifiedMemberAuth, ticket: s
     return result;
   } catch (error) {
     if (error instanceof UploadBudgetError) throw error;
-    if (error instanceof AgreementInputError) {
+    if (error instanceof AgreementInputError && !(error instanceof UploadTicketUsedError)) {
       await removeStaged();
     } else {
       // Another finalize can commit the document and remove the incoming bytes.
@@ -215,15 +222,22 @@ export async function finalizeDocumentUpload(auth: VerifiedMemberAuth, ticket: s
 
 type UploadSource = Uint8Array<ArrayBuffer> | (() => Promise<Uint8Array<ArrayBuffer>>);
 
+// A staged PDF used its ticket's start when the upload URL was issued. Its check uses
+// another, under an ID made from the ticket's, so the database refuses a repeat.
+function stagedCheckId(id: string) {
+  return sha256(Buffer.from(`staged-check:${id}`)).slice(0, 32).replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+}
+
 export function prepareDocument(
-  workspaceId: string, id: string, rawName: string, source: UploadSource, posted = false,
+  workspaceId: string, id: string, rawName: string, source: UploadSource, sentBy?: "post" | "staging",
 ) {
+  const isPdf = uploadFile(rawName).ext === "pdf";
   return withPreparationSlot(async () => {
     const bytes = typeof source === "function" ? await source() : source;
-    // Count a posted PDF before checking it, so refused files can't be retried without limit.
-    if (posted && uploadFile(rawName).ext === "pdf") await admitUpload(workspaceId, id);
+    // Count a PDF before checking it, so refused files can't be retried without limit.
+    if (isPdf && sentBy) await admitUpload(workspaceId, sentBy === "post" ? id : stagedCheckId(id));
     return { ...await freezeUpload(workspaceId, id, rawName, bytes), bytes };
-  });
+  }, isPdf ? workspaceId : undefined);
 }
 
 async function freezeUpload(workspaceId: string, id: string, rawName: string, bytes: Uint8Array<ArrayBuffer>) {
@@ -281,7 +295,7 @@ export async function saveUploadedDocument(
   const id = upload?.id ?? randomUUID();
   const issuedId = upload?.staged ? id : undefined;
   const { fileName, ext, pdf: prepared, bytes } = await prepareDocument(
-    auth.workspaceId, id, rawName, source, upload && !upload.staged,
+    auth.workspaceId, id, rawName, source, upload && (upload.staged ? "staging" : "post"),
   );
   let pdf = prepared;
   const isWord = ext !== "pdf";

@@ -1,6 +1,7 @@
 import "./pdfjs-compat.mjs";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { t } from "@/i18n";
+import { fontFailed, fontsSet } from "./page-fonts.mjs";
 
 type PdfJs = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 let pdfjsModulePromise: Promise<PdfJs> | null = null;
@@ -69,16 +70,22 @@ export async function loadPdfDocument(
 
 const isImage = (id: string) => /(?:^|_)img_/.test(id);
 
-/** PDF.js skips an image it couldn't decode and reports the page as drawn. The image is left as null. */
-async function requireDecodedImages(page: PDFPageProxy, annotationMode: number) {
-  const empty = (objects: PDFPageProxy["objs"]) =>
-    [...objects].flatMap(([id, data]) => data === null && isImage(id) ? [id as string] : []);
-  let missing = empty(page.objs).length > 0;
-  // Images used on several pages are shared by the document. Ask which of them this page draws.
-  const shared = new Set(empty(page.commonObjs));
-  if (!missing && shared.size) {
-    const { argsArray } = await page.getOperatorList({ annotationMode });
-    missing = argsArray.some((args) => Array.isArray(args) && args.some((id) => shared.has(id)));
+/**
+ * PDF.js skips an image it couldn't decode, and text in a font it couldn't load, and reports the page
+ * as drawn. The image is left as null and the font as an error message.
+ */
+async function requireImagesAndFonts(page: PDFPageProxy, pdfjs: PdfJs) {
+  const failed = (objects: PDFPageProxy["objs"], hasFailed: (id: string, data: unknown) => boolean) =>
+    new Set([...objects].flatMap(([id, data]) => hasFailed(id, data) ? [id as string] : []));
+  const emptyImage = (id: string, data: unknown) => data === null && isImage(id);
+  let missing = failed(page.objs, emptyImage).size > 0;
+  // Fonts, and images used on several pages, are shared by the document. Ask which of them this page uses.
+  const images = failed(page.commonObjs, emptyImage);
+  const fonts = failed(page.commonObjs, (id, data) => !isImage(id) && fontFailed(data));
+  if (!missing && (images.size || fonts.size)) {
+    const operators = await page.getOperatorList({ annotationMode: pdfjs.AnnotationMode.DISABLE });
+    missing = operators.argsArray.some((args) => Array.isArray(args) && args.some((id) => images.has(id))) ||
+      [...fontsSet(operators, pdfjs.OPS)].some((id) => fonts.has(id));
   }
   if (missing) throw new Error(t("pdf.loadError"));
 }
@@ -139,7 +146,7 @@ export function startRenderPdfPageToCanvas(
     activeTask = renderTask;
 
     await renderTask.promise;
-    await requireDecodedImages(page, pdfjs.AnnotationMode.DISABLE);
+    await requireImagesAndFonts(page, pdfjs);
 
     return {
       pageNumber,

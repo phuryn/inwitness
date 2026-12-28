@@ -12,7 +12,7 @@ import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { LibraryDocumentRow } from "@/lib/supabase/types";
 import {
   admitUpload, DOCUMENT_BUCKET, fetchDocumentObject, issueDocumentUpload,
-  prepareDocument, readUploadGrant, sha256, stagedPath, storedPdfResponse, uploadFile, UploadBudgetError,
+  prepareDocument, readUploadGrant, sha256, stagedPath, storedPdfResponse, uploadFile, UploadBudgetError, UploadTicketUsedError,
 } from "./documents";
 import { AgreementInputError, checkDb } from "./request";
 import { readUpload } from "./upload-body";
@@ -186,7 +186,7 @@ export async function finalizeLibraryUpload(auth: VerifiedMemberAuth, ticket: st
   let removeStaged = !body;
   try {
     const prepared = await prepareDocument(auth.workspaceId, version, fileName,
-      async () => readUpload(body ?? await fetchDocumentObject(staged, failed)), Boolean(body));
+      async () => readUpload(body ?? await fetchDocumentObject(staged, failed)), body ? "post" : "staging");
     let { pdf } = prepared;
     const frozen = await bucket.upload(files.frozen, pdf.bytes, { contentType: "application/pdf", upsert: false });
     if (frozen.error) {
@@ -224,6 +224,7 @@ export async function finalizeLibraryUpload(auth: VerifiedMemberAuth, ticket: st
       removeStaged = false;
       throw error;
     }
+    if (error instanceof UploadTicketUsedError) removeStaged = false;
     if (replayed(await findDocument(auth, documentId))) return documentId;
     throw error;
   } finally {

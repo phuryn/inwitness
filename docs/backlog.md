@@ -90,7 +90,7 @@ Moved from the product brief on 28 Dec 2026 (decision D41). Each gap is where an
 
 ## Resolved work
 
-- Browser PDF previews, field placement and signing now load JavaScript scan decoders, CMaps and standard fonts. New PDFs that the viewer can't show in full are refused during upload, in a separate process with time and memory limits. Existing stored files are not rechecked, but signing pauses when the viewer finds an image it can't decode.
+- Browser PDF previews, field placement and signing now load JavaScript scan decoders, CMaps and standard fonts. New PDFs that the viewer can't show in full are refused during upload, in a separate process with time and memory limits. Existing stored files are not rechecked, but signing pauses when the viewer finds an image it can't decode or a font it can't load.
 
 - The Library explains keeping a file without sending it and reusing roles, field positions and sender-filled fields in a template. **Documents** keeps **Upload** in the header and **Send for signature** on each document. The toolbar no longer offers **New agreement** there.
 - The Fernhill contract, its `/try` copy and the signed sample now number Signatures as section 4. The regenerated certificate matches the new files.

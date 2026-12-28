@@ -8,6 +8,8 @@ import { freezePdfDocument } from "@/lib/pdf/freeze";
 import { loadPdfDocument, startRenderPdfPageToCanvas } from "@/lib/pdf/viewer";
 import { pageFixture } from "./fixtures/pdf-pages";
 
+const assets = vi.hoisted(() => ({ cmaps: undefined as string | undefined }));
+
 // Keep the viewer options and the real PDF.js parser. Resolve the viewer's
 // public asset URLs on disk for Node's binary reader and module loader.
 vi.mock("pdfjs-dist/legacy/build/pdf.mjs", async (importOriginal) => {
@@ -27,7 +29,7 @@ vi.mock("pdfjs-dist/legacy/build/pdf.mjs", async (importOriginal) => {
       return pdfjs.getDocument({
         ...options,
         wasmUrl: pathToFileURL(local(options.wasmUrl)).href,
-        cMapUrl: local(options.cMapUrl),
+        cMapUrl: local(assets.cmaps ?? options.cMapUrl),
         standardFontDataUrl: local(options.standardFontDataUrl),
       });
     },
@@ -38,6 +40,7 @@ const asset = vi.fn(async (url: string) => new Response(await readFile(join(proc
 beforeEach(() => {
   vi.stubGlobal("window", { requestAnimationFrame: setImmediate, cancelAnimationFrame: clearImmediate });
   asset.mockClear();
+  assets.cmaps = undefined;
   vi.stubGlobal("fetch", asset);
 });
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -54,6 +57,35 @@ it("reports a page whose image couldn't be decoded instead of showing it blank",
   } finally {
     await pdf.loadingTask.destroy();
   }
+});
+
+it.each(["broken-font", "broken-font-in-pattern", "unknown-map"] as const)(
+  "reports a page whose font couldn't be loaded instead of leaving its text out (%s)", async (kind) => {
+    const pdf = await loadPdfDocument(await pageFixture(kind));
+    try {
+      await expect(paint(pdf, 1)).rejects.toThrow("Could not render this PDF page.");
+    } finally {
+      await pdf.loadingTask.destroy();
+    }
+  },
+);
+
+it("reports a page whose character map doesn't download, each time it's drawn", async () => {
+  assets.cmaps = "/pdf-worker/missing/";
+  const pdf = await loadPdfDocument(await pageFixture("cjk"));
+  try {
+    for (const attempt of [1, 2]) {
+      await expect(paint(pdf, 1), `attempt ${attempt}`).rejects.toThrow("Could not render this PDF page.");
+    }
+  } finally {
+    await pdf.loadingTask.destroy();
+  }
+});
+
+it.each(["odd-type3", "large-scan"] as const)("shows the %s page the upload check accepts", async (kind) => {
+  const pdf = await loadPdfDocument(await pageFixture(kind));
+  await expect(paint(pdf, 1)).resolves.toMatchObject({ pageNumber: 1 });
+  await pdf.loadingTask.destroy();
 });
 
 it("reports every page that shares an image it can't decode, and only those", async () => {

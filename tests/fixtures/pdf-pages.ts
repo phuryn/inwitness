@@ -7,7 +7,11 @@ export type PageFixture =
   | "broken-glyph" | "missing-gstate"
   // One damaged part the viewer leaves off the page.
   | "missing-gstate-then-broken" | "bad-image" | "bad-mask" | "bad-shared-image" | "bad-inline-image" | "bad-colour"
-  | "huge-image";
+  | "broken-font" | "broken-font-in-pattern" | "unknown-map"
+  // A Type3 font whose unused glyph sets a font that can't load.
+  | "odd-type3"
+  // An A3 page scanned at 600 dpi in black and white, and a colour page past the pixel limit.
+  | "large-scan" | "huge-image";
 
 /** A CFF font whose "A" is a square drawn with the abs operator, which PDF.js can't turn into a path. */
 function oddGlyphFont() {
@@ -74,13 +78,52 @@ export async function pageFixture(kind: PageFixture) {
     });
     const name = page.node.newXObject("Scan", context.register(image));
     content(`q 400 0 0 400 0 0 cm ${name} Do Q`);
-  } else if (kind === "cjk") {
+  } else if (kind === "large-scan") {
+    const [width, height] = [7016, 9921];
+    // The left half is white, the right half black.
+    const row = Buffer.alloc(width / 8, 0xff).fill(0, Math.ceil(width / 16));
+    const image = context.flateStream(Buffer.concat(Array(height).fill(row)), {
+      Type: "XObject", Subtype: "Image", Width: width, Height: height, BitsPerComponent: 1, ColorSpace: "DeviceGray",
+    });
+    content(`q 400 0 0 400 0 0 cm ${page.node.newXObject("Scan", context.register(image))} Do Q`);
+  } else if (kind.startsWith("broken-font") || kind === "odd-type3") {
+    page.drawText("Payment terms", { x: 20, y: 350 });
+    const file = context.register(context.flateStream(oddGlyphFont(), { Subtype: "Type1C" }));
+    // PDF.js can't name this font, so it gives up on it.
+    const broken = context.register(context.obj({
+      Type: "Font", Subtype: "Type1", FirstChar: 65, LastChar: 65, Widths: [700],
+      FontDescriptor: { Type: "FontDescriptor", Flags: 4, FontBBox: [0, 0, 700, 700], FontFile3: file },
+    }));
+    if (kind === "broken-font") {
+      content(`BT ${page.node.newFontDictionary("Broken", broken)} 80 Tf 20 160 Td (AAA) Tj ET`);
+    } else if (kind === "broken-font-in-pattern") {
+      const pattern = context.register(context.stream("BT /Broken 80 Tf 20 20 Td (A) Tj ET", {
+        Type: "Pattern", PatternType: 1, PaintType: 1, TilingType: 1, BBox: [0, 0, 100, 100], XStep: 100, YStep: 100,
+        Resources: { Font: { Broken: broken } },
+      }));
+      page.node.normalizedEntries().Resources.set(PDFName.of("Pattern"), context.obj({ Stamp: pattern }));
+      content("/Pattern cs /Stamp scn 20 20 300 300 re f");
+    } else {
+      const glyph = (operators: string) => context.register(context.stream(operators));
+      const type3 = context.register(context.obj({
+        Type: "Font", Subtype: "Type3", FontBBox: [0, 0, 700, 700], FontMatrix: [0.001, 0, 0, 0.001, 0, 0],
+        FirstChar: 65, LastChar: 66, Widths: [700, 700], Encoding: { Type: "Encoding", Differences: [65, "a", "b"] },
+        CharProcs: {
+          a: glyph("700 0 0 0 700 700 d1 0 0 500 500 re f"),
+          b: glyph("700 0 0 0 700 700 d1 BT /Broken 500 Tf (A) Tj ET"),
+        },
+        Resources: { Font: { Broken: broken } },
+      }));
+      content(`BT ${page.node.newFontDictionary("Drawn", type3)} 80 Tf 20 160 Td (AAA) Tj ET`);
+    }
+  } else if (kind === "cjk" || kind === "unknown-map") {
     const cid = context.obj({
       Type: "Font", Subtype: "CIDFontType0", BaseFont: "HeiseiMin-W3",
       CIDSystemInfo: { Registry: PDFString.of("Adobe"), Ordering: PDFString.of("Japan1"), Supplement: 2 },
     });
     const font = context.obj({
-      Type: "Font", Subtype: "Type0", BaseFont: "HeiseiMin-W3", Encoding: "UniJIS-UCS2-H",
+      Type: "Font", Subtype: "Type0", BaseFont: "HeiseiMin-W3",
+      Encoding: kind === "cjk" ? "UniJIS-UCS2-H" : "Unknown-Map-H",
       DescendantFonts: [context.register(cid)],
     });
     const name = page.node.newFontDictionary("Japanese", context.register(font));
@@ -101,7 +144,7 @@ export async function pageFixture(kind: PageFixture) {
     content(`BT ${page.node.newFontDictionary("Odd", font)} 80 Tf 20 160 Td (AAA) Tj ET`);
   } else if (kind === "bad-image" || kind === "bad-mask" || kind === "bad-shared-image" || kind === "huge-image") {
     // Starts like a JPEG and has no picture in it.
-    const side = kind === "huge-image" ? 8000 : 300;
+    const side = kind === "huge-image" ? 13_000 : 300;
     const image = context.register(context.stream(Uint8Array.of(0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4), {
       Type: "XObject", Subtype: "Image", Width: side, Height: side, Filter: "DCTDecode",
       ...(kind === "bad-mask" ? { ImageMask: true, BitsPerComponent: 1 } : { BitsPerComponent: 8, ColorSpace: "DeviceRGB" }),

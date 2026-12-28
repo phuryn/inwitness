@@ -342,7 +342,38 @@ it.each(["agreement", "library"])("gives a tab opened before the release an uplo
   request.mockResolvedValueOnce(new Response(await pageFixture("scan")));
   expect((await finish(good.ticket)).status).toBe(201);
   expect(insert).toHaveBeenCalledOnce();
-  expect(rpc).toHaveBeenCalledTimes(2);
+  // One start for each URL and one for each check.
+  expect(new Set(rpc.mock.calls.map(([, args]) => args.p_upload_id)).size).toBe(4);
+});
+
+/** Keeps one start per ID, as the database does. */
+function recordStarts() {
+  const used = new Set<string>();
+  rpc.mockImplementation(async (_name, { p_upload_id: id }) => {
+    if (id !== null && used.has(id)) return { data: null, error: { code: "23505", message: "duplicate key value" } };
+    used.add(id);
+    return success(null);
+  });
+}
+
+it.each(["agreement", "library"])("checks a staged %s PDF once per ticket and leaves its file to the first request", async (entry) => {
+  const refused = vi.spyOn(console, "warn").mockImplementation(() => {});
+  recordStarts();
+  const grant = await (entry === "agreement"
+    ? issue(control({ size: 1024 }, workspaceId, "agreement.pdf", "earlier"))
+    : library(control({
+      size: 1024, fileName: "agreement.pdf", target: { operation: "upload", folderId: null },
+    }, workspaceId, "agreement.pdf", "earlier")));
+  const { ticket } = await grant.json();
+  const bytes = await pageFixture("broken");
+  // The same file is there each time, as if it had been uploaded again.
+  request.mockImplementation(async () => new Response(bytes));
+  const finish = () => (entry === "agreement" ? finalize : library)(control({ ticket }, workspaceId, "agreement.pdf", "earlier"));
+  const responses = await Promise.all([finish(), finish(), finish()]);
+  expect(responses.map(({ status }) => status)).toEqual([400, 400, 400]);
+  expect((await responses[1].json()).error).toBe("The upload couldn't be saved. Try again.");
+  expect(refused).toHaveBeenCalledOnce();
+  expect(storage.remove).toHaveBeenCalledOnce();
 });
 
 it.each(["exact", "short", "missing", "invalid"])("keeps frozen bytes and SHA-256 with content length %s", async (length) => {
@@ -421,6 +452,35 @@ it("shares three preparation slots across staged, Library and direct uploads", a
     vi.useRealTimers();
   }
   expect((await direct("workspace-d")).status).toBe(201);
+});
+
+it("prepares one PDF at a time for each workspace, so one workspace can't hold every slot", async () => {
+  const bytes = await pageFixture("ordinary");
+  const release = Promise.withResolvers<void>();
+  const started: string[] = [];
+  const upload = (workspace: string) => issue(new Request(site + "/api/documents", {
+    method: "POST", headers: { origin: site, "x-inwitness-workspace": workspace, "x-inwitness-filename": "agreement.pdf" },
+    body: new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        started.push(workspace);
+        await release.promise;
+        controller.enqueue(bytes);
+        controller.close();
+      },
+    }, { highWaterMark: 0 }),
+    duplex: "half",
+  } as RequestInit));
+  const busy = ["workspace-a", "workspace-a", "workspace-a"].map(upload);
+  const others = ["workspace-b", "workspace-c"].map(upload);
+  try {
+    await vi.waitFor(() => expect(started).toHaveLength(3));
+    expect(started).toEqual(["workspace-a", "workspace-b", "workspace-c"]);
+  } finally {
+    release.resolve();
+    await Promise.all([...busy, ...others]);
+  }
+  for (const response of await Promise.all([...busy, ...others])) expect(response.status).toBe(201);
+  expect(started).toHaveLength(5);
 });
 
 async function stageWord() {

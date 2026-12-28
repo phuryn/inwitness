@@ -1,4 +1,8 @@
 // @vitest-environment node
+import { spawnSync } from "node:child_process";
+import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { beforeEach, expect, it, vi } from "vitest";
 import { MAX_UPLOAD_BYTES } from "@/lib/data/real/upload-body";
 import { freezePdfDocument } from "@/lib/pdf/freeze";
@@ -21,17 +25,35 @@ it("returns the same frozen PDF the app used to prepare itself", async () => {
   expect(prepared.bytes.byteLength).toBe(bytes.byteLength);
 });
 
-it.each(["broken-glyph", "missing-gstate", "missing-font"] as const)("accepts a page the viewer still shows (%s)", async (kind) => {
+it.each(["broken-glyph", "missing-gstate", "missing-font", "odd-type3", "large-scan"] as const)("accepts a page the viewer still shows (%s)", async (kind) => {
   expect(await refusal(await pageFixture(kind))).toBe("accepted");
   expect(warn).not.toHaveBeenCalled();
 });
 
 it.each([
   ["bad-image", "image"], ["bad-shared-image", "image"], ["bad-mask", "drawing"], ["bad-inline-image", "image"],
+  ["broken-font", "font"], ["broken-font-in-pattern", "font"], ["unknown-map", "font"],
   ["bad-colour", "colour"], ["broken", "drawing"], ["missing-gstate-then-broken", "drawing"],
 ] as const)("refuses a page the viewer would show without its %s", async (kind, reason) => {
   expect(await refusal(await pageFixture(kind))).toBe("incomplete");
   expect(warn).toHaveBeenCalledExactlyOnceWith("PDF upload refused", { status: "incomplete", reason, page: kind === "broken" ? 2 : 1 });
+});
+
+it("reports a fault, not a bad PDF, when a character map is missing from the server", async () => {
+  const root = await mkdtemp(join(tmpdir(), "upload-check-"));
+  try {
+    // An install of PDF.js without its maps. The check finds PDF.js's data files from its working directory.
+    await mkdir(join(root, "node_modules/pdfjs-dist"), { recursive: true });
+    await copyFile("node_modules/pdfjs-dist/package.json", join(root, "node_modules/pdfjs-dist/package.json"));
+    const { stdout } = spawnSync(process.execPath, [
+      resolve("src/lib/pdf/check-upload.mjs"), JSON.stringify({ ...UPLOAD_CHECK_LIMITS, maxBytes: MAX_UPLOAD_BYTES }),
+    ], { cwd: root, input: await pageFixture("cjk") });
+    const answer = JSON.parse(stdout.toString("utf8").split("\n")[0]);
+    expect(answer.status).toBe("fault");
+    expect(answer.at[0]).toContain("checkPages");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 it("stops an image that inflates past the memory limit while the server keeps answering", async () => {

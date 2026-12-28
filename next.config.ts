@@ -7,6 +7,7 @@ assertValidBuildEnv(process.env);
 // PDF.js also loads its Node worker and binary assets dynamically.
 const pdfCheckFiles = [
   "./src/lib/pdf/check-upload.mjs", "./src/lib/pdf/freeze.ts", "./src/lib/pdf/pdfjs-server-options.mjs",
+  "./src/lib/pdf/page-fonts.mjs",
   "./node_modules/pdf-lib/**/*.{js,json}", "./node_modules/@pdf-lib/{standard-fonts,upng}/**/*.{js,json}",
   "./node_modules/pako/**/*.{js,json}",
   "./node_modules/pdfjs-dist/package.json", "./node_modules/pdfjs-dist/legacy/build/{pdf,pdf.worker}.mjs",
