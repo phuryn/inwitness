@@ -40,6 +40,7 @@ Report vulnerabilities privately as described in [SECURITY.md](../SECURITY.md).
 | In-place signer editing in Documents and people | Fixing a typo before Send currently requires removing and re-adding the signer (dropping placed fields) | Senders report re-placing fields after fixing typos |
 | Preview before saving a file swap in Documents and people | Swapping a draft's file saves immediately (Use template already previews dropped fields first) | Senders report losing fields during trial swaps |
 | Replace the document on a saved template | Currently senders can swap the file per agreement in Use | Authors want to revise a template's base PDF while keeping role history |
+| Review shows the agreement as it will go out: the document with the values filled in and every field in place | Newcomer findings 28 and 29: all four readers in the 28 Dec run wanted to check the finished document before sending, and the reuse readers couldn't tell who fills which field until they placed one. Today Back reaches Fields, and filled values appear only after sending | Senders send an agreement again because a value or field was wrong, or a customer asks to see the result before sending |
 | Multi-document agreements and in-wizard library picker | Library flows currently start from the Library row with one document per agreement | Multi-document envelopes are scheduled |
 | Admin-only folders | Workspace folders are shared across all members | Teams request private or admin-only folders |
 | Preserve visible PDF annotations on freeze | Freezing flattens AcroForm fields and strips `/Annots` for safety | Senders need non-scripted visible annotations preserved |
@@ -65,9 +66,7 @@ Report vulnerabilities privately as described in [SECURITY.md](../SECURITY.md).
 | Mailbox previews from before the Privacy footer was added can omit that link | The development mailbox needs to show current footers on historical messages. |
 | The hero and pricing card show the default allowance (500 a month, 50 a day); an operator can lower one workspace's limit, which that workspace meets only at Send | `src/app/page.tsx`, `landing.hero.allowanceWithLimits` | The next landing copy pass: add "by default" |
 | The `/try` sample certificate isn't stamped as a sample (the downloaded PDF already carries the signature the visitor drew) | `SigningExperience.tsx`, `scripts/generate-sample-pdfs.mjs` | The next sample refresh |
-| The Fernhill sample, the `/try` demo copy included, jumps from section 3 to “9. Signatures” and leaves most of page 1 blank: sections 4 to 8 aren’t in `scripts/generate-sample-pdfs.mjs`. Renumber to 4, or add the missing sections and regenerate; about 30 min. | The next sample refresh, or before the demo is promoted in a film, post or listing. |
-| Library's **Documents** filter shows **New agreement**, which opens a fresh upload rather than a library document (the wizard has no library picker), so the action doesn't match the view. Recommended: show no toolbar action under Documents, since **Upload** sits in the header and each row has **Send for signature**; consider plainer filter labels at the same time. About 30 min with a test. | The next small batch. |
-| Library documents are files the workspace keeps and may or may not send for signature, but only PDF and Word are accepted, and the Library text says "Upload documents to send later". Two ideas: accept any file type (a deck, a spreadsheet) kept beside a client's agreements, and keep contracts signed outside Inwitness with the ones signed here. Not now: the segment already keeps a shared drive, and every library-document send so far was a file meant for signing. With the Documents filter fix above, reword the Library text to say documents may be kept without sending. | Three customers ask to keep other file types or externally signed contracts in Inwitness. |
+| Library documents are files the workspace keeps and may or may not send for signature. Only PDF and Word are accepted. Two ideas remain open. Accept other file types (a deck, a spreadsheet) beside a client's agreements, and keep contracts signed outside Inwitness with the ones signed here. The segment already keeps a shared drive, and every library-document send so far was a file meant for signing. | Three customers ask to keep other file types or externally signed contracts in Inwitness. |
 
 ## Competitive gaps
 
@@ -90,6 +89,9 @@ Moved from the product brief on 28 Dec 2026 (decision D41). Each gap is where an
 | 13 | A recognized name | First-time signers deciding whether to trust the email | Lead with the sender's company in invitations; gaps 1 and 3 help. | Completion within 7 days below 80% |
 
 ## Resolved work
+
+- The Library explains keeping a file without sending it and reusing roles, field positions and sender-filled fields in a template. **Documents** keeps **Upload** in the header and **Send for signature** on each document. The toolbar no longer offers **New agreement** there.
+- The Fernhill contract, its `/try` copy and the signed sample now number Signatures as section 4. The regenerated certificate matches the new files.
 
 - The 4 Dec performance stage reduced signing-link time to visible consent from 2,886 to 1,042 ms on a small PDF and from 2,353 to 968 ms on the 17.9 MB fixture. Five field moves through Review fell from 10,698 to 2,503 ms and from 13,635 to 2,367 ms. These are paired local lab measurements.
 - The signed PDF stream now stays open through the final access check. The browser harness records PDF byte counts and renderer errors when signing previews fail.

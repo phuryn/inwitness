@@ -588,11 +588,34 @@ describe("Stage A1 screens", () => {
         </DataProvider>;
       }
       const { rerender } = render(library(false));
+      const toolbar = screen.getByRole("group", { name: "Library contents" }).parentElement!;
+      if (kind === "documents") {
+        expect(toolbar.children).toHaveLength(1);
+        expect(screen.getByRole("button", { name: "Upload" })).toBeVisible();
+      } else {
+        const template = kind === "templates";
+        expect(within(toolbar).getByRole("link", { name: template ? "New template" : "New agreement" }))
+          .toHaveAttribute("href", template ? "/templates/new?folder=client" : "/agreements/new?folder=client");
+      }
+      if (kind === "templates") {
+        expect(screen.getByText("Only templates in this folder are shown.")).toBeVisible();
+        expect(screen.getByRole("link", { name: "View templates in all folders" })).toHaveAttribute("href", "/templates");
+      }
+      if (kind === "all") {
+        expect(screen.getByText(/Upload a PDF or Word file to keep here without sending it/)).toBeVisible();
+      }
       await user.upload(screen.getByLabelText("PDF or Word file"), file);
       await waitFor(() => expect(refreshMock).toHaveBeenCalledOnce());
       rerender(library(true));
       expect(window.location.pathname + window.location.search).toBe(kind === "documents" ? path + "&kind=documents" : path);
       expect(screen.getByRole("link", { name: file.name })).toBeVisible();
+      expect(screen.getByText(/“Save as template” in its menu keeps signer roles, field positions and spaces for details you fill in each time/)).toBeVisible();
+      if (kind === "documents") {
+        expect(toolbar.children).toHaveLength(1);
+        expect(screen.getByRole("button", { name: "Send for signature" })).toBeVisible();
+        await user.click(screen.getByRole("button", { name: "Actions for offer.pdf" }));
+        expect(screen.getByRole("link", { name: "Save as template" })).toHaveAttribute("href", "/templates/new?document=document");
+      }
     } finally {
       fetch.mockRestore();
       currentSearchParams = new URLSearchParams();
@@ -642,6 +665,7 @@ describe("Stage A1 screens", () => {
         agreements={[]} sentCopies={[]} templates={[]} />
     </DataProvider>);
     const row = screen.getByRole("row", { name: /Client work/ });
+    expect(screen.getByRole("link", { name: "All templates" })).toHaveAttribute("href", "/templates");
     const link = within(row).getByRole("link", { name: "Client work" });
     const trigger = within(row).getByRole("button", { name: "Actions for Client work" });
     const originalUrl = window.location.href;

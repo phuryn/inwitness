@@ -158,7 +158,11 @@ export function LibraryWorkspace({ member, organization, folders, folderId, docu
       <div className="hb-head">
         <div className="hb-head-text">
           <h1 className="hb-h1">{heading}</h1>
-          <p className="hb-sub">{t("library.description")}</p>
+          {filter === "templates" ? (
+            <p className="hb-sub">
+              {t("library.templatesHere")} <Link className="hb-link" href="/templates">{t("library.viewAllTemplates")}</Link>
+            </p>
+          ) : <p className="hb-sub">{t("library.description")}</p>}
         </div>
         <div className="hb-row">
           {newFolderButton}{uploadButton}
@@ -174,9 +178,10 @@ export function LibraryWorkspace({ member, organization, folders, folderId, docu
           {filters.map(({ value, label }) => <button key={value} type="button" className="hb-seg-item"
             aria-pressed={filter === value} onClick={() => selectListFilters({ kind: value === "all" ? null : value })}>{t(label)}</button>)}
         </div>
-        {filter === "templates" ? <ButtonLink href={`/templates/new?folder=${encodeURIComponent(folderId ?? "")}`}>
+        {filter === "templates" && <ButtonLink href={`/templates/new?folder=${encodeURIComponent(folderId ?? "")}`}>
           <Icon name="plus" />{t("templates.new")}
-        </ButtonLink> : <ButtonLink href={`/agreements/new?folder=${encodeURIComponent(folderId ?? "")}`}>
+        </ButtonLink>}
+        {(filter === "all" || filter === "agreements") && <ButtonLink href={`/agreements/new?folder=${encodeURIComponent(folderId ?? "")}`}>
           <Icon name="plus" />{t("library.newAgreement")}
         </ButtonLink>}
       </div>

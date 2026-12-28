@@ -302,7 +302,7 @@ export function AppShell({
         ))}
         <Link href="/templates" className="hb-nav-item" aria-current={activeTemplates ? "page" : undefined}
           onClick={onAfterNavigate}>
-          <Icon name="copy" /><span className="hb-nav-label">{t("templates.title")}</span>
+          <Icon name="copy" /><span className="hb-nav-label">{t("templates.allFolders")}</span>
         </Link>
       </div>}
       </>

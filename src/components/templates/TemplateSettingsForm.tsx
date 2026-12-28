@@ -98,7 +98,8 @@ export function TemplateSettingsForm({ workspace, folders, initial, document, so
             <section className="hb-card">
               {currentFile && <div className="hb-doc"><DocThumb /><span className="hb-row-title">{currentFile.name}</span></div>}
               {!existing && !document && !currentFile && <>
-                <label className="hb-field"><span className="hb-label">{t("wizard.people.uploadButton")}</span>
+                <p className="hb-help">{t("templates.overlayHelp")}</p>
+                <label className="hb-field"><span className="hb-label">{t("library.file")}</span>
                   <input type="file" className="hb-input" accept=".pdf,.doc,.docx" disabled={busy} onChange={(event) => {
                     const file = event.target.files?.[0];
                     event.target.value = "";

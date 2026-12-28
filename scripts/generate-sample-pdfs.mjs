@@ -420,7 +420,7 @@ async function generateFernhillRedesignPdf(outPath, demo = false) {
     null,
     [
       {
-        heading: "9. Signatures",
+        heading: "4. Signatures",
         paragraphs: [
           "Both parties sign below to confirm this contract. Once both signatures are complete, every signer and copy recipient receives the signed PDF.",
         ],
@@ -555,14 +555,15 @@ const certificateOnly = process.argv.includes("--certificate-only");
 const regenerateAll = !certificateOnly && !process.argv.includes("--fernhill-only");
 fs.mkdirSync(completedDir, { recursive: true });
 
+if (!certificateOnly) {
+  await generateFernhillRedesignPdf(path.join(outDir, "website-redesign-fernhill.pdf"));
+  await generateFernhillRedesignPdf(path.join(outDir, "website-redesign-fernhill-demo.pdf"), true);
+}
+
 if (regenerateAll) {
 await generateNordhavnServicesPdf(
   path.join(outDir, "services-agreement-nordhavn.pdf")
 );
-await generateFernhillRedesignPdf(
-  path.join(outDir, "website-redesign-fernhill.pdf")
-);
-await generateFernhillRedesignPdf(path.join(outDir, "website-redesign-fernhill-demo.pdf"), true);
 await generateSimpleTwoPagePdf(path.join(outDir, "mutual-nda-fernhill.pdf"), {
   docTitle: "Mutual NDA - Fernhill Studio",
   author: "Brightline Software sp. z o.o.",

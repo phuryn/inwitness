@@ -1521,6 +1521,7 @@ test("P4 library files in a nested folder can be sent again and an unsent copy o
     await expect(page.getByRole("main")).toBeVisible();
     await navigate("Library");
     await expect(page.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
+    await expect(page.getByText("Upload a PDF or Word file to keep here without sending it.")).toBeVisible();
     await newFolder("Clients");
     await newFolder("Fernhill Studio");
     const nested = new URL(page.url()).pathname;
@@ -1529,10 +1530,16 @@ test("P4 library files in a nested folder can be sent again and an unsent copy o
     await page.goForward();
     await expect(page.getByRole("heading", { name: "Fernhill Studio", exact: true })).toBeVisible();
     const libraryFilters = page.getByRole("group", { name: "Library contents" });
+    await libraryFilters.getByRole("button", { name: "Templates", exact: true }).click();
+    await expect(page).toHaveURL(`${nested}?kind=templates`);
+    await expect(page.getByText(/Only templates in this folder are shown/)).toBeVisible();
+    await expect(page.getByRole("link", { name: "View templates in all folders" })).toHaveAttribute("href", "/templates");
+    await expect(page.getByRole("link", { name: "New template", exact: true })).toHaveAttribute("href", `/templates/new?folder=${nested.split("/").at(-1)}`);
     const agreementsFilter = libraryFilters.getByRole("button", { name: "Agreements", exact: true });
     await agreementsFilter.click();
     await expect(page).toHaveURL(`${nested}?kind=agreements`);
     await expect(agreementsFilter).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("main").getByRole("link", { name: "New agreement" })).toBeVisible();
     const chooser = page.waitForEvent("filechooser");
     await page.getByRole("button", { name: "Upload", exact: true }).click();
     await (await chooser).setFiles(`public/samples/${file}`);
@@ -1544,6 +1551,11 @@ test("P4 library files in a nested folder can be sent again and an unsent copy o
     await expect(page).toHaveURL(documentsUrl);
     await page.reload();
     await expect(libraryFilters.getByRole("button", { name: "Documents", exact: true })).toHaveAttribute("aria-pressed", "true");
+    const toolbar = page.locator(".hb-toolbar").filter({ has: libraryFilters });
+    await expect(toolbar.locator(":scope > *")).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Upload", exact: true })).toBeVisible();
+    await expect(documentRow().getByRole("button", { name: "Send for signature" })).toBeVisible();
+    await expect(page.getByText(/“Save as template” in its menu keeps signer roles/)).toBeVisible();
     const fileLink = documentRow().getByRole("link", { name: file, exact: true });
     const fileHref = (await fileLink.getAttribute("href"))!;
     // Let the real file route serve the bytes and keep the browser's PDF viewer out of the history assertion.
@@ -1749,8 +1761,9 @@ test("P4 templates turn a sent agreement into a reusable document with sender-fi
   const outsideContext = await browser.newContext({ baseURL: "http://localhost:3000", viewport: page.viewportSize()! });
   try {
     await signup(page, email);
-    await openMemberView(page, "Templates");
+    await openMemberView(page, "All templates");
     await expect(page.getByText("No templates yet", { exact: true })).toBeVisible();
+    await expect(page.getByText(/Start with a PDF, a Word file or a Library document/)).toBeVisible();
     await openMemberView(page, "Library");
     await page.getByRole("button", { name: "New folder", exact: true }).first().click();
     const folderDialog = page.getByRole("dialog", { name: /^New folder in/ });
@@ -1777,6 +1790,7 @@ test("P4 templates turn a sent agreement into a reusable document with sender-fi
     await paintedPdf(page);
     await page.getByRole("button", { name: "Place it" }).click();
     await page.getByRole("button", { name: "Next: review" }).click();
+    await expect(page.getByText("Each invited signer can sign from their email link on a phone or computer. Outside signers need no account.", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Send to Sofia Reader" }).click();
     await page.waitForURL(/\/agreements\/[^/]+\?justSent=1/);
     await page.getByRole("link", { name: "Save as template" }).click();
@@ -1792,6 +1806,7 @@ test("P4 templates turn a sent agreement into a reusable document with sender-fi
     await page.getByLabel("Save agreements in").selectOption({ label: savedFolder });
     await paintedPdf(page);
     await addSenderField(page, "Rate", "307");
+    await expect(page.getByText(/Fields sit on top of the page and never replace the PDF’s text/)).toBeVisible();
     await addSenderField(page, "Start date", "307");
     await page.getByLabel("Left", { exact: true }).fill("56");
     await page.getByRole("button", { name: "Save template", exact: true }).last().click();
@@ -1958,10 +1973,11 @@ test("P4 templates turn a sent agreement into a reusable document with sender-fi
 });
 
 async function openUploadedTemplate(page: Page, name: string, withValue = false) {
-  await openMemberView(page, "Templates");
+  await openMemberView(page, "All templates");
   await expect(page.getByRole("heading", { name: "Templates", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "New template" }).click();
-  await page.locator("input[type=file]").setInputFiles({
+  await expect(page.getByText(/Leave a blank space in the file for anything that varies by client/)).toBeVisible();
+  await page.getByLabel("PDF or Word file", { exact: true }).setInputFiles({
     name: `${name}.pdf`, mimeType: "application/pdf", buffer: await templatePdf(1),
   });
   await page.getByLabel("Role name").fill("Client");
@@ -2053,7 +2069,7 @@ test("P5 team invitation, shared work and sender takeover", async ({ page, brows
       await expect(member.getByRole("main").getByText(sharedFile, { exact: true })).toBeVisible();
       await member.getByLabel("Title", { exact: true }).fill("Unsent partner draft");
       await member.getByRole("button", { name: "Close and return to agreements" }).click();
-      await openMemberView(member, "Templates");
+      await openMemberView(member, "All templates");
       const template = member.getByRole("article").filter({ has: member.getByRole("heading", { name: memberTitle }) });
       await expect(template.getByRole("button", { name: `Edit ${memberTitle}` })).toHaveCount(0);
       await template.getByRole("link", { name: "Use", exact: true }).click();

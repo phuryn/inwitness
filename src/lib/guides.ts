@@ -82,7 +82,7 @@ export const guides: readonly Guide[] = [
     slug: "send-an-agreement-for-signature",
     title: "guides.send.title",
     summary: "guides.send.summary",
-    lastModified: "2026-12-27",
+    lastModified: "2026-12-28",
     atGlance: ["guides.send.need", "guides.send.actions", "guides.send.result"],
     pictures: [
       picture("send-upload", "guides.send.upload", 383, "guides.picture.send-upload", stackedColumns, 354),
@@ -94,7 +94,7 @@ export const guides: readonly Guide[] = [
       { title: "guides.send.upload", paragraphs: ["guides.send.start", "guides.send.uploadFile", "guides.send.fileLimits", "guides.send.deleteDraft"] },
       { title: "guides.send.people", paragraphs: ["guides.send.addPeople", "guides.send.addCopies"] },
       { title: "guides.send.fields", paragraphs: ["guides.send.placeFields", "guides.send.reviewNext"] },
-      { title: "guides.send.review", paragraphs: ["guides.send.checkAndSend", "guides.send.blocked", "guides.send.afterSending", "guides.send.checkJunk"] },
+      { title: "guides.send.review", paragraphs: ["guides.send.checkAndSend", "review.emailSignersHelp", "guides.send.blocked", "guides.send.afterSending", "guides.send.checkJunk"] },
     ],
     controls: {
       sendDocument: { label: "homeFirst.sendDocument", file: "src/components/agreements/FirstRunHome.tsx" },
@@ -150,7 +150,7 @@ export const guides: readonly Guide[] = [
     slug: "create-and-use-a-template",
     title: "guides.template.title",
     summary: "guides.template.summary",
-    lastModified: "2026-12-14",
+    lastModified: "2026-12-28",
     atGlance: ["guides.template.need", "guides.template.actions", "guides.template.result"],
     thumbnail: { id: "template-roles-thumbnail", width: 720, height: 367 },
     pictures: [
@@ -160,7 +160,7 @@ export const guides: readonly Guide[] = [
     ],
     steps: [
       { title: "guides.template.create", paragraphs: ["guides.template.document", "guides.template.people"] },
-      { title: "guides.template.fields", paragraphs: ["guides.template.place"] },
+      { title: "guides.template.fields", paragraphs: ["templates.overlayHelp", "guides.template.place"] },
       {
         title: "guides.template.send",
         paragraphs: ["guides.template.use", "guides.template.review", "guides.template.agent"],
@@ -168,7 +168,8 @@ export const guides: readonly Guide[] = [
       },
     ],
     controls: {
-      templates: { label: "templates.title", file: templateList },
+      templates: { label: "templates.allFolders", file: "src/components/shell/AppShell.tsx" },
+      saveAsTemplate: { label: "templates.saveFromAgreement", file: "src/components/library/LibraryWorkspace.tsx" },
       newTemplate: { label: "templates.new", file: templateList },
       fromLibrary: { label: "templates.fromLibrary", file: templateSettings },
       signerRole: { label: "templates.addSigner", file: templateSettings },

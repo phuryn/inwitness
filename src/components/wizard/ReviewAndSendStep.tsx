@@ -123,6 +123,8 @@ export function ReviewAndSendStep() {
   const otherSigners = activeDraft.signers.filter(
     (s) => normalizeEmail(s.email) !== normalizeEmail(activeMember.email)
   );
+  // Who gets a signing email: everyone in signing order, otherwise everyone but the sender.
+  const invitedSigners = activeDraft.signInOrder ? activeDraft.signers : otherSigners;
   const signatureCheck = checkRequiredSignatureFields(activeDraft);
   const schedule = parseScheduleFields(scheduleFields);
   const blockMessage = sendBlock?.draftId === activeDraft.id ? sendBlock.message : undefined;
@@ -277,8 +279,12 @@ export function ReviewAndSendStep() {
               {activeDraft.signInOrder && activeDraft.signers.length > 1 && (
                 <p className="hb-meta">{t("review.laterInvitations")}</p>
               )}
-              {otherSigners.some((signer) => !signer.isOrgMember) && (
-                <p className="hb-meta">{t("review.emailSignersHelp")}</p>
+              {invitedSigners.length > 0 && (
+                <p className="hb-meta">{[
+                  t("review.invitedSignersPhone"),
+                  invitedSigners.some((signer) => signer.isOrgMember) ? t("review.membersSignIn") : null,
+                  invitedSigners.some((signer) => !signer.isOrgMember) ? t("review.outsideNoAccount") : null,
+                ].filter(Boolean).join(" ")}</p>
               )}
             </div>
 

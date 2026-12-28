@@ -261,6 +261,8 @@ describe("Stage A2 sender flow", () => {
         }} disabled={false} onChange={vi.fn()} />);
 
       const chip = await screen.findByTitle("Client");
+      expect(screen.getByText("Fields sit on top of the page and never replace the PDF’s text. Leave a blank space in the file for anything that varies by client, such as the company name.")).toBeVisible();
+      expect(screen.getByText(/Select a field to check its label or signer role/)).toBeVisible();
       const field = chip.closest("button")!;
       expect(field).toHaveStyle({ width: "26px" });
       const label = within(field).getByText("A");
@@ -978,6 +980,20 @@ describe("Stage A2 sender flow", () => {
     expect(sentEvent?.detail).toBe("Sent to Sofia Lindqvist");
   });
 
+  it("explains phone signing when only a workspace colleague is invited", async () => {
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const document = await store.agreements.createSampleDocument!("fernhill");
+    const draft = await store.agreements.createDraft({ title: "Supplier contract", documentId: document.id });
+    await store.agreements.updateDraft(draft.id, {
+      signers: [{ id: "director", name: "Director", email: "director@example.test", initials: "D", colorSlot: 2, isOrgMember: true }],
+    });
+    currentSearchParams = new URLSearchParams({ draft: draft.id });
+    render(<DataProvider store={store}><ReviewAndSendStep /></DataProvider>);
+    const people = within(await screen.findByRole("region", { name: "Who gets what" }));
+    expect(people.getByText("Signs with a workspace account")).toBeVisible();
+    expect(people.getByText("Each invited signer can sign from their email link on a phone or computer. Workspace members sign in.")).toBeVisible();
+  });
+
   it.each([
     { self: false, ordered: false, copies: false, summary: "When everyone has signed, everyone below gets the signed PDF, and so do you." },
     { self: false, ordered: true, copies: true, summary: "When everyone has signed, everyone below gets the signed PDF, and so do you." },
@@ -1000,6 +1016,12 @@ describe("Stage A2 sender flow", () => {
     } }}><ReviewAndSendStep /></DataProvider>);
     const people = within(await screen.findByRole("region", { name: "Who gets what" }));
     expect(people.getByText(summary)).toBeVisible();
+    const phoneLine = self && !ordered ? null
+      : self ? "Each invited signer can sign from their email link on a phone or computer. Workspace members sign in."
+      : ordered ? "Each invited signer can sign from their email link on a phone or computer. Workspace members sign in. Outside signers need no account."
+      : "Each invited signer can sign from their email link on a phone or computer. Outside signers need no account.";
+    expect(people.queryAllByText(/sign from their email link on a phone or computer/)).toHaveLength(phoneLine ? 1 : 0);
+    if (phoneLine) expect(people.getByText(phoneLine)).toBeVisible();
     expect(people.queryAllByText(/No invitation email goes out/)).toHaveLength(self && !ordered ? 1 : 0);
     expect(people.queryAllByText("Gets the first signing email")).toHaveLength(ordered ? 1 : 0);
     if (!self) {

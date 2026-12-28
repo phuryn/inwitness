@@ -462,6 +462,32 @@ it.each([
   expect(completionFileName(title, reference, "certificate")).toBe(`Certificate_${reference}.pdf`);
 });
 
+it.each([
+  "website-redesign-fernhill.pdf",
+  "website-redesign-fernhill-demo.pdf",
+  "completed/website-redesign-fernhill-signed.pdf",
+])("numbers the contract sections consecutively in %s", async (file) => {
+  const task = getDocument({
+    data: Uint8Array.from(readFileSync(`public/samples/${file}`)),
+    standardFontDataUrl: join(process.cwd(), "node_modules/pdfjs-dist/standard_fonts") + "/",
+    useSystemFonts: false,
+  });
+  try {
+    const pdf = await task.promise;
+    const headings: string[] = [];
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const page = await pdf.getPage(n);
+      const { items } = await page.getTextContent();
+      for (const item of items) {
+        if ("str" in item && /^\d+\. /u.test(item.str)) headings.push(item.str);
+      }
+    }
+    expect(headings).toEqual(["1. Scope of Work", "2. Schedule and Term", "3. Fees and Payment", "4. Signatures"]);
+  } finally {
+    await task.destroy();
+  }
+});
+
 it("keeps the Fernhill demo certificate fingerprints aligned without claiming a seal or timestamp", async () => {
   const originalBytes = readFileSync("public/samples/website-redesign-fernhill.pdf");
   const signedBytes = readFileSync("public/samples/completed/website-redesign-fernhill-signed.pdf");

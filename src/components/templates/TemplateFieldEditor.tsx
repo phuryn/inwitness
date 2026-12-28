@@ -70,6 +70,7 @@ export function TemplateFieldEditor({ workspace, document, definition, onChange,
   return <section className="hb-stack">
     <div className="hb-card">
       <div className="hb-card-head"><h2 className="hb-h2">{t("templates.fields")}</h2><span className="hb-meta">{document.name}</span></div>
+      <p className="hb-help">{t("templates.overlayHelp")}</p>
       <div className="hb-row">
         <label className="hb-field hb-grow"><span className="hb-label">{t("templates.placing")}</span>
           <select className="hb-select" value={placement} onChange={(event) => {
