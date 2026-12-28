@@ -30,4 +30,4 @@ What first-time readers couldn't tell from Inwitness's public screens, from the 
 | 15 | Home | Shop supervisor | "Allowance" and "workspace", sender vocabulary. | Low | scoring model only | Open; worked out from context |
 | 16 | Home | All three | Where the signer cards and **Need a higher allowance?** lead; no reader expected an email. | Low | scoring model only | Open; not on any persona's path |
 | 17 | Home, Pricing | Shop supervisor | Sender-facing "you" and "your", which a signer paused over. | Low | scoring model only | Open |
-| 18 | Home, Pricing | Bookkeeper | Whether a one-person business counts as an "organization". | Low | scoring model only | Can't tell: not raised in run 2, and the wording is unchanged |
+| 18 | Home, Pricing | Bookkeeper | Whether a one-person business counts as an "organization". | Low | scoring model only | Copy changed in the same batch ("whether you work alone or with colleagues"); not raised in run 2, so not yet confirmed |
