@@ -7,7 +7,7 @@ import { ActionError, runClientAction, type ActionResult } from "@/lib/actions/c
 import { summarizeAgreementState } from "@/lib/domain/rules";
 import type { AgreementsRepository } from "../interfaces";
 import type { Agreement, AgreementDocument, AgreementView, AgreementViewCounts, Member } from "../types";
-import { finalizeUpload, uploadControl, type UploadGrant } from "./upload-client";
+import { finalizeUpload, requestUpload } from "./upload-client";
 
 export function filterAgreements(rows: Agreement[], member: Member, filter?: { view?: AgreementView; query?: string }) {
   const q = filter?.query?.trim().toLowerCase();
@@ -66,7 +66,7 @@ export function createAgreementsRepository(member: Member, notify: () => void): 
     async uploadDocument(input) {
       const body = input.file ?? (input.bytes && new Blob([new Uint8Array(input.bytes)]));
       if (!body) throw new Error(t("wizard.people.pdfReadError"));
-      const grant = await uploadControl<UploadGrant>(
+      const grant = await requestUpload(
         "/api/documents", { size: body.size },
         { ...workspaceHeader, "x-inwitness-filename": encodeURIComponent(input.fileName) },
       );

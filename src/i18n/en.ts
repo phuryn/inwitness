@@ -205,6 +205,7 @@ export const en = {
   "b2.uploadTooLarge": "Choose a file up to 18 MB.",
   "b2.pdfPageLimit": "Choose a PDF with {count} pages or fewer.",
   "b2.pdfIncomplete": "Upload failed. Parts of this PDF may not display. Export it again or print it to PDF, then upload the new file.",
+  "b2.pdfTooHeavy": "Upload failed. We couldn't finish checking this PDF. Try again, or save it with smaller images and upload the new file.",
   "b2.uploadFileType": "Choose a PDF or Word file.",
   "b2.uploadFailed": "The upload couldn't be saved. Try again.",
   "b2.documentReadFailed": "The document couldn't be loaded.",

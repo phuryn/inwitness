@@ -75,6 +75,23 @@ for (const kind of ["scan", "cjk", "missing-font"] as const) {
   });
 }
 
+for (const { fault, kind } of [
+  { fault: "an image can't be decoded", kind: "bad-image" },
+  { fault: "the scan decoder doesn't load", kind: "scan" },
+] as const) {
+  test(`signing stays paused when ${fault}`, async ({ page, context }) => {
+    const bytes = await pageFixture(kind);
+    await page.route((url) => url.pathname === sourcePath, (route) =>
+      route.fulfill({ contentType: "application/pdf", body: Buffer.from(bytes) }));
+    if (kind === "scan") await context.route((url) => url.pathname.endsWith("_nowasm_fallback.js"), (route) => route.abort());
+    await page.goto("/try");
+    await expect(page.locator(".hb-pdf-canvas-wrap").first()).toHaveAttribute("data-pdf-status", "error", { timeout: 25_000 });
+    await expect(page.getByText(t("sign.documentLoadFailedTitle")).first()).toBeVisible();
+    await expect(page.getByRole("checkbox")).toBeDisabled();
+    await expect(page.getByRole("button", { name: t("sign.consent.continue"), exact: true })).toBeDisabled();
+  });
+}
+
 test("the signing demo paints the agreement and accepts a name without native Map, Promise and buffer helpers", async ({ context, page }) => {
   const removeMethods = `
     for (const prototype of [Map.prototype, WeakMap.prototype]) {

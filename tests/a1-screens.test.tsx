@@ -110,6 +110,7 @@ describe("Stage A1 screens", () => {
         : uploadLibraryFile(member.orgId, file, { operation: "upload", folderId: null }));
       expect(result.id).toBe("document");
       expect(fetch).toHaveBeenCalledTimes(3);
+      expect(new Headers(fetch.mock.calls[0][1]?.headers).get("x-inwitness-posts-pdf")).toBe("1");
       for (const [url, init] of fetch.mock.calls.slice(1)) {
         expect(url).toBe(entry === "wizard" ? "/api/documents/finalize" : "/api/library");
         expect(init?.body).toBe(file);

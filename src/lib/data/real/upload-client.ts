@@ -6,8 +6,17 @@ export interface UploadGrant {
   ticket: string;
 }
 
-export function uploadControl<T>(path: string, payload: object, headers: Record<string, string>) {
-  return postUpload<T>(path, JSON.stringify(payload), { ...headers, "content-type": "application/json" });
+const POSTS_PDF = "x-inwitness-posts-pdf";
+
+/** Whether this client posts PDF bytes to the app. A tab opened before that can only use an upload URL. */
+export function postsPdf(headers: Headers) {
+  return headers.get(POSTS_PDF) === "1";
+}
+
+export function requestUpload(path: string, payload: object, headers: Record<string, string>) {
+  return postUpload<UploadGrant>(path, JSON.stringify(payload), {
+    ...headers, "content-type": "application/json", [POSTS_PDF]: "1",
+  });
 }
 
 async function postUpload<T>(path: string, body: Blob | string, headers: Record<string, string>, busyRetries = 0): Promise<T> {
@@ -44,6 +53,6 @@ export async function uploadLibraryFile(
   target: { operation: "upload"; folderId: string | null } | { operation: "replace"; documentId: string },
 ) {
   const headers = { "x-inwitness-workspace": workspaceId };
-  const grant = await uploadControl<UploadGrant>("/api/library", { fileName: file.name, size: file.size, target }, headers);
+  const grant = await requestUpload("/api/library", { fileName: file.name, size: file.size, target }, headers);
   return finalizeUpload<{ id: string }>("/api/library", grant, file, headers);
 }

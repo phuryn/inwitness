@@ -210,7 +210,7 @@ it("POST /api/documents/finalize refuses another workspace's issued upload like 
     method: "POST",
     headers: {
       "x-inwitness-workspace": workspaceId, "sec-fetch-site": "same-origin",
-      "x-inwitness-filename": "B4.pdf", "content-type": "application/json",
+      "x-inwitness-filename": "B4.pdf", "content-type": "application/json", "x-inwitness-posts-pdf": "1",
     },
     body: JSON.stringify(value),
   });

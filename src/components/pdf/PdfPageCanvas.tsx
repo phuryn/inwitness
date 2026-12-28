@@ -311,7 +311,7 @@ export function PdfPageCanvas({
         <p className="hb-pdf-status hb-meta">{t("pdf.loading")}</p>
       ) : null}
       {effectiveStatus === "error" ? (
-        <p className="hb-pdf-status hb-error">
+        <p className="hb-pdf-status hb-meta">
           {effectiveError ?? t("pdf.loadError")}
         </p>
       ) : null}

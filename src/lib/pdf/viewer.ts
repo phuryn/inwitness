@@ -1,5 +1,6 @@
 import "./pdfjs-compat.mjs";
-import type { PDFDocumentProxy } from "pdfjs-dist";
+import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
+import { t } from "@/i18n";
 
 type PdfJs = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 let pdfjsModulePromise: Promise<PdfJs> | null = null;
@@ -18,6 +19,26 @@ export async function getPdfJs(): Promise<PdfJs> {
   return pdfjsModulePromise;
 }
 
+// The filters PDF.js hands to a decoder it loads on demand. Image dictionaries
+// are never compressed, so the names can be read from the file as it is.
+const imageDecoders = [
+  { filter: /\/(?:JBIG2Decode|CCITTFaxDecode|CCF)\b/, file: "jbig2_nowasm_fallback.js" },
+  { filter: /\/JPXDecode\b/, file: "openjpeg_nowasm_fallback.js" },
+];
+
+/**
+ * PDF.js draws a page without its scan when a decoder can't be downloaded, and only its worker
+ * knows. Fetch the decoders this file needs first. The worker then reads them from the cache.
+ */
+async function requireImageDecoders(bytes: Uint8Array, directory: string) {
+  const source = new TextDecoder("latin1").decode(bytes);
+  await Promise.all(imageDecoders.filter(({ filter }) => filter.test(source)).map(async ({ file }) => {
+    const response = await fetch(directory + file).catch(() => null);
+    const loaded = response?.ok && await response.arrayBuffer().catch(() => null);
+    if (!loaded) throw new Error(t("pdf.loadError"));
+  }));
+}
+
 /**
  * Loads a PDF safely from authorized bytes with PDF.js 6.x:
  * - No raw URL fetches (all bytes come through workspace-authorized repositories)
@@ -31,6 +52,7 @@ export async function loadPdfDocument(
 ): Promise<PDFDocumentProxy> {
   const pdfjs = await getPdfJs();
   const assets = `/pdf-worker/${pdfjs.version}/`;
+  await requireImageDecoders(bytes, assets + "wasm/");
   const task = pdfjs.getDocument({
     data: new Uint8Array(bytes),
     enableXfa: false,
@@ -43,6 +65,22 @@ export async function loadPdfDocument(
     useSystemFonts: true,
   });
   return task.promise;
+}
+
+const isImage = (id: string) => /(?:^|_)img_/.test(id);
+
+/** PDF.js skips an image it couldn't decode and reports the page as drawn. The image is left as null. */
+async function requireDecodedImages(page: PDFPageProxy, annotationMode: number) {
+  const empty = (objects: PDFPageProxy["objs"]) =>
+    [...objects].flatMap(([id, data]) => data === null && isImage(id) ? [id as string] : []);
+  let missing = empty(page.objs).length > 0;
+  // Images used on several pages are shared by the document. Ask which of them this page draws.
+  const shared = new Set(empty(page.commonObjs));
+  if (!missing && shared.size) {
+    const { argsArray } = await page.getOperatorList({ annotationMode });
+    missing = argsArray.some((args) => Array.isArray(args) && args.some((id) => shared.has(id)));
+  }
+  if (missing) throw new Error(t("pdf.loadError"));
 }
 
 export interface RenderedPageMetrics {
@@ -101,6 +139,7 @@ export function startRenderPdfPageToCanvas(
     activeTask = renderTask;
 
     await renderTask.promise;
+    await requireDecodedImages(page, pdfjs.AnnotationMode.DISABLE);
 
     return {
       pageNumber,

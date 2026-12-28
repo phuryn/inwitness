@@ -3,11 +3,15 @@ import { assertValidBuildEnv } from "./src/lib/env";
 
 assertValidBuildEnv(process.env);
 
-// The Node worker and binary assets are loaded dynamically by PDF.js.
+// The upload check runs as its own process, so none of its files are bundled.
+// PDF.js also loads its Node worker and binary assets dynamically.
 const pdfCheckFiles = [
-  "./node_modules/pdfjs-dist/package.json", "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
+  "./src/lib/pdf/check-upload.mjs", "./src/lib/pdf/freeze.ts", "./src/lib/pdf/pdfjs-server-options.mjs",
+  "./node_modules/pdf-lib/**/*.{js,json}", "./node_modules/@pdf-lib/{standard-fonts,upng}/**/*.{js,json}",
+  "./node_modules/pako/**/*.{js,json}",
+  "./node_modules/pdfjs-dist/package.json", "./node_modules/pdfjs-dist/legacy/build/{pdf,pdf.worker}.mjs",
   "./node_modules/pdfjs-dist/cmaps/*.bcmap", "./node_modules/pdfjs-dist/standard_fonts/*",
-  "./node_modules/pdfjs-dist/wasm/jbig2.wasm", "./node_modules/pdfjs-dist/wasm/openjpeg.wasm",
+  "./node_modules/pdfjs-dist/wasm/{jbig2,openjpeg,qcms_bg}.wasm",
 ];
 
 /**

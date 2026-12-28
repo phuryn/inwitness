@@ -2,6 +2,7 @@ import { t } from "@/i18n";
 import { issueDocumentUpload, saveUploadedDocument, startDocumentUpload, uploadErrorResponse } from "@/lib/data/real/documents";
 import { requireCurrentWorkspace, requireMutationOrigin } from "@/lib/data/real/request";
 import { checkDeclaredUploadSize, readUpload } from "@/lib/data/real/upload-body";
+import { postsPdf } from "@/lib/data/real/upload-client";
 
 export const runtime = "nodejs";
 
@@ -18,7 +19,7 @@ export async function POST(request: Request) {
     }
     if (request.headers.get("content-type")?.split(";")[0] === "application/json") {
       const control = await request.json().catch(() => null);
-      return Response.json(await issueDocumentUpload(auth, fileName, control?.size), {
+      return Response.json(await issueDocumentUpload(auth, fileName, control?.size, postsPdf(request.headers)), {
         status: 201, headers: { "cache-control": "no-store" },
       });
     }

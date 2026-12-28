@@ -661,6 +661,23 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
     expect(next).toBeDisabled();
   });
 
+  it("stops signing when a later page can't be shown in full", async () => {
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const access = { kind: "token", token: "tok-nordhavn-sofia" } as const;
+    await store.signing.recordConsent(access);
+    const renderPage = startRenderPdfPageToCanvasMock.getMockImplementation()!;
+    const lastPage = Promise.withResolvers<never>();
+    startRenderPdfPageToCanvasMock.mockImplementation((doc: unknown, pageNumber: number, ...rest: unknown[]) =>
+      pageNumber === 3 ? { promise: lastPage.promise, cancel: vi.fn() } : renderPage(doc, pageNumber, ...rest));
+    render(<DataProvider store={store}><SigningExperience access={access} /></DataProvider>);
+    const next = await screen.findByRole("button", { name: /^Next · / });
+    await waitFor(() => expect(next).toBeEnabled());
+    lastPage.reject(new Error("Could not render this PDF page."));
+    expect((await screen.findAllByText("Document couldn't load")).length).toBeGreaterThan(0);
+    expect(next).toBeDisabled();
+    expect(screen.getByRole("img", { name: "PDF page 3" })).toHaveAttribute("data-pdf-status", "error");
+  });
+
   it("blocks consent and signing with a plain error when the PDF cannot be loaded (finding 6)", async () => {
     const store = createSampleDataStore({
       initialWorkspace: "brightline",

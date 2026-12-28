@@ -58,7 +58,7 @@ afterAll(async () => {
   } finally { await db.end(); }
 });
 
-const headers = new Headers({ "content-type": "application/json", "sec-fetch-site": "same-origin" });
+const headers = new Headers({ "content-type": "application/json", "sec-fetch-site": "same-origin", "x-inwitness-posts-pdf": "1" });
 
 async function uploadRequest(auth: VerifiedMemberAuth, body: object) {
   active = auth;

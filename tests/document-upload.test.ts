@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { createHmac, randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { PDFDocument } from "pdf-lib";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { POST as issue } from "@/app/api/documents/route";
@@ -52,12 +53,12 @@ let saved: object | null;
 const success = <T,>(data: T) => ({ data, error: null });
 const actor = (workspace: string) => ({ kind: "active", workspaceId: workspace, memberId, orgRole: "org:member" } as VerifiedMemberAuth);
 
-function control(payload: object, workspace = workspaceId, fileName = "agreement.pdf") {
+function control(payload: object, workspace = workspaceId, fileName = "agreement.pdf", client: "current" | "earlier" = "current") {
   return new Request(site + "/api/documents", {
     method: "POST",
     headers: {
       origin: site, "x-inwitness-workspace": workspace, "x-inwitness-filename": fileName,
-      "content-type": "application/json",
+      "content-type": "application/json", ...(client === "current" && { "x-inwitness-posts-pdf": "1" }),
     },
     body: JSON.stringify(payload),
   });
@@ -189,7 +190,7 @@ function rawPdf(bytes: Uint8Array<ArrayBuffer>, ticket?: string) {
 }
 
 it.each(["direct", "agreement or template", "library", "replacement"])(
-  "refuses a partial last page before storing or counting it (%s)", async (entry) => {
+  "refuses a partial last page before storing it and counts the attempt (%s)", async (entry) => {
     const bytes = await pageFixture("broken");
     let response: Response;
     if (entry === "direct") response = await issue(rawPdf(bytes));
@@ -204,7 +205,7 @@ it.each(["direct", "agreement or template", "library", "replacement"])(
     }
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: "Upload failed. Parts of this PDF may not display. Export it again or print it to PDF, then upload the new file." });
-    expect(rpc.mock.calls.map(([, args]) => args.p_upload_id)).toEqual([null]);
+    expect(rpc.mock.calls.map(([, args]) => args.p_upload_id)).toEqual([null, expect.any(String)]);
     expect(storage.createSignedUploadUrl).not.toHaveBeenCalled();
     expect(storage.upload).not.toHaveBeenCalled();
     expect(storage.copy).not.toHaveBeenCalled();
@@ -264,13 +265,84 @@ it("stores both Library files after checking and keeps the version on replay", a
   expect(insert).toHaveBeenCalledOnce();
 });
 
-it("rechecks the workspace allowance after preparing a ticketed PDF", async () => {
-  const bytes = await pageFixture("ordinary");
+it("uses the start before checking a posted PDF and stops at the daily limit", async () => {
+  const refused = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const bytes = await pageFixture("broken");
   const grant = await issued(bytes.length);
   rpc.mockResolvedValueOnce({ data: null, error: { code: "PT429", message: "daily_upload_limit" } });
   expect((await finalize(rawPdf(bytes, grant.ticket))).status).toBe(429);
+  expect(refused).not.toHaveBeenCalled();
   expect(storage.upload).not.toHaveBeenCalled();
   expect(insert).not.toHaveBeenCalled();
+});
+
+it("checks a refused PDF once per ticket", async () => {
+  const refused = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const bytes = await pageFixture("broken");
+  const { ticket } = await issued(bytes.length);
+  expect((await finalize(rawPdf(bytes, ticket))).status).toBe(400);
+  expect(refused).toHaveBeenCalledExactlyOnceWith("PDF upload refused", { status: "incomplete", reason: "drawing", page: 2 });
+  // The database keeps one start per ticket and day.
+  rpc.mockResolvedValueOnce({ data: null, error: { code: "23505", message: "duplicate key value" } });
+  const again = await finalize(rawPdf(bytes, ticket));
+  expect(again.status).toBe(400);
+  expect(await again.json()).toEqual({ error: "The upload couldn't be saved. Try again." });
+  expect(refused).toHaveBeenCalledOnce();
+});
+
+it("asks for smaller images when a PDF is too heavy to check", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const result = await issue(rawPdf(await pageFixture("huge-image")));
+  expect(result.status).toBe(400);
+  expect(await result.json()).toEqual({ error: "Upload failed. We couldn't finish checking this PDF. Try again, or save it with smaller images and upload the new file." });
+  expect(storage.upload).not.toHaveBeenCalled();
+});
+
+it("logs a server fault without the file's name and doesn't blame the PDF", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const bytes = await pageFixture("ordinary");
+  // A build without the check's own files.
+  vi.spyOn(process, "cwd").mockReturnValue(tmpdir());
+  const result = await issue(rawPdf(bytes));
+  expect(result.status).toBe(500);
+  expect(await result.json()).toEqual({ error: "The upload couldn't be saved. Try again." });
+  expect(log).toHaveBeenCalledExactlyOnceWith("PDF upload check failed", { code: 1, signal: null });
+  expect(storage.upload).not.toHaveBeenCalled();
+});
+
+it.each(["agreement", "library"])("gives a tab opened before the release an upload URL and checks its %s PDF", async (entry) => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const send = entry === "agreement" ? finalize : library;
+  const grant = async () => {
+    const response = await (entry === "agreement"
+      ? issue(control({ size: 1024 }, workspaceId, "agreement.pdf", "earlier"))
+      : library(control({
+        size: 1024, fileName: "agreement.pdf", target: { operation: "upload", folderId: null },
+      }, workspaceId, "agreement.pdf", "earlier")));
+    expect(response.status).toBe(201);
+    const issued = await response.json();
+    expect(issued.uploadUrl).toBe("https://storage.example.test/upload");
+    const path = storage.createSignedUploadUrl.mock.lastCall?.[0] as string;
+    expect(path).toMatch(/\/incoming\.pdf$/);
+    return { ticket: issued.ticket as string, path };
+  };
+  const finish = (ticket: string) => send(control({ ticket }, workspaceId, "agreement.pdf", "earlier"));
+
+  const broken = await grant();
+  // Its start is used when the URL is issued, as that client expects.
+  expect(rpc.mock.calls.map(([, args]) => args.p_upload_id)).toEqual([expect.any(String)]);
+  request.mockResolvedValueOnce(new Response(await pageFixture("broken")));
+  const refused = await finish(broken.ticket);
+  expect(refused.status).toBe(400);
+  expect((await refused.json()).error).toMatch(/^Upload failed\. Parts of this PDF may not display/);
+  expect(storage.remove).toHaveBeenCalledExactlyOnceWith([broken.path]);
+  expect(storage.upload).not.toHaveBeenCalled();
+
+  const good = await grant();
+  request.mockResolvedValueOnce(new Response(await pageFixture("scan")));
+  expect((await finish(good.ticket)).status).toBe(201);
+  expect(insert).toHaveBeenCalledOnce();
+  expect(rpc).toHaveBeenCalledTimes(2);
 });
 
 it.each(["exact", "short", "missing", "invalid"])("keeps frozen bytes and SHA-256 with content length %s", async (length) => {

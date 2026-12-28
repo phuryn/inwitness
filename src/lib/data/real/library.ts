@@ -146,17 +146,19 @@ const uploadTargetInput = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("replace"), documentId: documentIdSchema }),
 ]);
 
-export async function issueLibraryUpload(auth: VerifiedMemberAuth, fileName: string, size: unknown, target: unknown) {
+export async function issueLibraryUpload(
+  auth: VerifiedMemberAuth, fileName: string, size: unknown, target: unknown, postsPdf: boolean,
+) {
   requireWorkspaceAccess(auth.workspaceId, auth, "documents:write");
   const parsed = uploadTargetInput.safeParse(target);
   if (!parsed.success) throw createNotFoundAuthzError();
   const intent = parsed.data;
   if (intent.operation === "replace") {
     const document = await requireLibraryDocument(auth, intent.documentId);
-    return issueDocumentUpload(auth, fileName, size, { ...intent, versionId: document.version_id });
+    return issueDocumentUpload(auth, fileName, size, postsPdf, { ...intent, versionId: document.version_id });
   }
   await requireFolder(auth, intent.folderId);
-  return issueDocumentUpload(auth, fileName, size, intent);
+  return issueDocumentUpload(auth, fileName, size, postsPdf, intent);
 }
 
 export async function finalizeLibraryUpload(auth: VerifiedMemberAuth, ticket: string, body?: Request) {
@@ -184,9 +186,8 @@ export async function finalizeLibraryUpload(auth: VerifiedMemberAuth, ticket: st
   let removeStaged = !body;
   try {
     const prepared = await prepareDocument(auth.workspaceId, version, fileName,
-      async () => readUpload(body ?? await fetchDocumentObject(staged, failed)));
+      async () => readUpload(body ?? await fetchDocumentObject(staged, failed)), Boolean(body));
     let { pdf } = prepared;
-    if (body) await admitUpload(auth.workspaceId, version);
     const frozen = await bucket.upload(files.frozen, pdf.bytes, { contentType: "application/pdf", upsert: false });
     if (frozen.error) {
       if (body) throw new Error(failed);
