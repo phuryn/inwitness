@@ -1,4 +1,4 @@
-import "./promise-with-resolvers.mjs";
+import "./pdfjs-compat.mjs";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 
 type PdfJs = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -10,12 +10,32 @@ export async function getPdfJs(): Promise<PdfJs> {
   }
   if (!pdfjsModulePromise) {
     pdfjsModulePromise = import("pdfjs-dist/legacy/build/pdf.mjs").then((mod) => {
-      // The modern worker at this version was cached as immutable for a year.
-      mod.GlobalWorkerOptions.workerSrc = `/pdf-worker/${mod.version}/pdf.worker.min.mjs?legacy=1`;
+      // Bump the revision when the shim changes. Workers are immutable for a year.
+      mod.GlobalWorkerOptions.workerSrc = `/pdf-worker/${mod.version}/pdf.worker.min.mjs?legacy=2`;
       return mod;
     });
   }
   return pdfjsModulePromise;
+}
+
+// PDF.js 6.5 marks the operator list complete on a stream error. Once drawing
+// has started, render().promise can therefore resolve with a partial or empty
+// page even with stopAtErrors. Observe StreamKind.ERROR on the document's own
+// port and invalidate both current and cached renders. Recheck on PDF.js upgrades.
+const streamFailures = new WeakMap<PDFDocumentProxy, AbortSignal>();
+const streamError = 5;
+
+function watchDrawingErrors(doc: PDFDocumentProxy) {
+  const task = doc.loadingTask;
+  // The loading task owns and destroys the worker, including the loopback port.
+  const { port } = Reflect.get(task, "_worker") as { port: Worker };
+  const failure = new AbortController();
+  streamFailures.set(doc, failure.signal);
+  port.addEventListener("message", ({ data }) => {
+    if (data.targetName === task.docId && data.stream === streamError) {
+      failure.abort(new Error(data.reason?.message ?? "PDF stream failed"));
+    }
+  });
 }
 
 /**
@@ -36,8 +56,11 @@ export async function loadPdfDocument(
     useWasm: false,
     disableWorkerRendering: true,
     useSystemFonts: true,
+    stopAtErrors: true,
   });
-  return task.promise;
+  const doc = await task.promise;
+  watchDrawingErrors(doc);
+  return doc;
 }
 
 export interface RenderedPageMetrics {
@@ -86,6 +109,8 @@ export function startRenderPdfPageToCanvas(
     canvas.style.width = `${viewport.width}px`;
     canvas.style.height = `${viewport.height}px`;
 
+    const failure = streamFailures.get(doc);
+    if (failure?.aborted) throw failure.reason;
     // AnnotationMode.DISABLE ensures a stranger's PDF forms/widgets/JS links are never painted.
     const renderTask = page.render({
       canvas,
@@ -95,7 +120,16 @@ export function startRenderPdfPageToCanvas(
     });
     activeTask = renderTask;
 
-    await renderTask.promise;
+    const cancel = () => renderTask.cancel();
+    failure?.addEventListener("abort", cancel);
+    try {
+      await renderTask.promise;
+    } catch (error) {
+      throw failure?.aborted ? failure.reason : error;
+    } finally {
+      failure?.removeEventListener("abort", cancel);
+    }
+    if (failure?.aborted) throw failure.reason;
 
     return {
       pageNumber,

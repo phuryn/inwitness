@@ -5,7 +5,7 @@ const root = path.resolve(import.meta.dirname, "..");
 const pdfjs = path.join(root, "node_modules", "pdfjs-dist");
 const { version } = JSON.parse(fs.readFileSync(path.join(pdfjs, "package.json"), "utf8"));
 const src = path.join(pdfjs, "legacy", "build", "pdf.worker.min.mjs");
-const compatibility = path.join(root, "src", "lib", "pdf", "promise-with-resolvers.mjs");
+const compatibility = path.join(root, "src", "lib", "pdf", "pdfjs-compat.mjs");
 const workerRoot = path.join(root, "public", "pdf-worker");
 const dest = path.join(workerRoot, version, "pdf.worker.min.mjs");
 

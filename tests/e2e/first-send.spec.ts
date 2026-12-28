@@ -813,10 +813,10 @@ test("j-first-send and j-phone: sends, signs and serves one canonical PDF across
       const open = await unauthenticated.goto(url!);
       expect(open?.status(), "Anonymous link response").toBe(200);
       expect(await open!.text()).toMatch(/<h1[^>]*>Agree to sign electronically<\/h1>/);
-      await expect(unauthenticated.getByRole("checkbox", { name: "I agree" })).toBeEnabled();
+      await expect(unauthenticated.getByRole("checkbox", { name: "I agree" })).toBeDisabled();
       await expect(unauthenticated.getByRole("checkbox", { name: "I agree" }))
         .toHaveAccessibleDescription("This doesn't sign anything yet. Next, you can read the whole document.");
-      await expect(unauthenticated.getByRole("button", { name: "Continue" })).toBeEnabled();
+      await expect(unauthenticated.getByRole("button", { name: "Continue" })).toBeDisabled();
       await expect.poll(() => pdfRequested).toBe(true);
     } finally {
       pdfGate.resolve();
@@ -824,6 +824,8 @@ test("j-first-send and j-phone: sends, signs and serves one canonical PDF across
     await expect.poll(() => pdfResponse, { message: "The anonymous PDF route serves the document after consent appears" })
       .toMatchObject({ status: 200, contentType: expect.stringContaining("application/pdf") });
     await paintedPdf(unauthenticated);
+    await expect(unauthenticated.getByRole("checkbox", { name: "I agree" })).toBeEnabled();
+    await expect(unauthenticated.getByRole("button", { name: "Continue" })).toBeEnabled();
     if (process.env.SIGNING_WEIGHT_FILE && unauthenticated.viewportSize()!.width === 390) {
       const weights = await unauthenticated.evaluate(() => {
         const entries = performance.getEntriesByType("resource") as PerformanceResourceTiming[];

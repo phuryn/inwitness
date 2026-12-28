@@ -211,7 +211,7 @@ describe("Stage A1 screens", () => {
     const help = hero.getByRole("link", { name: "Help for signers" });
     expect(help).toHaveAttribute("href", "/for-signers");
     expect(help.closest("p")).toHaveTextContent(`Got an agreement to sign? Open the invitation email and select “${t("emails.signRequest.cta")}”. You don’t need an account if you’re an outside signer.`);
-    expect(screen.getByText("Upload a PDF or Word file and add who signs. A colleague in your workspace, such as the owner, gets the email too and signs while signed in when you use the address on their account. Anyone else signs from a personal email link, with no account. Set a signing order if needed.")).toBeVisible();
+    expect(screen.getByText("Upload a PDF or Word file and add who signs. A colleague in your workspace, such as the owner, gets the email too and signs while signed in when you use a verified address on their account. Anyone else signs from a personal email link, with no account. Set a signing order if needed.")).toBeVisible();
     const privacy = within(screen.getByRole("region", { name: "EU document storage and preparation" }));
     expect(privacy.getByRole("link", { name: "Data processing agreement" })).toHaveAttribute("href", "/dpa");
     expect(pricing.getByText("487 agreements a month, 42 a day")).toBeInTheDocument();

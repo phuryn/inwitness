@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import { runInNewContext } from "node:vm";
 import zlib from "node:zlib";
+import { createCanvas } from "@napi-rs/canvas";
 import fontkit from "@pdf-lib/fontkit";
 import {
   PDFArray,
@@ -37,6 +39,8 @@ import {
   findSignerAnchorInPages,
   findSignerAnchorInTextSpans,
   getPdfJs,
+  loadPdfDocument,
+  renderPdfPageToCanvas,
   type PdfTextSpan,
 } from "@/lib/pdf/viewer";
 
@@ -80,9 +84,42 @@ describe("PDF.js worker, fonts, sample PDFs, freezing, stamping, and PDF-point f
     try {
       const viewer = await getPdfJs();
       expect(viewer.getDocument).toBe(pdfjs.getDocument);
-      expect(viewer.GlobalWorkerOptions.workerSrc).toBe(`/pdf-worker/${pdfjs.version}/pdf.worker.min.mjs?legacy=1`);
+      expect(viewer.GlobalWorkerOptions.workerSrc).toBe(`/pdf-worker/${pdfjs.version}/pdf.worker.min.mjs?legacy=2`);
     } finally {
       pdfjs.GlobalWorkerOptions.workerSrc = nodeWorker;
+    }
+  });
+
+  it("trims a font buffer and detaches the original without native transfer methods", () => {
+    const shim = fs.readFileSync(path.join(ROOT_DIR, "src/lib/pdf/pdfjs-compat.mjs"), "utf8");
+    const result = runInNewContext(`
+      delete ArrayBuffer.prototype.transfer;
+      delete ArrayBuffer.prototype.transferToFixedLength;
+      ${shim}
+      const source = new Uint8Array([3, 5, 7, 9]);
+      const font = source.buffer.transferToFixedLength(3);
+      [source.byteLength, ...new Uint8Array(font)]
+    `, { structuredClone });
+    expect(result).toEqual([0, 3, 5, 7]);
+  });
+
+  it("accepts a blank page but rejects a failed drawing stream even if PDF.js resolves the render", async () => {
+    const source = await PDFDocument.create();
+    source.addPage();
+    const broken = source.addPage();
+    broken.node.addContentStream(source.context.register(source.context.stream("/Missing Do")));
+    const nodeWorker = pdfjs.GlobalWorkerOptions.workerSrc;
+    await getPdfJs();
+    pdfjs.GlobalWorkerOptions.workerSrc = nodeWorker;
+    const doc = await loadPdfDocument(await source.save());
+    const canvas = Object.assign(createCanvas(1, 1), { style: {} }) as unknown as HTMLCanvasElement;
+    try {
+      await expect(renderPdfPageToCanvas(doc, 1, canvas, 1)).resolves.toMatchObject({ pageNumber: 1 });
+      await expect(renderPdfPageToCanvas(doc, 2, canvas, 1)).rejects.toThrow(/XObject/);
+      // Fitting the page again must not reuse a truncated operator list.
+      await expect(renderPdfPageToCanvas(doc, 2, canvas, 0.5)).rejects.toThrow(/XObject/);
+    } finally {
+      await doc.loadingTask.destroy();
     }
   });
 
@@ -96,7 +133,7 @@ describe("PDF.js worker, fonts, sample PDFs, freezing, stamping, and PDF-point f
     const upstream = fs.readFileSync(nodeWorker);
     expect(worker.subarray(-upstream.length).equals(upstream)).toBe(true);
     expect(worker.subarray(0, -upstream.length).equals(
-      fs.readFileSync(path.join(ROOT_DIR, "src/lib/pdf/promise-with-resolvers.mjs")),
+      fs.readFileSync(path.join(ROOT_DIR, "src/lib/pdf/pdfjs-compat.mjs")),
     )).toBe(true);
 
     const publicWorkerLicense = path.join(ROOT_DIR, "public", "pdf-worker", "LICENSE");

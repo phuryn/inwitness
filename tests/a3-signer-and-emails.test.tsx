@@ -640,6 +640,27 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
     ).toBeInTheDocument();
   });
 
+  it("keeps invitation consent disabled while the first page renders and if rendering fails", async () => {
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const access = { kind: "token", token: "tok-nordhavn-sofia" } as const;
+    const lookup = await store.signing.getSession(access);
+    if (lookup.state !== "active") throw new Error("Missing test signing session.");
+    const pending = Promise.withResolvers<never>();
+    startRenderPdfPageToCanvasMock.mockReturnValue({ promise: pending.promise, cancel: vi.fn() });
+    render(<DataProvider store={store}>
+      <SigningExperience access={access} initialSession={lookup.session} />
+    </DataProvider>);
+    await waitFor(() => expect(startRenderPdfPageToCanvasMock).toHaveBeenCalled());
+    const agree = screen.getByRole("checkbox", { name: "I agree" });
+    const next = screen.getByRole("button", { name: "Continue" });
+    expect(agree).toBeDisabled();
+    expect(next).toBeDisabled();
+    pending.reject(new Error("Failed drawing stream"));
+    expect(await screen.findByText("Document couldn't load")).toBeVisible();
+    expect(agree).toBeDisabled();
+    expect(next).toBeDisabled();
+  });
+
   it("blocks consent and signing with a plain error when the PDF cannot be loaded (finding 6)", async () => {
     const store = createSampleDataStore({
       initialWorkspace: "brightline",

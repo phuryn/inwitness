@@ -42,14 +42,15 @@ async function expectClearLabel(page: Page, field: typeof demoFields.name, label
   }
 }
 
-test("the signing demo renders and accepts a name without native Map insertion methods or Promise.withResolvers", async ({ context, page }) => {
+test("the signing demo paints the agreement and accepts a name without native Map, Promise and buffer helpers", async ({ context, page }) => {
   const removeMethods = `
     for (const prototype of [Map.prototype, WeakMap.prototype]) {
       delete prototype.getOrInsert;
       delete prototype.getOrInsertComputed;
     }
     delete Promise.withResolvers;
-    globalThis.pdfMethodsRemoved = !Promise.withResolvers &&
+    delete ArrayBuffer.prototype.transferToFixedLength;
+    globalThis.pdfMethodsRemoved = !Promise.withResolvers && !ArrayBuffer.prototype.transferToFixedLength &&
       [Map.prototype, WeakMap.prototype].every(p => !p.getOrInsert && !p.getOrInsertComputed);
   `;
   await page.addInitScript({ content: removeMethods });
@@ -60,20 +61,53 @@ test("the signing demo renders and accepts a name without native Map insertion m
   });
   await page.goto("/try");
   expect(await page.evaluate(() => Reflect.get(globalThis, "pdfMethodsRemoved"))).toBe(true);
-  await page.getByRole("checkbox").check();
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
   const preview = page.locator(".hb-pdf-canvas-wrap").first();
   await expect(preview).toHaveAttribute("data-pdf-status", "ready", { timeout: 25_000 });
   await expect(preview.locator("canvas")).toBeVisible();
+  // This sample has printed text. An empty render used to report ready too.
+  const ink = await preview.locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
+    const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+    let dark = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] && data[i] < 120 && data[i + 1] < 120 && data[i + 2] < 120) dark++;
+    }
+    return dark;
+  });
+  expect(ink, "The agreement text is painted before consent").toBeGreaterThan(50);
   const worker = page.workers().find((item) => new URL(item.url()).pathname.startsWith("/pdf-worker/"));
   expect(worker, "PDF.js must use the self-hosted worker").toBeDefined();
   expect(await worker!.evaluate(() => Reflect.get(globalThis, "pdfMethodsRemoved"))).toBe(true);
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(preview).toHaveAttribute("data-pdf-status", "ready", { timeout: 25_000 });
   await page.getByRole("button", { name: "Next · 1 of 3" }).click();
   const name = page.getByRole("textbox", { name: "Required · Full name" });
   await name.fill("Sample Reader");
   await expect(name).toHaveValue("Sample Reader");
   await name.press("Enter");
   await expect(page.getByRole("textbox", { name: "Required · Company" })).toBeFocused();
+});
+
+test("a worker font export failure pauses signing before consent", async ({ context, page }) => {
+  await context.route("**/pdf-worker/**", async (route) => {
+    const response = await route.fetch();
+    const failExport = `
+      ArrayBuffer.prototype.transferToFixedLength = function () {
+        globalThis.fontExportFailed = true;
+        throw new TypeError("Font export failed");
+      };
+    `;
+    await route.fulfill({ response, body: failExport + await response.text() });
+  });
+  await page.goto("/try");
+  await expect(page.locator(".hb-pdf-canvas-wrap").first())
+    .toHaveAttribute("data-pdf-status", "error", { timeout: 25_000 });
+  const worker = page.workers().find((item) => new URL(item.url()).pathname.startsWith("/pdf-worker/"));
+  expect(worker, "The worker reached font export").toBeDefined();
+  expect(await worker!.evaluate(() => Reflect.get(globalThis, "fontExportFailed"))).toBe(true);
+  await expect(page.getByText(t("sign.documentLoadFailedTitle"), { exact: true })).toBeVisible();
+  await expect(page.getByRole("checkbox")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeDisabled();
 });
 
 test("the signing field stays clear of the label and the phone editor replaces the page list", async ({ page }) => {

@@ -418,8 +418,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
     [pdf.status, documentFailed, canvasStatuses]
   );
 
-  const consentDocumentReady = isPageReady(1);
-  const consentBlocked = documentFailed || ((demo || !initialSession) && !consentDocumentReady);
+  const firstPageReady = isPageReady(1);
 
   async function handleDownloadPdf(includeStamps: boolean) {
     if (!session) return;
@@ -479,7 +478,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
   }
 
   async function handleConsentContinue() {
-    if (consentBlocked) return;
+    if (!firstPageReady) return;
     if (!agreed) {
       setConsentError(t("sign.consent.agreeRequired"));
       return;
@@ -828,8 +827,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
     (f) => !isFieldValueFilled(f) && !isReadOnlySignerField(f.type)
   );
   const allRequiredDone = remainingFields.length === 0;
-  const canFinish =
-    pdf.status === "ready" && !documentFailed && allRequiredDone;
+  const canFinish = firstPageReady && allRequiredDone;
 
   const highlightedField =
     remainingFields.find((f) => f.id === activeFieldId) ??
@@ -943,7 +941,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                 <input
                   type="checkbox"
                   checked={agreed}
-                  disabled={consentBlocked}
+                  disabled={!firstPageReady}
                   onChange={(event) => {
                     setAgreed(event.target.checked);
                     if (event.target.checked) setConsentError(null);
@@ -956,7 +954,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                 </span>
               </label>
 
-              {!consentDocumentReady && !documentFailed ? (
+              {!firstPageReady && !documentFailed ? (
                 <p className="hb-meta">{t("sign.documentLoadingWait")}</p>
               ) : null}
 
@@ -970,7 +968,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
               <Button
                 variant="primary"
                 block
-                disabled={busy || consentBlocked}
+                disabled={busy || !firstPageReady}
                 onClick={() => void handleConsentContinue()}
               >
                 {t("sign.consent.continue")}
@@ -1514,7 +1512,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                 </span>
               </p>
 
-              <Button variant="primary" block disabled={busy || pdf.status !== "ready" || documentFailed ||
+              <Button variant="primary" block disabled={busy || !firstPageReady ||
                 (phoneTextPage !== undefined && !isPageReady(phoneTextPage)) ||
                 (editing !== null && !isPageReady(editing.field.rect.page))}
                 onPointerDown={(event) => { if (editing) event.preventDefault(); }}
