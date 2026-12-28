@@ -1,67 +1,86 @@
 # Inwitness: product brief
 
-Inwitness is free electronic signature software for small organizations. See [user flows](../flows.md), [email flows](../emails.md), [decisions](decisions.md) and the [approved artboards](../../design/artboards/) for product details. The segment, value proposition, value curve and known gaps below are the base for product decisions; each part says whether it was chosen by the owner, is an assumption, or describes what is built.
+Who Inwitness is for and what it does for them: segments, value propositions, personas, how it competes, jobs to be done and use cases. Read it before planning a phase or a stage, before writing a use case or a flow, and when judging whether a change serves anyone. The product section of [`AGENTS.md`](../../AGENTS.md) keeps the one-paragraph summary, the users in one line each, who can do what, scope and the data constraints; this file holds the depth behind them and restates none of them.
 
-## Release 1 scope
+**Chosen** means a product decision with its date: the owner's, or made under the owner's delegation of 28 Dec 2026 and recorded in the [decision log](decisions.md). **Assumed** means nobody has confirmed it with customers; it names what it rests on and what would change it. Each "would change" line is a number, where it is read and from when. Most are read from production with [`scripts/product-totals.mjs`](../../scripts/product-totals.mjs) (read-only, operator-run, aggregate counts only) when a phase is planned. A line that fires leads to a product decision, recorded in the decision log; nothing here changes without one.
 
-- **Workspace-first model:** every account belongs to an organization with shared libraries, folders, templates and sending allowances.
-- **No billing in Release 1:** free for the whole organization with configurable shared limits (defaults: 500 agreements per calendar month and 50 per day, with up to 250 distinct external recipients and 20 completed-copy requests per UTC day).
-- **Simple electronic signatures via email links:** outside signers verify by control of their email mailbox (no account, password, SMS or MFA required); colleagues in the same organization sign with their signed-in session.
-- **End-to-end flows:** PDF and Word upload, PDF-point field placement, optional signing order, copy recipients, drawn and typed signature adoption, reminders and deadlines, decline/void/copy-and-edit, shared library folders, templates with sender-filled text, and sealed signed PDFs with certificates of completion.
+The research behind this brief is a proposal of 2 Dec 2026, rechecked on 27 Dec 2026 and kept outside this repository. Where the proposal and this brief differ, this brief is current. Competitors are named by kind.
 
-## Segment and value proposition
+## Segments
 
-Recorded 27 Dec 2026. **Chosen** means the owner decided it; **assumed** means nobody has confirmed it with customers yet; **as built** describes the product. Every assumed part changes when interviews or usage contradict it.
+- **The customer: firms of 2 to 30 people that send contracts in English every month** (chosen 2 Dec 2026): client, supplier and contractor contracts, often prepared by one person and signed for the company by another. Would change: fewer than 30% of the workspaces that sent to someone outside have a second member at the check around 11 Feb 2027, 60 days after the 13 Dec 2026 launch (product totals). Read 28 Dec 2026: 0 of 24, too early to act on.
+- **One-person businesses: welcome, not the focus** (assumed, from the 2 Dec 2026 proposal). Would change: at the 11 Feb 2027 check, one-person workspaces are most of those that sent 3 or more agreements to someone outside within their first 30 days (product totals); then they become a core segment. Read 28 Dec 2026: 7 of 7, a sample too small to act on (decision D41).
+- **Signers and copy recipients outside the workspace: never the customer** (chosen 2 Dec 2026). They use Inwitness free, from email, with no account.
+
+## Value propositions
 
 **Statement (chosen 27 Dec 2026):** Free e-signature for your whole team: send from the library, a template or Claude, clients sign on a phone without an account, and everyone keeps the sealed PDF and its certificate.
 
+For the customer:
+
 | Part | Status | Content |
 |---|---|---|
-| Who | Chosen 2 Dec 2026 | The office manager or founder of a firm of 2 to 30 people that sends contracts in English every month: client, supplier and contractor contracts. Often one person prepares them and another signs for the company. One-person businesses are welcome but are not the focus. Reconsider if fewer than 30% of active workspaces have a second member by day 60. |
-| Why | Assumed | Contracts wait days for a print and a scan, or for the one colleague with a paid seat. Free plans stop at 2 to 15 requests a month, and team plans charge for every colleague who sends. |
-| What before | Assumed | Word, email, a pen and a scanner, and a shared drive with a folder per client. Or one shared paid seat, or a free plan that runs out mid-month. |
-| How | As built | Every colleague joins free. Upload a PDF or Word file, start from the shared library or a template, or ask Claude to write and send it. Outside signers sign from the email on any phone with no account; colleagues sign while signed in. Signing order, reminders and corrections are included. |
-| What after | Assumed | Signed the same day, filed under the client, and proven by a sealed PDF and certificate that every party holds. Up to 500 agreements a month and 50 a day by default, with no seats to count. |
-| Alternatives | Assumed | Per-seat signing tools, including the best-known name, which is now also available inside AI assistants. Open-source tools with small free tiers and cheaper team plans. Free tiers of general document tools. Print, sign and scan. |
+| Who | Chosen 2 Dec 2026 | The office manager or founder of a firm of 2 to 30 people that sends contracts in English every month. |
+| Why | Assumed, from the 2 Dec 2026 proposal | Contracts wait days for a print and a scan, or for the one colleague with a paid seat. Free plans stop at 2 to 15 requests a month, and team plans charge for every colleague who sends. Would change: three customers who say per-seat pricing never held them back. |
+| What before | Assumed, as above | Word, email, a pen and a scanner, and a shared drive with a folder per client. Or one shared paid seat, or a free plan that runs out mid-month. |
+| How | As built | Every colleague joins free. Upload a PDF or Word file, start from the shared library or a template, or ask Claude or ChatGPT to write and send it. Outside signers sign from the email on any phone with no account; colleagues sign while signed in. Signing order, reminders and corrections are included. |
+| What after | Assumed, as above | Signed the same day, filed under the client, and proven by a sealed PDF and certificate that every party holds. Up to 500 agreements a month and 50 a day by default, with no seats to count. |
+| Alternatives | Assumed, as above | Per-seat signing tools, including the best-known name, which is now also available inside AI assistants. Open-source tools with small free tiers and cheaper team plans. Free tiers of general document tools. Print, sign and scan. |
 
-The test for the one factor where Inwitness must lead (free use for every colleague) is the launch bar: 30 organizations each sending 3 or more agreements to someone outside within 30 days.
+For every other actor:
 
-## Value curve
+- **A colleague who signs for the company** (assumed): signs while signed in, from the email or the agreements list, and sees who signed before. Today: a pen and a scan, or a paid seat. Would change: most colleague signatures arrive through the outside link instead of a signed-in session.
+- **An outside signer** (assumed): an email that leads with the sender's company, signing on a phone in about two minutes without an account, and the same sealed PDF everyone else keeps. Today: another tool's email, or paper. Would change: fewer than 80% of agreements sent at least 7 days earlier are completed within 7 days at the 11 Feb 2027 check (product totals). Read 28 Dec 2026: 37 of 51 (73%), below the line (decision D41).
+- **A copy recipient** (assumed): the signed PDF and certificate by email, with no account and no request. Today: someone forwards the scan. Would change: copy recipients turn out to be rare on real agreements.
+- **A member who works in Claude or ChatGPT** (assumed): drafts and sends without leaving the assistant, and nothing goes out without the member's approval. Today: copy the draft into a signing tool. Would change: fewer than 1 in 10 agreements are sent through an assistant by 28 Feb 2027 (product totals; the threshold is an assumption); then it stays a way people find Inwitness, not a reason to choose it. Read 28 Dec 2026: 0 of 105.
 
-For the segment above. Scores run from 0 to 5, where 5 is best for the customer. Every score is an assumption read from product pages and price lists on 2 Dec 2026 and rechecked on 27 Dec 2026; none comes from interviews yet. Competitors are named by kind.
+## Personas
 
-| Factor | Inwitness | Per-seat market leader | Open-source, team plans | Open-source, free cloud | Print, sign and scan |
+Three, for the newcomer check. All are invented, new to Inwitness, and assumed: they rest on the 2 Dec 2026 proposal and the owner's description of the segment, and five interviews with people of each kind would change them.
+
+1. **Agnieszka, office manager at an 18-person software house that contracts in English with clients abroad.** She prepares client, supplier and contractor contracts; the CEO signs for the company. Today: Word, email, print, the CEO's pen, a scan, and a shared drive with a folder per client. Comes to get a supplier contract signed by the supplier and the CEO this week. Arrives asking "Can I prepare it and have our CEO sign it from his phone?" It worked if both sign the same day and nothing is printed. Would change: the segment line above.
+2. **Sofia, procurement lead at a 240-person company, reading English as a second language, sent an agreement by a supplier.** She has signed with other tools before and is wary of phishing. Comes to sign the supplier's agreement. Arrives asking "Is this real, and where do I sign?" It worked if she knows it is genuine and finishes on her phone in two minutes. Would change: the outside signer's line above.
+3. **Julia, a freelance designer sending 3 to 6 project contracts a month in English.** She knows free plans that stop at a few a month. Today: a PDF by email and a signed scan back, or a free plan's last few sends. Comes to send a project contract before work starts. Arrives asking "Will five contracts a month cost me anything, and will my client trust the email?" It worked if the client signs before work starts and she pays nothing. At the edge of the segment; she becomes the core persona if the one-person line above fires.
+
+Not used as test personas: the colleague who signs for the company, the copy recipient and the member working in an assistant are covered as actors above. A 35-person staffing agency sending 300 to 550 a month sits at the edge of the default allowance, and a 600-person distributor needing approvals and qualified signatures is outside the segment.
+
+## How we compete
+
+For the customer segment. Scores run from 0 to 100, where 100 is best for the customer among these options; every score is an assumption read from product pages and price lists, not from customers. Closable gaps are entries under [Competitive gaps](../backlog.md#competitive-gaps) in the backlog, and the rows point to them by number.
+
+| Factor (the customer's need) | Position | Our score | Alternatives' scores, by kind | Read on | *Chosen* or *assumed*, and what would change it |
 |---|---|---|---|---|---|
-| Free use for every colleague who sends | 5 | 0 | 2 | 1 | 5 |
-| A signer finishes on a phone without an account (must-have) | 4 | 4 | 4 | 3 | 0 |
-| Proof every party keeps (must-have) | 3 | 5 | 3 | 3 | 1 |
-| A name signers recognize and trust | 1 | 5 | 2 | 1 | 4 |
-| Quick to prepare and send, with a clean look | 4 | 4 | 4 | 2 | 1 |
-| Shared library, folders and templates | 4 | 4 | 2 | 2 | 3 |
-| Send from Claude or ChatGPT | 4 | 4 | 0 | 0 | 0 |
+| Free use for every colleague who sends | Lead | 100 | per-seat market leader 0 · open-source with team plans 40 · open-source free cloud 20 · print, sign and scan 100 | 2 Dec 2026; prices rechecked 27 Dec 2026 | Chosen 2 Dec 2026: the reason to switch. Would change: fewer than 30 workspaces each send 3 or more agreements to someone outside within their first 30 days by 7 Feb 2027 (product totals; read 28 Dec 2026: 7). |
+| A signer finishes on a phone without an account (must-have) | Parity | 80 | 80 · 80 · 60 · 0 | 2 Dec 2026 | Assumed. Would change: the outside signer's line under Value propositions. |
+| Proof every party keeps (must-have) | Parity; behind until Adobe Reader trusts the seal (gaps 1 to 3) | 60 | 100 · 60 · 60 · 20 | 2 Dec 2026 | Assumed. Would change: the trusted seal ships (then "shipped, score assumed until customers use it"), or a signer or recipient reports the seal warning. |
+| A name signers recognize and trust | Not competing: invitations lead with the sender's company (gap 13) | 20 | 100 · 40 · 20 · 80 | 2 Dec 2026 | Assumed. Would change: the completion line stays below 80% at the 11 Feb 2027 check, which makes trust a gap to close rather than one to accept. |
+| Quick to prepare and send, with a clean look | Parity | 80 | 80 · 80 · 40 · 20 | 2 Dec 2026 | Assumed. Would change: a newcomer check finds the send path unclear ([findings](newcomer-findings.md)), or three customers report it. |
+| Shared library, folders and templates | Parity | 60 | 80 · 40 · 40 · 60 | 2 Dec 2026 | Shipped 13 Dec 2026, score assumed until customers use it. Read 28 Dec 2026: 37 of 105 agreements were sent from a template and 12 from a library document (product totals). Would change: customers' own words about the library, or fewer than 1 in 10 sends from a library document at the 11 Feb 2027 check (the threshold is an assumption), which would fold library documents into templates. |
+| Send without leaving the tool I work in (Claude, ChatGPT) | Parity | 80 | 80 · 0 · 0 · 0 | 27 Dec 2026 | Assumed: a way people find Inwitness, not part of the main promise. Would change: the assistant line under Value propositions. |
 
-- **Far ahead:** free use for every colleague. It is the only factor where Inwitness clearly leads, and the reason to switch.
-- **Parity is enough:** signing on a phone without an account, proof every party keeps, the library and templates, and sending from an AI assistant. The market leader and several other tools offer AI-assistant sending too, so it brings people in through directory listings but is not part of the main promise.
-- **Behind:** proof, until the seal is trusted by Adobe Reader by default (gap 1 below), and a recognized name. The invitation leads with the sender's company for that reason; completion within 7 days is the number to watch.
-- **Not competed on:** a second check on signers (such as SMS codes) and contract end dates. Both were considered on 2 Dec 2026 and left out (gaps 5 and 10).
-- **Changed on 27 Dec 2026:** library and templates rose from 3 to 4 because Release 1 shipped nested shared folders, document versions, role-based templates with sender-filled text and versioned agent-written templates. Sending from Claude or ChatGPT was added as a factor.
+Not competing on purpose, outside the seven: a second check on signers such as SMS codes (gap 5), contract end dates and renewal reminders (gap 10), and advanced or qualified signatures (gap 4).
 
-## Known gaps against competitors
+## Jobs to be done
 
-Each gap says who it costs, what we recommend and what reopens it. Sizes are builder-hour estimates (assumptions). Recommendations are proposals until the owner schedules them; several gaps also have rows in the [backlog](../backlog.md).
+1. *When a client or supplier contract is ready, I want to send it and have the other side and our director sign, so it is signed before work starts.* Success: everyone has signed the same day, and nothing was printed.
+2. *When I receive an agreement to sign, I want to know it is genuine and sign on my phone, so it is done in two minutes.* Success: finished without creating an account.
+3. *When we send the same kind of contract again, I want to start from our own version and change only what differs, so it goes out in minutes and without mistakes.* Success: sent in under five minutes from the template.
+4. *When contracts are out, I want to see what waits on whom and nudge them, so nothing stalls.* Success: completed within a week.
+5. *When someone questions an agreement, I want proof of who signed what and when, so the question ends there.* Success: every party already holds the sealed PDF and certificate.
+6. *When I am working in Claude or ChatGPT, I want to draft and send the agreement there, so I don't switch tools.* Success: it reaches the right signers, and nothing went out that I didn't approve.
 
-| # | Gap | Who it costs | Recommendation | Reopen or revisit when |
-|---|---|---|---|---|
-| 1 | Adobe Reader shows our seal as "validity unknown": the sealing certificate is our own, not on Adobe's trust list. The market leader's seal shows as valid. | Every recipient who opens the signed PDF in Acrobat; first impressions of signers | **Next feature.** An organization document-signing certificate on Adobe's trust list, with the key held in a certified cloud hardware module that we operate, so cost stays flat at any volume: about $330 a year (certificate $299 a year, one-time key attestation $500, key $1-2.50 a month, signing a few cents per 10,000; vendor prices read 27 Dec 2026). Per-signature cloud signing was rejected: listed tiers end at 12,000 signings a year, and 10,000 agreements make 20,000-30,000 seals. About 5-8 h, plus the company check. | The owner approves the spend |
-| 2 | Seals carry a timestamp but no long-term validation data, so checking a seal gets harder after the certificate expires | Anyone checking an old agreement in a dispute | Build with gap 1 (PAdES B-LT, then B-LTA). About 4-6 h. | With gap 1 |
-| 3 | Checking a signed PDF needs command-line steps; at least one open-source tool offers a verification page | Signers, their lawyers, newcomers reading How signing works | A public check page: the browser computes the fingerprint locally (the file is never uploaded) and asks whether Inwitness sealed it, showing completion date and signer count, no names. Rate-limited. About 3-4 h. | After gaps 1-2 |
-| 4 | Simple electronic signatures only; EU tools sell advanced and qualified signatures. Polish written form (employment contracts, leases over a year) needs a qualified signature. | Firms whose contracts need written form; enterprise buyers | Don't compete; outside the segment. | 3 organizations ask, or an enterprise segment is chosen |
-| 5 | No second check on outside signers (SMS or access codes); the market leader offers them | Senders of higher-risk contracts | Don't compete; email control stays the check. | 3 organizations ask |
-| 6 | One document per agreement; the market leader's envelopes hold several | Senders of a contract plus annexes or price lists | Wait. About 12-24 h, since it touches sending, signing, sealing and the certificate. | Customers ask, or annex use shows up in uploads |
-| 7 | No bulk send of one template to a list (on the market leader's higher plans) | Firms onboarding many contractors or sending a policy update | Wait for usage. About 8 h. Each agreement still counts once against the allowance. | Template sends become a large share of all sends |
-| 8 | No public signing link from a template (on the market leader's higher plans) | Firms that want a self-serve NDA or intake form on their site; also a growth loop | Wait. About 8-12 h, with caps against abuse of the allowance. | 3 organizations ask |
-| 9 | Folders are shared by every member; no private or admin-only folders | Teams with HR or confidential contracts | Wait. Small. | Teams request private folders |
-| 10 | No contract end dates or renewal reminders | Firms tracking renewals | Don't compete now. | Version 2 planning |
-| 11 | No public REST API and no no-code integrations; open-source tools and the market leader publish APIs | Firms wiring signing into a CRM or workflow tool | Wait; agents use the MCP server (decision D21). | A concrete REST client requirement |
-| 12 | Signing pages, emails and certificates are in English only; the market leader signs in many languages (assumption) | Signers reading English as a second language | Wait; the segment sends in English. Plain English is the current mitigation. | Non-English demand, such as 20% of sign-ups from one non-English country |
-| 13 | A recognized name | First-time signers deciding whether to trust the email | Lead with the sender's company in invitations; gaps 1 and 3 help. | Completion within 7 days below 80% |
+## Use cases
+
+Numbered here only; the steps are in [flows](../flows.md), under the heading given.
+
+1. A member uploads a PDF or Word file, adds signers and copy recipients, places fields and sends; everyone receives the sealed PDF and certificate (*j-first-send*).
+2. An outside signer opens the personal link, agrees to sign electronically, fills the fields and signs on any device (*j-phone*).
+3. Signers sign in a set order or in any order (*j-send-order*).
+4. A member sends an agreement only they sign (*j-self*).
+5. The sender reminds, extends the deadline or corrects an address (*Remind, extend the deadline and correct an address*).
+6. A signer declines, or the sender voids, and a replacement is sent (*Decline, void and send a replacement*).
+7. Members keep documents in shared Library folders and send from them (*Library, folders and Drafts*).
+8. A member saves a template with roles and fields and sends from it with new values (*Templates*).
+9. A member connects Claude or ChatGPT and sends an agreement written there (*Connecting an AI client*).
+10. An admin invites colleagues and takes over an agreement in progress (*Team invitations and sender takeover*).
+11. A signer or copy recipient gets a copy of a completed agreement again (*Send a copy of a completed agreement*).

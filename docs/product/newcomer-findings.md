@@ -1,0 +1,33 @@
+# Newcomer findings
+
+What first-time readers couldn't tell from Inwitness's public screens, from the newcomer check: blind model readers playing the brief's personas, scored against an answer key by a separate session. Each run adds its findings here. "Confirmed real by" says whether a person has seen the problem; a finding confirmed only by the scoring model is a hypothesis.
+
+## Runs
+
+| Date | Screens | Readers | Result |
+|---|---|---|---|
+| 27 Dec 2026, run 1 | Home, then Pricing from the header | A freelance bookkeeper, an office manager at a maintenance firm, a shop supervisor reading English as a second language (close variants of the brief's Julia, Agnieszka and Sofia) | All three reached their answer; 2 Medium and 7 Low findings |
+| 27 Dec 2026, run 2, after the copy batch | The same | The same personas, new readers | All three reached their answer on Home; 13 found, 0 above Low |
+
+## Findings
+
+| # | Screen | Persona | What they couldn't tell | Severity | Confirmed real by | Status |
+|---|---|---|---|---|---|---|
+| 1 | Home | Shop supervisor | Whether the practice button opens the real form they were sent. | Medium | scoring model only | Fixed in run 2: a signer line under the buttons points to the invitation email, and the button reads **Try signing a sample** |
+| 2 | Home | Office manager | How the owner, as a colleague, receives and signs. | Medium | scoring model only | Fixed in run 2, Low residue in 6 |
+| 3 | Home, Pricing | All three | What uses the allowance. | Low | scoring model only | Fixed in run 2: "Each agreement you send counts once" |
+| 4 | Home, Pricing | Supervisor | "Per-seat cost" and "DPA". | Low | scoring model only | Fixed in run 2 |
+| 5 | Home, Pricing | Bookkeeper | When the daily and monthly allowances reset. | Low | scoring model only | Open |
+| 6 | Home | Office manager | How a colleague joins the workspace, and that an owner outside it can still sign from the email link. | Low | scoring model only | Open |
+| 7 | Home | Office manager | Whether she can prepare an agreement without signing it herself. | Low | scoring model only | Open |
+| 8 | Home, Pricing | Office manager | What happens at the allowance limit, and that the allowance is shared by the workspace. | Low | scoring model only | Open |
+| 9 | Home | Shop supervisor | The signer line is small text below the sender buttons; found on the first screen after a pause. | Low | scoring model only | Open |
+| 10 | Pricing | Bookkeeper | Pricing repeats the home card without reset times or the at-limit rule. | Low | scoring model only | Open |
+| 11 | Home, Pricing | All three | What to check in a sealed PDF and certificate. | Low | scoring model only | Open |
+| 12 | Home, Pricing | Office manager | The preparation and tracking screens, which sit behind sign-in. | Low | scoring model only | Open; model readers often ask for these |
+| 13 | Home | All three | That a copy recipient has no signing task, and when signing order releases the next invitation. | Low | scoring model only | Open |
+| 14 | Home, Pricing | All three | "Sub-processors" and "agent". | Low | scoring model only | Open; not on any persona's path |
+| 15 | Home | Shop supervisor | "Allowance" and "workspace", sender vocabulary. | Low | scoring model only | Open; worked out from context |
+| 16 | Home | All three | Where the signer cards and **Need a higher allowance?** lead; no reader expected an email. | Low | scoring model only | Open; not on any persona's path |
+| 17 | Home, Pricing | Shop supervisor | Sender-facing "you" and "your", which a signer paused over. | Low | scoring model only | Open |
+| 18 | Home, Pricing | Bookkeeper | Whether a one-person business counts as an "organization". | Low | scoring model only | Can't tell: not raised in run 2, and the wording is unchanged |
