@@ -36,6 +36,7 @@ import { stampAgreementPdf } from "@/lib/pdf/stamp";
 import {
   findSignerAnchorInPages,
   findSignerAnchorInTextSpans,
+  getPdfJs,
   type PdfTextSpan,
 } from "@/lib/pdf/viewer";
 
@@ -74,13 +75,29 @@ async function extractPageSpans(pdfBytes: Uint8Array) {
 }
 
 describe("PDF.js worker, fonts, sample PDFs, freezing, stamping, and PDF-point field geometry", () => {
-  it("ships the local pdfjs-dist 6.x worker and self-hosted OFL stamping fonts matching source byte for byte", () => {
+  it("pairs the browser viewer with the legacy PDF.js build and a fresh worker URL", async () => {
+    const nodeWorker = pdfjs.GlobalWorkerOptions.workerSrc;
+    try {
+      const viewer = await getPdfJs();
+      expect(viewer.getDocument).toBe(pdfjs.getDocument);
+      expect(viewer.GlobalWorkerOptions.workerSrc).toBe(`/pdf-worker/${pdfjs.version}/pdf.worker.min.mjs?legacy=1`);
+    } finally {
+      pdfjs.GlobalWorkerOptions.workerSrc = nodeWorker;
+    }
+  });
+
+  it("ships the local legacy pdfjs-dist 6.x worker and self-hosted OFL stamping fonts matching source byte for byte", () => {
     const pdfjs = path.join(ROOT_DIR, "node_modules", "pdfjs-dist");
     const { version } = JSON.parse(fs.readFileSync(path.join(pdfjs, "package.json"), "utf8"));
     const publicWorker = path.join(ROOT_DIR, "public", "pdf-worker", version, "pdf.worker.min.mjs");
-    const nodeWorker = path.join(pdfjs, "build", "pdf.worker.min.mjs");
+    const nodeWorker = path.join(pdfjs, "legacy", "build", "pdf.worker.min.mjs");
     expect(fs.existsSync(publicWorker)).toBe(true);
-    expect(fs.readFileSync(publicWorker).equals(fs.readFileSync(nodeWorker))).toBe(true);
+    const worker = fs.readFileSync(publicWorker);
+    const upstream = fs.readFileSync(nodeWorker);
+    expect(worker.subarray(-upstream.length).equals(upstream)).toBe(true);
+    expect(worker.subarray(0, -upstream.length).equals(
+      fs.readFileSync(path.join(ROOT_DIR, "src/lib/pdf/promise-with-resolvers.mjs")),
+    )).toBe(true);
 
     const publicWorkerLicense = path.join(ROOT_DIR, "public", "pdf-worker", "LICENSE");
     const nodeWorkerLicense = path.join(pdfjs, "LICENSE");

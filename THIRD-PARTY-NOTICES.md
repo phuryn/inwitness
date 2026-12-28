@@ -6,7 +6,7 @@ This repository also vendors the third-party components listed below, each gover
 
 ## PDF.js worker
 
-- **Files:** `public/pdf-worker/` (`pdf.worker.min.mjs` from `pdfjs-dist`)
+- **Files:** `public/pdf-worker/` contains `pdfjs-dist/legacy/build/pdf.worker.min.mjs` with Inwitness’s `src/lib/pdf/promise-with-resolvers.mjs` prepended for browsers missing that method.
 - **Upstream:** Mozilla PDF.js (`pdfjs-dist`)
 - **Licence:** Apache License, Version 2.0
 - **Licence copy:** [public/pdf-worker/LICENSE](public/pdf-worker/LICENSE) (kept in sync with `node_modules/pdfjs-dist/LICENSE` by `scripts/sync-pdf-worker.mjs`, which also copies `NOTICE` if upstream publishes one)

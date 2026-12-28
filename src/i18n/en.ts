@@ -1528,7 +1528,7 @@ export const en = {
   "landing.assistants.claudeLink": "Add Inwitness to Claude",
   "landing.assistants.guideLink": "Connect ChatGPT or Claude step by step",
   "landing.sending.people.heading": "Upload and add people",
-  "landing.sending.people.body": "Upload a PDF or Word file and add who signs. A colleague in your workspace, such as the owner, gets the email too and signs while signed in. Anyone else signs from a personal email link, with no account. Set a signing order if needed.",
+  "landing.sending.people.body": "Upload a PDF or Word file and add who signs. A colleague in your workspace, such as the owner, gets the email too and signs while signed in when you use the address on their account. Anyone else signs from a personal email link, with no account. Set a signing order if needed.",
   "landing.sending.fields.heading": "Place fields on the page",
   "landing.sending.fields.body": "Place signatures, initials, dates and other fields for each signer.",
   "landing.sending.review.heading": "Review and send",

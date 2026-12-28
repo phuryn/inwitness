@@ -42,6 +42,40 @@ async function expectClearLabel(page: Page, field: typeof demoFields.name, label
   }
 }
 
+test("the signing demo renders and accepts a name without native Map insertion methods or Promise.withResolvers", async ({ context, page }) => {
+  const removeMethods = `
+    for (const prototype of [Map.prototype, WeakMap.prototype]) {
+      delete prototype.getOrInsert;
+      delete prototype.getOrInsertComputed;
+    }
+    delete Promise.withResolvers;
+    globalThis.pdfMethodsRemoved = !Promise.withResolvers &&
+      [Map.prototype, WeakMap.prototype].every(p => !p.getOrInsert && !p.getOrInsertComputed);
+  `;
+  await page.addInitScript({ content: removeMethods });
+  // Init scripts run in documents. Apply the same conditions before the real worker module starts.
+  await context.route("**/pdf-worker/**", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: removeMethods + await response.text() });
+  });
+  await page.goto("/try");
+  expect(await page.evaluate(() => Reflect.get(globalThis, "pdfMethodsRemoved"))).toBe(true);
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  const preview = page.locator(".hb-pdf-canvas-wrap").first();
+  await expect(preview).toHaveAttribute("data-pdf-status", "ready", { timeout: 25_000 });
+  await expect(preview.locator("canvas")).toBeVisible();
+  const worker = page.workers().find((item) => new URL(item.url()).pathname.startsWith("/pdf-worker/"));
+  expect(worker, "PDF.js must use the self-hosted worker").toBeDefined();
+  expect(await worker!.evaluate(() => Reflect.get(globalThis, "pdfMethodsRemoved"))).toBe(true);
+  await page.getByRole("button", { name: "Next · 1 of 3" }).click();
+  const name = page.getByRole("textbox", { name: "Required · Full name" });
+  await name.fill("Sample Reader");
+  await expect(name).toHaveValue("Sample Reader");
+  await name.press("Enter");
+  await expect(page.getByRole("textbox", { name: "Required · Company" })).toBeFocused();
+});
+
 test("the signing field stays clear of the label and the phone editor replaces the page list", async ({ page }) => {
   await page.goto("/try");
   await page.getByRole("checkbox").check();

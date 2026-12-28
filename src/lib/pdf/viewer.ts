@@ -1,15 +1,17 @@
+import "./promise-with-resolvers.mjs";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 
-let pdfjsModulePromise: Promise<typeof import("pdfjs-dist")> | null = null;
+type PdfJs = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
+let pdfjsModulePromise: Promise<PdfJs> | null = null;
 
-export async function getPdfJs(): Promise<typeof import("pdfjs-dist")> {
+export async function getPdfJs(): Promise<PdfJs> {
   if (typeof window === "undefined") {
     throw new Error("PDF.js can only be loaded in the browser");
   }
   if (!pdfjsModulePromise) {
-    pdfjsModulePromise = import("pdfjs-dist").then((mod) => {
-      // Self-hosted local worker file in public/ — zero runtime network calls.
-      mod.GlobalWorkerOptions.workerSrc = `/pdf-worker/${mod.version}/pdf.worker.min.mjs`;
+    pdfjsModulePromise = import("pdfjs-dist/legacy/build/pdf.mjs").then((mod) => {
+      // The modern worker at this version was cached as immutable for a year.
+      mod.GlobalWorkerOptions.workerSrc = `/pdf-worker/${mod.version}/pdf.worker.min.mjs?legacy=1`;
       return mod;
     });
   }

@@ -4,12 +4,14 @@ import path from "node:path";
 const root = path.resolve(import.meta.dirname, "..");
 const pdfjs = path.join(root, "node_modules", "pdfjs-dist");
 const { version } = JSON.parse(fs.readFileSync(path.join(pdfjs, "package.json"), "utf8"));
-const src = path.join(pdfjs, "build", "pdf.worker.min.mjs");
+const src = path.join(pdfjs, "legacy", "build", "pdf.worker.min.mjs");
+const compatibility = path.join(root, "src", "lib", "pdf", "promise-with-resolvers.mjs");
 const workerRoot = path.join(root, "public", "pdf-worker");
 const dest = path.join(workerRoot, version, "pdf.worker.min.mjs");
 
 fs.mkdirSync(path.dirname(dest), { recursive: true });
-fs.copyFileSync(src, dest);
+// The worker runs in its own global. Keep the upstream module intact after the shim.
+fs.writeFileSync(dest, Buffer.concat([fs.readFileSync(compatibility), fs.readFileSync(src)]));
 
 const licenseSrc = path.join(pdfjs, "LICENSE");
 const licenseDest = path.join(workerRoot, "LICENSE");

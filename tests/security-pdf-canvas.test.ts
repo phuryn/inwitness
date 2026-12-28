@@ -2,7 +2,7 @@
 import { expect, it, vi } from "vitest";
 import { startRenderPdfPageToCanvas } from "@/lib/pdf/viewer";
 
-vi.mock("pdfjs-dist", () => ({ version: "fixture", GlobalWorkerOptions: {}, AnnotationMode: { DISABLE: 0 } }));
+vi.mock("pdfjs-dist/legacy/build/pdf.mjs", () => ({ version: "fixture", GlobalWorkerOptions: {}, AnnotationMode: { DISABLE: 0 } }));
 
 it.each([[390, 25_000], [1280, 40_000], [0.1, 200_000_000]])(
   "caps a %s × %s page's backing store without changing its layout", async (width, height) => {
