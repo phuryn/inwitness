@@ -3,6 +3,13 @@ import { assertValidBuildEnv } from "./src/lib/env";
 
 assertValidBuildEnv(process.env);
 
+// The Node worker and binary assets are loaded dynamically by PDF.js.
+const pdfCheckFiles = [
+  "./node_modules/pdfjs-dist/package.json", "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
+  "./node_modules/pdfjs-dist/cmaps/*.bcmap", "./node_modules/pdfjs-dist/standard_fonts/*",
+  "./node_modules/pdfjs-dist/wasm/jbig2.wasm", "./node_modules/pdfjs-dist/wasm/openjpeg.wasm",
+];
+
 /**
  * `cacheComponents` (Partial Prerendering) stays off because PPR prerenders
  * static HTML shells whose `<script>` tags carry no per-request CSP nonce,
@@ -18,12 +25,15 @@ const nextConfig: NextConfig = {
   logging: { incomingRequests: { ignore: [/^\/sign\//, /^\/download\//, /^\/report\//, /^\/mcp(?:[/?]|$)/] } },
   outputFileTracingIncludes: {
     "/*": ["./src/fonts/**/*", "./design/logo/logo.svg"],
-    "/agreements": ["./public/samples/sample-practice-agreement.pdf"],
+    "/api/documents": pdfCheckFiles,
+    "/api/documents/finalize": pdfCheckFiles,
+    "/api/library": pdfCheckFiles,
+    "/agreements": ["./public/samples/sample-practice-agreement.pdf", ...pdfCheckFiles],
     "/brand": ["./design/tokens.css", "./public/brand/inwitness-logo*.svg", "./public/brand/inwitness-brand-kit.zip"],
   },
   async headers() {
     return [
-      ...["/fonts/v1/:file*", "/pdf-worker/:version/pdf.worker.min.mjs"].map((source) => ({
+      ...["/fonts/v1/:file*", "/pdf-worker/:version/:file+"].map((source) => ({
         source,
         headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
       })),

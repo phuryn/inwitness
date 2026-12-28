@@ -296,7 +296,7 @@ export function LibraryWorkspace({ member, organization, folders, folderId, docu
         <button type="button" className="hb-menu-item" disabled={busy} onClick={() => show({ ...edit, operation: "delete" })}>
           <Icon name="close" />{t(edit.target.kind === "document" ? "library.deleteDocument" : "library.deleteFolder")}
         </button>
-        {failure && <p className="hb-error" role="alert">{failure}</p>}
+        {failure && <p className="hb-error" role="alert"><Icon name="alertCircle" size="sm" /><span>{failure}</span></p>}
       </div> : <form key={edit.operation} id={formId} className="hb-stack-sm" onSubmit={(event) => { event.preventDefault(); void saveEdit(); }}>
         {(edit.operation === "create" || edit.operation === "rename") &&
           <label className="hb-field"><span className="hb-label">{t("library.name")}</span>

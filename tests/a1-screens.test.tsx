@@ -96,17 +96,39 @@ describe("Stage A1 screens", () => {
     }
   });
 
-  it.each(["wizard", "library"])("retries a busy %s finalize with the original ticket", async (entry) => {
+  it.each(["wizard", "library"])("retries a busy %s PDF with the same bytes and ticket", async (entry) => {
     const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
     const { member } = await store.member.getCurrentMember();
-    const finalizePath = entry === "wizard" ? "/api/documents/finalize" : "/api/library";
     const fetch = vi.spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(Response.json({ uploadUrl: "https://storage.example.test/upload", contentType: "application/pdf", ticket: "ticket" }))
-      .mockResolvedValueOnce(new Response(null, { status: 201 }))
+      .mockResolvedValueOnce(Response.json({ contentType: "application/pdf", ticket: "ticket" }))
       .mockResolvedValueOnce(Response.json({ error: "Try again.", code: "upload_busy" }, { status: 429 }))
       .mockResolvedValueOnce(Response.json({ id: "document" }));
     try {
       const file = new File(["PDF"], "agreement.pdf", { type: "application/pdf" });
+      const result = await (entry === "wizard"
+        ? createAgreementsRepository(member, vi.fn()).uploadDocument({ file, fileName: file.name })
+        : uploadLibraryFile(member.orgId, file, { operation: "upload", folderId: null }));
+      expect(result.id).toBe("document");
+      expect(fetch).toHaveBeenCalledTimes(3);
+      for (const [url, init] of fetch.mock.calls.slice(1)) {
+        expect(url).toBe(entry === "wizard" ? "/api/documents/finalize" : "/api/library");
+        expect(init?.body).toBe(file);
+        expect(new Headers(init?.headers).get("x-inwitness-ticket")).toBe("ticket");
+      }
+    } finally { fetch.mockRestore(); }
+  });
+
+  it.each(["wizard", "library"])("retries a busy %s Word finalize with the original ticket", async (entry) => {
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const { member } = await store.member.getCurrentMember();
+    const finalizePath = entry === "wizard" ? "/api/documents/finalize" : "/api/library";
+    const fetch = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ uploadUrl: "https://storage.example.test/upload", contentType: "application/msword", ticket: "ticket" }))
+      .mockResolvedValueOnce(new Response(null, { status: 201 }))
+      .mockResolvedValueOnce(Response.json({ error: "Try again.", code: "upload_busy" }, { status: 429 }))
+      .mockResolvedValueOnce(Response.json({ id: "document" }));
+    try {
+      const file = new File(["Word"], "agreement.doc", { type: "application/msword" });
       const result = await (entry === "wizard"
         ? createAgreementsRepository(member, vi.fn()).uploadDocument({ file, fileName: file.name })
         : uploadLibraryFile(member.orgId, file, { operation: "upload", folderId: null }));
@@ -573,8 +595,7 @@ describe("Stage A1 screens", () => {
     const path = "/library/client?source=test";
     const file = new File(["PDF"], "offer.pdf", { type: "application/pdf" });
     const fetch = vi.spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(Response.json({ uploadUrl: "https://storage.example.test/upload", contentType: file.type, ticket: "ticket" }))
-      .mockResolvedValueOnce(new Response(null, { status: 201 }))
+      .mockResolvedValueOnce(Response.json({ contentType: file.type, ticket: "ticket" }))
       .mockResolvedValueOnce(Response.json({ id: "document" }));
     refreshMock.mockClear();
     try {

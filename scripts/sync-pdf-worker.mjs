@@ -13,6 +13,16 @@ fs.mkdirSync(path.dirname(dest), { recursive: true });
 // The worker runs in its own global. Keep the upstream module intact after the shim.
 fs.writeFileSync(dest, Buffer.concat([fs.readFileSync(compatibility), fs.readFileSync(src)]));
 
+for (const directory of ["cmaps", "standard_fonts", "wasm"]) {
+  const source = path.join(pdfjs, directory);
+  const target = path.join(workerRoot, version, directory);
+  fs.mkdirSync(target, { recursive: true });
+  for (const file of fs.readdirSync(source)) {
+    if (directory === "wasm" && !/^(?:jbig2|openjpeg)_nowasm_fallback\.js$|^LICENSE_(?:PDFJS_)?(?:JBIG2|OPENJPEG)$/.test(file)) continue;
+    fs.copyFileSync(path.join(source, file), path.join(target, file));
+  }
+}
+
 const licenseSrc = path.join(pdfjs, "LICENSE");
 const licenseDest = path.join(workerRoot, "LICENSE");
 fs.copyFileSync(licenseSrc, licenseDest);

@@ -9,8 +9,10 @@ export async function POST(request: Request) {
   try {
     requireMutationOrigin(request.headers);
     const auth = await requireCurrentWorkspace(request.headers.get("x-inwitness-workspace") ?? "", "documents:write");
-    const input = await request.json().catch(() => null);
     const headers = { "cache-control": "private, no-store" };
+    const ticket = request.headers.get("x-inwitness-ticket");
+    if (ticket) return Response.json({ id: await finalizeLibraryUpload(auth, ticket, request) }, { status: 201, headers });
+    const input = await request.json().catch(() => null);
     if (typeof input?.ticket === "string") {
       return Response.json({ id: await finalizeLibraryUpload(auth, input.ticket) }, { status: 201, headers });
     }

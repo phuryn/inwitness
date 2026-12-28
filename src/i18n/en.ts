@@ -204,6 +204,7 @@ export const en = {
   "b2.identityFieldInvalid": "A name, email or initials field for {name} can't be printed. Check the text and make the field wider.",
   "b2.uploadTooLarge": "Choose a file up to 18 MB.",
   "b2.pdfPageLimit": "Choose a PDF with {count} pages or fewer.",
+  "b2.pdfIncomplete": "Upload failed. Parts of this PDF may not display. Export it again or print it to PDF, then upload the new file.",
   "b2.uploadFileType": "Choose a PDF or Word file.",
   "b2.uploadFailed": "The upload couldn't be saved. Try again.",
   "b2.documentReadFailed": "The document couldn't be loaded.",
@@ -354,6 +355,7 @@ export const en = {
     "Choose {upload} to pick a PDF or Word file. When the file appears in your draft, check the agreement title.",
   "guides.send.fileLimits":
     "You can upload a file up to {maxUploadMb} MB. The PDF that goes out for signature can have up to {maxPdfPages} pages. Uploads and document copies share your organization’s daily upload and storage limits. If preparation is busy, Inwitness retries before asking you to try again.",
+  "guides.pdfIncomplete": "If the upload fails because parts of the PDF may not display, export the document again or print it to PDF. Upload the new file.",
   "guides.send.deleteDraft": "To discard a saved draft, open it and choose {deleteDraft}. Confirm to delete its file and placed fields permanently, or choose {keepEditing} to return to the draft.",
   "guides.send.people": "Add the people who need to sign",
   "guides.send.addPeople":

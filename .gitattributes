@@ -3,3 +3,6 @@
 *.ico binary
 *.png binary
 *.pdf binary
+*.bcmap binary
+*.pfb binary
+public/pdf-worker/*/wasm/*.js -text

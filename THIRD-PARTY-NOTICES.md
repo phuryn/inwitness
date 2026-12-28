@@ -4,10 +4,11 @@ Inwitness's own source code and documentation are licensed under the MIT License
 
 This repository also vendors the third-party components listed below, each governed by its own upstream licence.
 
-## PDF.js worker
+## PDF.js worker and viewer assets
 
 - **Files:** `public/pdf-worker/` contains `pdfjs-dist/legacy/build/pdf.worker.min.mjs` with Inwitness’s `src/lib/pdf/pdfjs-compat.mjs` prepended for browsers missing `Promise.withResolvers` or `ArrayBuffer.prototype.transferToFixedLength`.
 - **Upstream:** Mozilla PDF.js (`pdfjs-dist`)
+- **Additional assets:** The versioned `cmaps` and `standard_fonts` directories include their upstream licences. The `wasm` directory contains the JavaScript JBIG2/CCITT and OpenJPEG decoders and their corresponding licence files.
 - **Licence:** Apache License, Version 2.0
 - **Licence copy:** [public/pdf-worker/LICENSE](public/pdf-worker/LICENSE) (kept in sync with `node_modules/pdfjs-dist/LICENSE` by `scripts/sync-pdf-worker.mjs`, which also copies `NOTICE` if upstream publishes one)
 

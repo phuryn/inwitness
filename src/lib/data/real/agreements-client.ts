@@ -7,7 +7,7 @@ import { ActionError, runClientAction, type ActionResult } from "@/lib/actions/c
 import { summarizeAgreementState } from "@/lib/domain/rules";
 import type { AgreementsRepository } from "../interfaces";
 import type { Agreement, AgreementDocument, AgreementView, AgreementViewCounts, Member } from "../types";
-import { finalizeUpload, putUpload, uploadControl, type UploadGrant } from "./upload-client";
+import { finalizeUpload, uploadControl, type UploadGrant } from "./upload-client";
 
 export function filterAgreements(rows: Agreement[], member: Member, filter?: { view?: AgreementView; query?: string }) {
   const q = filter?.query?.trim().toLowerCase();
@@ -70,8 +70,7 @@ export function createAgreementsRepository(member: Member, notify: () => void): 
         "/api/documents", { size: body.size },
         { ...workspaceHeader, "x-inwitness-filename": encodeURIComponent(input.fileName) },
       );
-      await putUpload(grant, body);
-      return finalizeUpload<AgreementDocument>("/api/documents/finalize", grant.ticket, workspaceHeader);
+      return finalizeUpload<AgreementDocument>("/api/documents/finalize", grant, body, workspaceHeader);
     },
     async getDocumentBytes(id) {
       const response = await fetch(`/api/documents/${encodeURIComponent(id)}`, { headers: workspaceHeader });

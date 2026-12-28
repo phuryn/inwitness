@@ -38,6 +38,7 @@ export function UseTemplateForm({ workspace, folders, template }: {
   const [replacement, setReplacement] = useState<{ id: string; name: string; pages: PdfPageSize[] }>();
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
+  const [uploadError, setUploadError] = useState("");
   const [fieldErrors, setFieldErrors] = useState(() => new Map<string, string[]>());
   const backHref = markdown ? `/templates/${template.id}` : "/templates";
   const destination = templateAgreementFolder(template, folder);
@@ -51,12 +52,15 @@ export function UseTemplateForm({ workspace, folders, template }: {
   const needsFields = !markdown && !checkRequiredSignatureFields({ signers, fields }).canProceed;
   const variables = markdown?.variables ?? valueFields.map(({ id, label }) => ({ id, label, multiline: false, required: false }));
 
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<void>, uploading = false) {
     setBusy(true);
+    setUploadError("");
     setErrors([]);
     setFieldErrors(new Map());
     try { await action(); } catch (issue) {
-      setErrors([issue instanceof Error ? issue.message : t("auth.actionFailed")]);
+      const message = issue instanceof Error ? issue.message : t("auth.actionFailed");
+      if (uploading) setUploadError(message);
+      else setErrors([message]);
     } finally { setBusy(false); }
   }
 
@@ -66,7 +70,7 @@ export function UseTemplateForm({ workspace, folders, template }: {
       const result = await runClientAction(() => replacementPagesAction(workspace, uploaded.id), t("b2.documentReadFailed"));
       if (!result.ok) throw new Error(result.error);
       setReplacement({ id: uploaded.id, name: uploaded.fileName, pages: result.data });
-    });
+    }, true);
   }
 
   async function createDraft(saveOnly: boolean) {
@@ -212,6 +216,7 @@ export function UseTemplateForm({ workspace, folders, template }: {
                 event.target.value = "";
                 if (file) void loadReplacement(file);
               }} />
+            {uploadError && <p className="hb-error" role="alert"><Icon name="alertCircle" size="sm" /><span>{uploadError}</span></p>}
             {busy && <p className="hb-meta" role="status">{t("library.saving")}</p>}
             {replacement ? <>
               <div className="hb-stack-sm" role="status">

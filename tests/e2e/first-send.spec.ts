@@ -14,6 +14,7 @@ import { isPlausibleSignerToken, SIGNER_TOKEN_BYTES } from "@/lib/auth/signer-to
 import { assertPinnedSupabaseHost } from "../../scripts/target-pins.mjs";
 import { captureBrandMenu, productLogo } from "./brand-menu";
 import { expectPhoneField, simulateSigningKeyboard } from "./signing-sheet";
+import { pageFixture } from "../fixtures/pdf-pages";
 
 // Wait for development reads and actions to settle. The title paint checks keep their own ceilings.
 const expect = playwrightExpect.configure({ timeout: 15_000 });
@@ -678,8 +679,8 @@ test("j-first-send and j-phone: sends, signs and serves one canonical PDF across
       expect(payload.byteLength).toBeGreaterThan(5_000_000);
       expect(payload.byteLength).toBeLessThan(6_000_000);
       const stored = page.waitForResponse((response) =>
-        response.request().method() === "PUT" &&
-        new URL(response.url()).pathname.includes("/object/upload/sign/agreement-documents/"));
+        response.request().method() === "POST" && response.request().headers()["content-type"] === "application/pdf" &&
+        new URL(response.url()).pathname === "/api/documents/finalize");
       await page.locator("input[type=file]").setInputFiles({
         name: "scanned-contract.pdf", mimeType: "application/pdf", buffer: payload,
       });
@@ -1240,6 +1241,37 @@ test("j-first-send and j-phone: sends, signs and serves one canonical PDF across
   }
 });
 
+async function expectPdfRefusal(input: Locator, surface: Page | Locator) {
+  await input.setInputFiles({
+    name: "partial.pdf", mimeType: "application/pdf", buffer: Buffer.from(await pageFixture("broken")),
+  });
+  const refusal = surface.getByText(t("b2.pdfIncomplete"), { exact: true });
+  await expect(refusal).toBeVisible();
+  await expect(surface.getByText("partial.pdf", { exact: true })).toHaveCount(0);
+}
+
+test("a sender can retry a partial PDF and place fields on scans and Japanese text", async ({ page }) => {
+  const email = `inwitness-pages-${randomUUID().slice(0, 12)}+clerk_test@example.com`;
+  const assertBrowser = monitorBrowser(page);
+  try {
+    await signup(page, email);
+    for (const kind of ["scan", "cjk"] as const) {
+      await page.goto("/agreements/new");
+      await ready(page);
+      const input = page.locator("input[type=file]");
+      if (kind === "scan") await expectPdfRefusal(input, page);
+      await input.setInputFiles({ name: kind + ".pdf", mimeType: "application/pdf", buffer: Buffer.from(await pageFixture(kind)) });
+      await expect(page.getByText(kind + ".pdf", { exact: true })).toBeVisible();
+      await expect(page.getByText(t("b2.pdfIncomplete"))).toHaveCount(0);
+      await page.getByLabel("Title", { exact: true }).fill("Fixture " + kind);
+      await page.getByRole("button", { name: "Next: place fields" }).click();
+      await page.waitForURL(/\/agreements\/new\/fields\?draft=/);
+      await paintedPdf(page);
+    }
+    assertBrowser();
+  } finally { await cleanup(email); }
+});
+
 test("the field editor renders a legacy PDF through a Storage redirect", async ({ page }) => {
   const email = `inwitness-legacy-${randomUUID().slice(0, 12)}+clerk_test@example.com`;
   const assertBrowser = monitorBrowser(page);
@@ -1540,6 +1572,8 @@ test("P4 library files in a nested folder can be sent again and an unsent copy o
     await expect(page).toHaveURL(`${nested}?kind=agreements`);
     await expect(agreementsFilter).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("main").getByRole("link", { name: "New agreement" })).toBeVisible();
+    await expectPdfRefusal(page.getByLabel("PDF or Word file", { exact: true }), page);
+    await expect(page).toHaveURL(`${nested}?kind=agreements`);
     const chooser = page.waitForEvent("filechooser");
     await page.getByRole("button", { name: "Upload", exact: true }).click();
     await (await chooser).setFiles(`public/samples/${file}`);
@@ -1572,6 +1606,11 @@ test("P4 library files in a nested folder can be sent again and an unsent copy o
     await libraryFilters.getByRole("button", { name: "All", exact: true }).click();
     await expect(page).toHaveURL(nested);
     const fileActions = documentRow().getByRole("button", { name: `Actions for ${file}` });
+    await fileActions.click();
+    const replacement = page.getByRole("dialog", { name: file, exact: true });
+    await expectPdfRefusal(replacement.getByLabel("PDF or Word file", { exact: true }), replacement);
+    await replacement.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(fileLink).toBeVisible();
     for (const activate of [() => fileActions.click(), () => fileActions.press("Enter")]) {
       await activate();
       const actions = page.getByRole("dialog", { name: file, exact: true });
@@ -1972,11 +2011,15 @@ test("P4 templates turn a sent agreement into a reusable document with sender-fi
   }
 });
 
-async function openUploadedTemplate(page: Page, name: string, withValue = false) {
+async function openUploadedTemplate(page: Page, name: string, withValue = false, checkRefusal = false) {
   await openMemberView(page, "All templates");
   await expect(page.getByRole("heading", { name: "Templates", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "New template" }).click();
   await expect(page.getByText(/Leave a blank space in the file for anything that varies by client/)).toBeVisible();
+  if (checkRefusal) {
+    await expectPdfRefusal(page.getByLabel("PDF or Word file", { exact: true }), page);
+    await expect(page.getByRole("button", { name: "Save template", exact: true }).first()).toBeDisabled();
+  }
   await page.getByLabel("PDF or Word file", { exact: true }).setInputFiles({
     name: `${name}.pdf`, mimeType: "application/pdf", buffer: await templatePdf(1),
   });
@@ -2196,7 +2239,9 @@ test("P4 templates can start with an upload and keep a default person for a role
   const email = `inwitness-p4-scratch-${randomUUID().slice(0, 12)}+clerk_test@example.com`;
   try {
     await signup(page, email);
-    await openUploadedTemplate(page, "Mutual NDA");
+    await openUploadedTemplate(page, "Mutual NDA", false, true);
+    await expectPdfRefusal(page.getByLabel(t("templates.swap"), { exact: true }), page);
+    await expect(page.getByRole("link", { name: "Mutual NDA.pdf", exact: true })).toBeVisible();
     const role = page.getByRole("group", { name: "Client" });
     await expect(role.getByText("Oliver Client", { exact: true })).toBeVisible();
     await expect(role.getByText("oliver@example.test", { exact: true })).toBeVisible();

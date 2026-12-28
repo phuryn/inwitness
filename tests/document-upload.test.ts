@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { readFile } from "node:fs/promises";
+import { createHmac, randomUUID } from "node:crypto";
+import { readFile, readdir } from "node:fs/promises";
 import { PDFDocument } from "pdf-lib";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { POST as issue } from "@/app/api/documents/route";
@@ -10,6 +11,7 @@ import { sha256 } from "@/lib/data/real/documents";
 import { sweepAbandonedUploads, sweepExpiredDocumentRenders } from "@/lib/data/real/erasure";
 import { MAX_UPLOAD_BYTES, readUpload } from "@/lib/data/real/upload-body";
 import { freezePdfDocument } from "@/lib/pdf/freeze";
+import { pageFixture } from "./fixtures/pdf-pages";
 
 const { storage, find, insert, requireWorkspace, rpc, expiredRenders, removeRenderRows } = vi.hoisted(() => ({
   storage: {
@@ -65,7 +67,16 @@ async function issued(size = 1024, fileName?: string) {
   const response = await issue(control({ size }, workspaceId, fileName));
   expect(response.status).toBe(201);
   expect(response.headers.get("cache-control")).toBe("no-store");
-  return response.json() as Promise<{ uploadUrl: string; contentType: string; ticket: string }>;
+  return response.json() as Promise<{ uploadUrl?: string; contentType: string; ticket: string }>;
+}
+
+// An already issued PDF ticket predates the inline transport flag.
+function stagedPdfTicket() {
+  const id = randomUUID();
+  const grant = Buffer.from(JSON.stringify({ id, fileName: "agreement.pdf", expiresAt: Date.now() + 60_000 })).toString("base64url");
+  const signature = createHmac("sha256", "example-placeholder")
+    .update(JSON.stringify(["document-upload-v1", workspaceId, memberId, grant])).digest("base64url");
+  return { ticket: grant + "." + signature, path: workspaceId + "/" + id + "/incoming.pdf" };
 }
 
 beforeEach(() => {
@@ -167,6 +178,101 @@ const wordUnavailable = "This Word file couldn't be converted. Save it as a PDF 
 const basic = "Basic " + Buffer.from("fixture-user:fixture-password").toString("base64");
 const busyMessage = "Document preparation is busy. Try again shortly.";
 
+function rawPdf(bytes: Uint8Array<ArrayBuffer>, ticket?: string) {
+  return new Request(site + "/api/documents", {
+    method: "POST", body: bytes,
+    headers: {
+      origin: site, "x-inwitness-workspace": workspaceId, "x-inwitness-filename": "agreement.pdf",
+      "content-type": "application/pdf", ...(ticket && { "x-inwitness-ticket": ticket }),
+    },
+  });
+}
+
+it.each(["direct", "agreement or template", "library", "replacement"])(
+  "refuses a partial last page before storing or counting it (%s)", async (entry) => {
+    const bytes = await pageFixture("broken");
+    let response: Response;
+    if (entry === "direct") response = await issue(rawPdf(bytes));
+    else if (entry === "agreement or template") response = await finalize(rawPdf(bytes, (await issued(bytes.length)).ticket));
+    else {
+      const documentId = crypto.randomUUID();
+      if (entry === "replacement") saved = { id: documentId, version_id: crypto.randomUUID() };
+      const target = entry === "replacement" ? { operation: "replace", documentId } : { operation: "upload", folderId: null };
+      const grant = await library(control({ size: bytes.length, fileName: "agreement.pdf", target }));
+      expect(grant.status).toBe(201);
+      response = await library(rawPdf(bytes, (await grant.json()).ticket));
+    }
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "Upload failed. Parts of this PDF may not display. Export it again or print it to PDF, then upload the new file." });
+    expect(rpc.mock.calls.map(([, args]) => args.p_upload_id)).toEqual([null]);
+    expect(storage.createSignedUploadUrl).not.toHaveBeenCalled();
+    expect(storage.upload).not.toHaveBeenCalled();
+    expect(storage.copy).not.toHaveBeenCalled();
+    expect(insert).not.toHaveBeenCalled();
+  },
+);
+
+it.each(["ordinary", "scan", "cjk", "missing-font"] as const)("accepts the %s page", async (kind) => {
+  const result = await issue(rawPdf(await pageFixture(kind)));
+  expect(result.status).toBe(201);
+  expect(await result.json()).toMatchObject({ pageCount: 1 });
+  expect(rpc.mock.calls.map(([, args]) => args.p_upload_id)).toEqual([null, expect.any(String)]);
+});
+
+it("accepts every sample PDF through intake", async () => {
+  const root = new URL("../public/samples/", import.meta.url);
+  const files = (await readdir(root, { recursive: true })).filter((name) => name.endsWith(".pdf"));
+  expect(files.length).toBeGreaterThan(0);
+  for (const file of files) {
+    const bytes = new Uint8Array(await readFile(new URL(file, root)));
+    const result = await issue(rawPdf(bytes));
+    expect(result.status, file).toBe(201);
+  }
+});
+
+it("stores the original and checked PDF once and replays the ticket without another start", async () => {
+  const bytes = await pageFixture("scan");
+  const grant = await issued(bytes.length);
+  expect(grant.uploadUrl).toBeUndefined();
+  expect((await finalize(control({ ticket: grant.ticket }))).status).toBe(404);
+  const result = await finalize(rawPdf(bytes, grant.ticket));
+  expect(result.status).toBe(201);
+  const document = await result.json();
+  expect(await (await finalize(rawPdf(bytes, grant.ticket))).json()).toEqual(document);
+  expect(storage.upload).toHaveBeenCalledTimes(2);
+  expect(storage.upload.mock.calls[0][0]).toBe(workspaceId + "/" + document.id + "/frozen.pdf");
+  expect(storage.upload.mock.calls[1]).toEqual([workspaceId + "/" + document.id + "/original.pdf", bytes,
+    { contentType: "application/pdf", upsert: false }]);
+  expect(rpc.mock.calls.map(([, args]) => args.p_upload_id)).toEqual([null, document.id]);
+});
+
+it("stores both Library files after checking and keeps the version on replay", async () => {
+  const bytes = await pageFixture("cjk");
+  const grant = await library(control({
+    size: bytes.length, fileName: "agreement.pdf", target: { operation: "upload", folderId: null },
+  }));
+  const { ticket, uploadUrl } = await grant.json();
+  expect(uploadUrl).toBeUndefined();
+  const result = await library(rawPdf(bytes, ticket));
+  expect(result.status).toBe(201);
+  const { id } = await result.json();
+  expect(await (await library(rawPdf(bytes, ticket))).json()).toEqual({ id });
+  expect(rpc.mock.calls.map(([, args]) => args.p_upload_id)).toEqual([null, id]);
+  expect(storage.upload).toHaveBeenCalledTimes(2);
+  expect(storage.upload.mock.calls[1][1]).toEqual(bytes);
+  expect(storage.remove).not.toHaveBeenCalled();
+  expect(insert).toHaveBeenCalledOnce();
+});
+
+it("rechecks the workspace allowance after preparing a ticketed PDF", async () => {
+  const bytes = await pageFixture("ordinary");
+  const grant = await issued(bytes.length);
+  rpc.mockResolvedValueOnce({ data: null, error: { code: "PT429", message: "daily_upload_limit" } });
+  expect((await finalize(rawPdf(bytes, grant.ticket))).status).toBe(429);
+  expect(storage.upload).not.toHaveBeenCalled();
+  expect(insert).not.toHaveBeenCalled();
+});
+
 it.each(["exact", "short", "missing", "invalid"])("keeps frozen bytes and SHA-256 with content length %s", async (length) => {
   const pdf = await PDFDocument.create();
   pdf.addPage().drawText("Prepared agreement");
@@ -210,7 +316,7 @@ it("shares three preparation slots across staged, Library and direct uploads", a
     },
   }, { highWaterMark: 0 });
   request.mockImplementation(async () => new Response(body()));
-  const { ticket } = await issued(bytes.length);
+  const { ticket } = stagedPdfTicket();
   const libraryGrant = await library(control({
     size: bytes.length, fileName: "agreement.pdf", target: { operation: "upload", folderId: null },
   }, "workspace-b"));
@@ -222,7 +328,11 @@ it("shares three preparation slots across staged, Library and direct uploads", a
   } as RequestInit));
 
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  const active = [finalize(control({ ticket })), library(control({ ticket: libraryTicket }, "workspace-b")), direct("workspace-c")];
+  const libraryRequest = new Request(site + "/api/library", {
+    method: "POST", headers: { origin: site, "x-inwitness-workspace": "workspace-b", "x-inwitness-ticket": libraryTicket },
+    body: body(), duplex: "half",
+  } as RequestInit);
+  const active = [finalize(control({ ticket })), library(libraryRequest), direct("workspace-c")];
   let queued: Promise<Response> | undefined;
   try {
     await vi.advanceTimersByTimeAsync(0);
@@ -249,6 +359,7 @@ async function stageWord() {
   request.mockResolvedValueOnce(new Response(original));
   const { ticket, contentType } = await issued(original.byteLength, wordName);
   const sourcePath = storage.createSignedUploadUrl.mock.lastCall?.[0] as string;
+  expect(storage.createSignedUploadUrl).toHaveBeenCalledWith(sourcePath, { upsert: false });
   expect(sourcePath).toMatch(/\/original\.docx$/);
   return { ticket, original, sourcePath, contentType };
 }
@@ -412,16 +523,14 @@ it("refuses a Word file over the cap before calling the converter", async () => 
   expect(storage.remove).toHaveBeenCalledExactlyOnceWith([sourcePath]);
 });
 
-it("issues a fresh Storage path, freezes the staged PDF and replays the same document without writing twice", async () => {
+it("finishes an older staged PDF ticket and replays the same document without writing twice", async () => {
   const pdf = await PDFDocument.create();
   pdf.addPage();
   const bytes = await pdf.save();
   request.mockImplementation(async () => new Response(new Uint8Array(bytes)));
-  const grant = await issued(bytes.length);
-  expect(grant).toMatchObject({ uploadUrl: "https://storage.example.test/upload", contentType: "application/pdf" });
-  const path = storage.createSignedUploadUrl.mock.lastCall?.[0];
+  const grant = stagedPdfTicket();
+  const path = grant.path;
   expect(path).toMatch(/^workspace-a\/[\da-f-]{36}\/incoming\.pdf$/);
-  expect(storage.createSignedUploadUrl).toHaveBeenCalledWith(path, { upsert: false });
   const response = await finalize(control({ ticket: grant.ticket, path: "workspace-b/foreign.pdf" }));
   expect(response.status).toBe(201);
   const document = await response.json();
@@ -457,23 +566,20 @@ it("freezes 500 pages and refuses 501 with plain copy", async () => {
   const pdf = await PDFDocument.create();
   for (let page = 0; page < 500; page++) pdf.addPage();
   const bytes = await pdf.save();
-  request.mockResolvedValueOnce(new Response(new Uint8Array(bytes)));
   const allowed = await issued(bytes.length);
-  const accepted = await finalize(control({ ticket: allowed.ticket }));
+  const accepted = await finalize(rawPdf(new Uint8Array(bytes), allowed.ticket));
   expect(accepted.status).toBe(201);
   expect(await accepted.json()).toMatchObject({ pageCount: 500 });
 
   saved = null;
   pdf.addPage();
   const overLimit = await pdf.save();
-  request.mockResolvedValueOnce(new Response(new Uint8Array(overLimit)));
   const refused = await issued(overLimit.length);
-  const stagedPath = storage.createSignedUploadUrl.mock.lastCall?.[0];
-  const rejected = await finalize(control({ ticket: refused.ticket }));
+  const rejected = await finalize(rawPdf(new Uint8Array(overLimit), refused.ticket));
   expect(rejected.status).toBe(400);
   expect(await rejected.json()).toEqual({ error: "Choose a PDF with 500 pages or fewer." });
-  expect(storage.upload).toHaveBeenCalledTimes(1);
-  expect(storage.remove).toHaveBeenLastCalledWith([stagedPath]);
+  expect(storage.upload).toHaveBeenCalledTimes(2);
+  expect(storage.remove).not.toHaveBeenCalled();
   expect(insert).toHaveBeenCalledTimes(1);
 });
 
@@ -481,11 +587,11 @@ it.each([
   { headers: { "content-length": "18000001" }, status: 413, message: "Choose a file up to 18 MB." },
   { headers: { "content-length": "9" }, status: 400, message: "Could not read that PDF file. Make sure it is a valid, unencrypted PDF." },
 ])("deletes an invalid staged object and returns $status", async ({ headers, status, message }) => {
-  const { ticket } = await issued();
+  const { ticket, path } = stagedPdfTicket();
   request.mockResolvedValueOnce(new Response("not a PDF", { headers }));
   const response = await finalize(control({ ticket }));
   expect(response.status).toBe(status);
   expect(await response.json()).toEqual({ error: message });
-  expect(storage.remove).toHaveBeenCalledExactlyOnceWith([storage.createSignedUploadUrl.mock.lastCall?.[0]]);
+  expect(storage.remove).toHaveBeenCalledExactlyOnceWith([path]);
   expect(insert).not.toHaveBeenCalled();
 });

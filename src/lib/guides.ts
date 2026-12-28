@@ -91,7 +91,7 @@ export const guides: readonly Guide[] = [
       picture("send-review", "guides.send.review", 378, "guides.picture.send-review", stackedColumns, 539),
     ],
     steps: [
-      { title: "guides.send.upload", paragraphs: ["guides.send.start", "guides.send.uploadFile", "guides.send.fileLimits", "guides.send.deleteDraft"] },
+      { title: "guides.send.upload", paragraphs: ["guides.send.start", "guides.send.uploadFile", "guides.send.fileLimits", "guides.pdfIncomplete", "guides.send.deleteDraft"] },
       { title: "guides.send.people", paragraphs: ["guides.send.addPeople", "guides.send.addCopies"] },
       { title: "guides.send.fields", paragraphs: ["guides.send.placeFields", "guides.send.reviewNext"] },
       { title: "guides.send.review", paragraphs: ["guides.send.checkAndSend", "review.emailSignersHelp", "guides.send.blocked", "guides.send.afterSending", "guides.send.checkJunk"] },
@@ -159,7 +159,7 @@ export const guides: readonly Guide[] = [
       picture("template-use", "guides.template.send", 547, "guides.picture.template-use", stackedColumns, 685),
     ],
     steps: [
-      { title: "guides.template.create", paragraphs: ["guides.template.document", "guides.template.people"] },
+      { title: "guides.template.create", paragraphs: ["guides.template.document", "guides.pdfIncomplete", "guides.template.people"] },
       { title: "guides.template.fields", paragraphs: ["templates.overlayHelp", "guides.template.place"] },
       {
         title: "guides.template.send",

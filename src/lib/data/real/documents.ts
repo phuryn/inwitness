@@ -11,6 +11,7 @@ import type { VerifiedMemberAuth } from "@/lib/auth/session";
 import type { AgreementDocument } from "@/lib/data/types";
 import { agreementFilePrefix, DOCUMENT_BUCKET, PROOF_BUCKET } from "@/lib/domain/library-files";
 import { getServerEnv } from "@/lib/env";
+import { checkPdfPages } from "@/lib/pdf/check-pages";
 import { freezePdfDocument, MAX_PDF_PAGES, PdfPageLimitError } from "@/lib/pdf/freeze";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { DocumentRow } from "@/lib/supabase/types";
@@ -91,6 +92,7 @@ const libraryUploadTarget = z.discriminatedUnion("operation", [
 ]);
 const uploadGrant = z.object({
   id: z.uuid(), fileName: z.string(), expiresAt: z.number().int(), library: libraryUploadTarget.optional(),
+  inline: z.boolean().optional(),
 });
 
 function signUploadGrant(auth: VerifiedMemberAuth, grant: string) {
@@ -146,7 +148,9 @@ export async function startDocumentUpload(auth: VerifiedMemberAuth, rawName: str
   const { fileName, ext } = uploadFile(rawName);
   if (ext !== "pdf" && !getServerEnv().GOTENBERG_URL) throw new AgreementInputError(t("b2.wordUnavailable"));
   const id = randomUUID();
-  await admitUpload(auth.workspaceId, id);
+  // Check capacity early. Only a PDF that passes preparation consumes a start.
+  if (ext === "pdf") await assertUploadAllowed(auth.workspaceId);
+  else await admitUpload(auth.workspaceId, id);
   return { id, fileName, ext };
 }
 
@@ -158,12 +162,15 @@ export async function issueDocumentUpload(
   }
   if (size > MAX_UPLOAD_BYTES) throw new UploadLimitError();
   const { id, fileName, ext } = await startDocumentUpload(auth, rawName);
-  // The app ticket expires before the provider's independent upload URL.
-  const grant = Buffer.from(JSON.stringify({ id, fileName, library, expiresAt: Date.now() + 15 * 60_000 })).toString("base64url");
+  // Bind the transport to the ticket. Older tickets already staged and counted their PDF.
+  const inline = ext === "pdf";
+  const grant = Buffer.from(JSON.stringify({ id, fileName, library, inline, expiresAt: Date.now() + 15 * 60_000 })).toString("base64url");
+  const ticket = `${grant}.${signUploadGrant(auth, grant)}`;
+  if (inline) return { ticket, contentType: types.pdf };
   const { data, error } = await getSupabaseAdmin().storage.from(DOCUMENT_BUCKET)
     .createSignedUploadUrl(stagedPath(auth.workspaceId, id, ext, Boolean(library)), { upsert: false });
   if (error || !data?.signedUrl) throw new Error(t("b2.uploadFailed"));
-  return { uploadUrl: data.signedUrl, contentType: types[ext], ticket: `${grant}.${signUploadGrant(auth, grant)}` };
+  return { uploadUrl: data.signedUrl, contentType: types[ext], ticket };
 }
 
 async function findUploadedDocument(auth: VerifiedMemberAuth, id: string) {
@@ -171,13 +178,15 @@ async function findUploadedDocument(auth: VerifiedMemberAuth, id: string) {
     .eq("uploaded_by", auth.memberId).eq("id", id).maybeSingle();
 }
 
-export async function finalizeDocumentUpload(auth: VerifiedMemberAuth, ticket: string) {
-  const { id, fileName, library } = readUploadGrant(auth, ticket);
+export async function finalizeDocumentUpload(auth: VerifiedMemberAuth, ticket: string, body?: Request) {
+  const { id, fileName, library, inline } = readUploadGrant(auth, ticket);
   if (library) throw createNotFoundAuthzError();
   const { ext } = uploadFile(fileName);
   const existing = await findUploadedDocument(auth, id);
   checkDb(existing.error);
   if (existing.data) return documentView(existing.data);
+  if (Boolean(inline) !== Boolean(body)) throw createNotFoundAuthzError();
+  if (body) return saveUploadedDocument(auth, fileName, () => readUpload(body), { id, staged: false });
 
   const path = stagedPath(auth.workspaceId, id, ext);
   const bucket = getSupabaseAdmin().storage.from(DOCUMENT_BUCKET);
@@ -240,6 +249,11 @@ async function freezeUpload(workspaceId: string, id: string, rawName: string, by
   });
   if (pdf.pageCount === 0) throw new AgreementInputError(t("wizard.people.pdfReadError"));
   if (pdf.bytes.byteLength > MAX_UPLOAD_BYTES) throw new UploadLimitError();
+  if (!isWord) {
+    await checkPdfPages(pdf.bytes).catch(() => {
+      throw new AgreementInputError(t("b2.pdfIncomplete"));
+    });
+  }
   return { fileName, ext, pdf };
 }
 
@@ -251,6 +265,7 @@ export async function saveUploadedDocument(
   const { fileName, ext, pdf: prepared, bytes } = await prepareDocument(auth.workspaceId, id, rawName, source);
   let pdf = prepared;
   const isWord = ext !== "pdf";
+  if (upload && !upload.staged && !isWord) await admitUpload(auth.workspaceId, id);
   const db = getSupabaseAdmin();
   const bucket = db.storage.from(DOCUMENT_BUCKET);
   const prefix = documentPrefix(auth.workspaceId, id);

@@ -159,7 +159,7 @@ export async function issueLibraryUpload(auth: VerifiedMemberAuth, fileName: str
   return issueDocumentUpload(auth, fileName, size, intent);
 }
 
-export async function finalizeLibraryUpload(auth: VerifiedMemberAuth, ticket: string) {
+export async function finalizeLibraryUpload(auth: VerifiedMemberAuth, ticket: string, body?: Request) {
   requireWorkspaceAccess(auth.workspaceId, auth, "documents:write");
   const grant = readUploadGrant(auth, ticket);
   const target = grant.library;
@@ -170,6 +170,7 @@ export async function finalizeLibraryUpload(auth: VerifiedMemberAuth, ticket: st
   const before = await findDocument(auth, documentId);
   const replayed = (row: LibraryDocumentRow | null) => row?.version_id === version && !row.deleted_at;
   if (replayed(before)) return documentId;
+  if (Boolean(grant.inline) !== Boolean(body)) throw createNotFoundAuthzError();
   if (before?.deleted_at || (target.operation === "replace" && before?.version_id !== target.versionId)) {
     throw new AgreementInputError(t("library.documentChanged"));
   }
@@ -180,17 +181,22 @@ export async function finalizeLibraryUpload(auth: VerifiedMemberAuth, ticket: st
   const staged = stagedPath(auth.workspaceId, version, ext, true);
   const files = libraryFilePaths(auth.workspaceId, version, ext);
   const failed = t("b2.uploadFailed");
-  let removeStaged = true;
+  let removeStaged = !body;
   try {
-    let { pdf } = await prepareDocument(auth.workspaceId, version, fileName,
-      async () => readUpload(await fetchDocumentObject(staged, failed)));
+    const prepared = await prepareDocument(auth.workspaceId, version, fileName,
+      async () => readUpload(body ?? await fetchDocumentObject(staged, failed)));
+    let { pdf } = prepared;
+    if (body) await admitUpload(auth.workspaceId, version);
     const frozen = await bucket.upload(files.frozen, pdf.bytes, { contentType: "application/pdf", upsert: false });
     if (frozen.error) {
+      if (body) throw new Error(failed);
       const canonical = new Uint8Array(await (await fetchDocumentObject(files.frozen, failed)).arrayBuffer());
       pdf = { bytes: canonical, sha256: sha256(canonical), pageCount: (await PDFDocument.load(canonical)).getPageCount() };
     }
-    const original = await bucket.copy(staged, files.original);
-    if (original.error && !(await bucket.exists(files.original)).data) throw new Error(failed);
+    const original = body
+      ? await bucket.upload(files.original, prepared.bytes, { contentType: "application/pdf", upsert: false })
+      : await bucket.copy(staged, files.original);
+    if (original.error && (body || !(await bucket.exists(files.original)).data)) throw new Error(failed);
 
     const metadata = {
       version_id: version, original_name: fileName, extension: ext, page_count: pdf.pageCount,

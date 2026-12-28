@@ -1,16 +1,19 @@
 import { t } from "@/i18n";
 
 export interface UploadGrant {
-  uploadUrl: string;
+  uploadUrl?: string;
   contentType: string;
   ticket: string;
 }
 
-export async function uploadControl<T>(path: string, payload: object, headers: Record<string, string>, busyRetries = 0): Promise<T> {
-  const body = JSON.stringify(payload);
+export function uploadControl<T>(path: string, payload: object, headers: Record<string, string>) {
+  return postUpload<T>(path, JSON.stringify(payload), { ...headers, "content-type": "application/json" });
+}
+
+async function postUpload<T>(path: string, body: Blob | string, headers: Record<string, string>, busyRetries = 0): Promise<T> {
   for (let attempt = 0; ; attempt += 1) {
     const response = await fetch(path, {
-      method: "POST", headers: { ...headers, "content-type": "application/json" }, body,
+      method: "POST", headers, body,
     });
     if (response.ok) return response.json();
     const detail: { error?: string; code?: string } | null = await response.json().catch(() => null);
@@ -22,16 +25,18 @@ export async function uploadControl<T>(path: string, payload: object, headers: R
   }
 }
 
-export function finalizeUpload<T>(path: string, ticket: string, headers: Record<string, string>) {
-  return uploadControl<T>(path, { ticket }, headers, 2);
-}
-
-export async function putUpload(grant: UploadGrant, body: Blob) {
+export async function finalizeUpload<T>(path: string, grant: UploadGrant, body: Blob, headers: Record<string, string>) {
+  if (!grant.uploadUrl) {
+    return postUpload<T>(path, body, {
+      ...headers, "content-type": grant.contentType, "x-inwitness-ticket": grant.ticket,
+    }, 2);
+  }
   const stored = await fetch(grant.uploadUrl, {
     method: "PUT", headers: { "content-type": grant.contentType }, body,
     credentials: "omit", redirect: "error", cache: "no-store",
   }).catch(() => null);
   if (!stored?.ok) throw new Error(t("b2.uploadFailed"));
+  return postUpload<T>(path, JSON.stringify({ ticket: grant.ticket }), { ...headers, "content-type": "application/json" }, 2);
 }
 
 export async function uploadLibraryFile(
@@ -40,6 +45,5 @@ export async function uploadLibraryFile(
 ) {
   const headers = { "x-inwitness-workspace": workspaceId };
   const grant = await uploadControl<UploadGrant>("/api/library", { fileName: file.name, size: file.size, target }, headers);
-  await putUpload(grant, file);
-  return finalizeUpload<{ id: string }>("/api/library", grant.ticket, headers);
+  return finalizeUpload<{ id: string }>("/api/library", grant, file, headers);
 }

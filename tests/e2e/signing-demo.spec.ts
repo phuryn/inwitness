@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { t } from "../../src/i18n";
 import { demoFields } from "../../src/lib/data/sample/demo-signature-layout.mjs";
+import { pageFixture } from "../fixtures/pdf-pages";
 import { expectPhoneField, simulateSigningKeyboard } from "./signing-sheet";
 
 const sourcePath = "/samples/website-redesign-fernhill-demo.pdf";
@@ -42,6 +43,38 @@ async function expectClearLabel(page: Page, field: typeof demoFields.name, label
   }
 }
 
+for (const kind of ["scan", "cjk", "missing-font"] as const) {
+  test(`the signing preview paints the ${kind} page before consent`, async ({ page, context }) => {
+    const bytes = await pageFixture(kind);
+    // Replace only the document. Use the real worker, decoder and font requests.
+    await page.route((url) => url.pathname === sourcePath, (route) =>
+      route.fulfill({ contentType: "application/pdf", body: Buffer.from(bytes) }));
+    const assets: URL[] = [];
+    context.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname.startsWith("/pdf-worker/")) assets.push(url);
+    });
+    await page.goto("/try");
+    const preview = page.locator(".hb-pdf-canvas-wrap").first();
+    await expect(preview).toHaveAttribute("data-pdf-status", "ready", { timeout: 25_000 });
+    const ink = await preview.locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
+      const { width, height } = canvas;
+      const { data } = canvas.getContext("2d")!.getImageData(0, 0, width, height);
+      let dark = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] && data[i] < 120 && data[i + 1] < 120 && data[i + 2] < 120) dark++;
+      }
+      return { dark, fraction: dark / (width * height) };
+    });
+    expect(ink.dark).toBeGreaterThan(50);
+    if (kind === "scan") expect(ink.fraction).toBeCloseTo(0.5, 1);
+    const origin = new URL(page.url()).origin;
+    expect(assets.every((url) => url.origin === origin && !url.pathname.endsWith(".wasm"))).toBe(true);
+    if (kind === "scan") expect(assets.some((url) => url.pathname.endsWith("/wasm/jbig2_nowasm_fallback.js"))).toBe(true);
+    if (kind === "cjk") expect(assets.some((url) => url.pathname.endsWith("/cmaps/UniJIS-UCS2-H.bcmap"))).toBe(true);
+  });
+}
+
 test("the signing demo paints the agreement and accepts a name without native Map, Promise and buffer helpers", async ({ context, page }) => {
   const removeMethods = `
     for (const prototype of [Map.prototype, WeakMap.prototype]) {
@@ -55,7 +88,7 @@ test("the signing demo paints the agreement and accepts a name without native Ma
   `;
   await page.addInitScript({ content: removeMethods });
   // Init scripts run in documents. Apply the same conditions before the real worker module starts.
-  await context.route("**/pdf-worker/**", async (route) => {
+  await context.route((url) => url.pathname.endsWith("/pdf.worker.min.mjs"), async (route) => {
     const response = await route.fetch();
     await route.fulfill({ response, body: removeMethods + await response.text() });
   });

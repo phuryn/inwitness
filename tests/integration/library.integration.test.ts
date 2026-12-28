@@ -76,12 +76,15 @@ async function upload(folderId: string) {
   const issued = await uploadRequest(owner, { fileName: "Client NDA.pdf", size: bytes.length,
     target: { operation: "upload", folderId } });
   expect(issued.status).toBe(201);
-  const { uploadUrl, ticket, contentType } = await issued.json();
+  const { ticket, contentType } = await issued.json();
   const denied = await uploadRequest(foreign, { ticket });
   expect(denied.status).toBe(404);
-  const uploaded = await fetch(uploadUrl, { method: "PUT", headers: { "content-type": contentType }, body: new Uint8Array(bytes) });
-  expect(uploaded.ok).toBe(true);
-  const finalized = await uploadRequest(owner, { ticket });
+  active = owner;
+  const finalized = await libraryUpload(new Request("http://localhost:3000/api/library", {
+    method: "POST", body: new Uint8Array(bytes),
+    headers: { "content-type": contentType, "sec-fetch-site": "same-origin", "x-inwitness-workspace": owner.workspaceId,
+      "x-inwitness-ticket": ticket },
+  }));
   expect(finalized.status).toBe(201);
   const { id } = await finalized.json();
   const source = await requireLibraryDocument(owner, id);

@@ -43,10 +43,13 @@ describe("proxy matcher", () => {
   });
 
   it("keeps the landing pictures and other public assets out of Clerk", () => {
+    const viewer = readdirSync("public/pdf-worker", { recursive: true, encoding: "utf8" })
+      .filter((name) => /\.(?:m?js|bcmap|ttf|pfb)$/.test(name))
+      .map((name) => "/pdf-worker/" + name.replaceAll("\\", "/"));
     const pictures = readdirSync("public/guide-pictures").map((file) => `/guide-pictures/${file}`);
     for (const path of ["/landing/pic-01-hero-seal-light@2x.webp", "/samples/certificate-preview.webp",
       "/brand/inwitness-mark.svg", "/films/inwitness-demo.mp4", "/films/inwitness-demo-poster.jpg",
-      "/films/inwitness-demo.en.vtt", ...pictures]) {
+      "/films/inwitness-demo.en.vtt", ...pictures, ...viewer]) {
       expect(runsProxy(path), path).toBe(false);
     }
   });

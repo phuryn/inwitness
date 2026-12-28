@@ -81,7 +81,7 @@ describe("PDF.js worker, fonts, sample PDFs, freezing, stamping, and PDF-point f
     try {
       const viewer = await getPdfJs();
       expect(viewer.getDocument).toBe(pdfjs.getDocument);
-      expect(viewer.GlobalWorkerOptions.workerSrc).toBe(`/pdf-worker/${pdfjs.version}/pdf.worker.min.mjs?legacy=3`);
+      expect(viewer.GlobalWorkerOptions.workerSrc).toBe(`/pdf-worker/${pdfjs.version}/pdf.worker.min.mjs?legacy=4`);
     } finally {
       pdfjs.GlobalWorkerOptions.workerSrc = nodeWorker;
     }
@@ -112,6 +112,19 @@ describe("PDF.js worker, fonts, sample PDFs, freezing, stamping, and PDF-point f
     expect(worker.subarray(0, -upstream.length).equals(
       fs.readFileSync(path.join(ROOT_DIR, "src/lib/pdf/pdfjs-compat.mjs")),
     )).toBe(true);
+
+    for (const folder of ["cmaps", "standard_fonts", "wasm"]) {
+      const source = path.join(pdfjs, folder);
+      const served = path.join(path.dirname(publicWorker), folder);
+      const files = folder === "wasm" ? [
+        "jbig2_nowasm_fallback.js", "openjpeg_nowasm_fallback.js",
+        "LICENSE_JBIG2", "LICENSE_OPENJPEG", "LICENSE_PDFJS_JBIG2", "LICENSE_PDFJS_OPENJPEG",
+      ] : fs.readdirSync(source);
+      expect(fs.readdirSync(served).sort()).toEqual(files.sort());
+      for (const file of files) {
+        expect(fs.readFileSync(path.join(served, file)).equals(fs.readFileSync(path.join(source, file))), file).toBe(true);
+      }
+    }
 
     const publicWorkerLicense = path.join(ROOT_DIR, "public", "pdf-worker", "LICENSE");
     const nodeWorkerLicense = path.join(pdfjs, "LICENSE");

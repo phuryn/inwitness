@@ -10,8 +10,8 @@ export async function getPdfJs(): Promise<PdfJs> {
   }
   if (!pdfjsModulePromise) {
     pdfjsModulePromise = import("pdfjs-dist/legacy/build/pdf.mjs").then((mod) => {
-      // Bump the revision when the shim changes. Workers are immutable for a year.
-      mod.GlobalWorkerOptions.workerSrc = `/pdf-worker/${mod.version}/pdf.worker.min.mjs?legacy=3`;
+      // Bump the revision when the shim or worker setup changes. Cached for a year.
+      mod.GlobalWorkerOptions.workerSrc = `/pdf-worker/${mod.version}/pdf.worker.min.mjs?legacy=4`;
       return mod;
     });
   }
@@ -30,10 +30,15 @@ export async function loadPdfDocument(
   bytes: Uint8Array
 ): Promise<PDFDocumentProxy> {
   const pdfjs = await getPdfJs();
+  const assets = `/pdf-worker/${pdfjs.version}/`;
   const task = pdfjs.getDocument({
     data: new Uint8Array(bytes),
     enableXfa: false,
     useWasm: false,
+    // PDF.js imports its JavaScript image decoders from wasmUrl even with WASM off.
+    wasmUrl: assets + "wasm/",
+    cMapUrl: assets + "cmaps/",
+    standardFontDataUrl: assets + "standard_fonts/",
     disableWorkerRendering: true,
     useSystemFonts: true,
   });

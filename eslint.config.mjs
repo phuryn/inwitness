@@ -13,6 +13,7 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     "public/pdf-worker/*/pdf.worker.min.mjs",
+    "public/pdf-worker/*/wasm/*_nowasm_fallback.js",
   ]),
 ]);
 
