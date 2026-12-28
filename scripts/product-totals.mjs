@@ -42,6 +42,7 @@ try { dbUrl = new URL(env("PRODUCT_TOTALS_DB_URL")); } catch { refuse("PRODUCT_T
 for (const key of [...dbUrl.searchParams.keys()]) if (/^ssl/i.test(key)) dbUrl.searchParams.delete(key);
 if (!caFile) refuse("SUPABASE_CA_FILE is not set");
 if (!clerkKey.startsWith("sk_live_")) refuse("CLERK_SECRET_KEY is not a production key");
+if (process.argv.length > 2) refuse("this script takes no arguments; a reading is as of the moment it runs");
 if (exclude.length === 0) refuse("PRODUCT_TOTALS_EXCLUDE is empty; list the team's own and test accounts");
 
 const excluded = (email) => exclude.some((rule) =>
@@ -101,7 +102,8 @@ async function main() {
         exists (select 1 from public.agreement_signers s
           where s.workspace_id = a.workspace_id and s.agreement_id = a.id and s.member_id is null) as outside_signer,
         exists (select 1 from public.agreement_copy_recipients c
-          where c.workspace_id = a.workspace_id and c.agreement_id = a.id) as copy_recipient
+          where c.workspace_id = a.workspace_id and c.agreement_id = a.id
+            and c.requested_by_member_id is null) as copy_recipient
       from public.agreements a
       where a.sent_at is not null and not a.is_sample`)).rows;
   } catch (error) {

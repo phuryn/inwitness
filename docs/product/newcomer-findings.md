@@ -1,6 +1,6 @@
 # Newcomer findings
 
-What first-time readers couldn't tell from Inwitness's public screens, from the newcomer check: blind model readers playing the brief's personas, scored against an answer key by a separate session. Each run adds its findings here. "Confirmed real by" says whether a person has seen the problem; a finding confirmed only by the scoring model is a hypothesis.
+What first-time readers couldn't tell from Inwitness's screens, from the newcomer check: blind model readers playing the brief's personas, scored against an answer key by a separate session. Each run adds its findings here. "Confirmed real by" says whether a person has seen the problem; a finding confirmed only by the scoring model is a hypothesis.
 
 ## Runs
 
@@ -8,6 +8,7 @@ What first-time readers couldn't tell from Inwitness's public screens, from the 
 |---|---|---|---|
 | 27 Dec 2026, run 1 | Home, then Pricing from the header | A freelance bookkeeper, an office manager at a maintenance firm, a shop supervisor reading English as a second language (close variants of the brief's Julia, Agnieszka and Sofia) | All three reached their answer; 2 Medium and 7 Low findings |
 | 27 Dec 2026, run 2, after the copy batch | The same | The same personas, new readers | All three reached their answer on Home; 13 found, 0 above Low |
+| 28 Dec 2026, run 3, signed in | Two journeys on a fresh account: making a client contract reusable (first page, Library, upload, the document's menu, Templates, New template from the library document, a role and fields, Save, Use) and sending a supplier contract for the CEO to sign (first page, Send a document, two signers, fields, Review, not sent) | Agnieszka, three readers on the first journey and two on the second | All three chose a template for the reusable contract. Readers' own measure of success isn't a product number this time: the test file carried another client's details and a "sample" footer, and the capture skipped the CEO role. 29 found apart from those, 0 confirmed; 4 above Low below |
 
 ## Findings
 
@@ -31,3 +32,8 @@ What first-time readers couldn't tell from Inwitness's public screens, from the 
 | 16 | Home | All three | Where the signer cards and **Need a higher allowance?** lead; no reader expected an email. | Low | scoring model only | Open; not on any persona's path |
 | 17 | Home, Pricing | Shop supervisor | Sender-facing "you" and "your", which a signer paused over. | Low | scoring model only | Open |
 | 18 | Home, Pricing | Bookkeeper | Whether a one-person business counts as an "organization". | Low | scoring model only | Copy changed in the same batch ("whether you work alone or with colleagues"); not raised in run 2, so not yet confirmed |
+| 19 | New template, template editor | Agnieszka | Whether a sender-filled field replaces wording printed in the PDF or sits on top of it (it sits on top; the PDF's text never changes). | Medium | scoring model only | Open |
+| 20 | Send: people, fields, Review | Agnieszka | Whether the CEO can sign this agreement on a phone; only the first-run sample card said so. | Medium | scoring model only | Open |
+| 21 | Library, Templates | Agnieszka | How the Templates item in the side rail differs from the Templates filter in the Library. | Medium | scoring model only | Open |
+| 22 | Template editor | Agnieszka | How to replace a saved template's PDF with a new version; there is no way, short of a new template. | Medium | scoring model only | Open; backlog row "Replace the document on a saved template" |
+| 23 | Send a document | Agnieszka | Why the sender starts as a signer; an office manager who doesn't sign removed herself with **I don't need to sign**. | Low | scoring model only | Open; a sender who signs is the common case |
