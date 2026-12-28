@@ -11,7 +11,9 @@ export type PageFixture =
   // A Type3 font whose unused glyph sets a font that can't load.
   | "odd-type3"
   // An A4 page scanned at 600 dpi in black and white, and a colour page past the pixel limit.
-  | "large-scan" | "huge-image";
+  | "large-scan" | "huge-image"
+  // Just past the pixel limit: a mask, and a small image drawn at its attached mask's size.
+  | "huge-mask" | "masked-scan";
 
 /** A CFF font whose "A" is a square drawn with the abs operator, which PDF.js can't turn into a path. */
 function oddGlyphFont() {
@@ -142,12 +144,21 @@ export async function pageFixture(kind: PageFixture) {
     }));
     page.drawText("Payment terms", { x: 20, y: 350 });
     content(`BT ${page.node.newFontDictionary("Odd", font)} 80 Tf 20 160 Td (AAA) Tj ET`);
-  } else if (kind === "bad-image" || kind === "bad-mask" || kind === "bad-shared-image" || kind === "huge-image") {
+  } else if (kind === "masked-scan") {
+    const side = 7_100;
+    const mask = context.register(context.flateStream(Buffer.alloc(Math.ceil(side / 8) * side), {
+      Type: "XObject", Subtype: "Image", Width: side, Height: side, BitsPerComponent: 1, ColorSpace: "DeviceGray",
+    }));
+    const image = context.register(context.flateStream(Buffer.alloc(64, 0x80), {
+      Type: "XObject", Subtype: "Image", Width: 8, Height: 8, BitsPerComponent: 8, ColorSpace: "DeviceGray", SMask: mask,
+    }));
+    content(`q 400 0 0 400 0 0 cm ${page.node.newXObject("Scan", image)} Do Q`);
+  } else if (kind === "bad-image" || kind === "bad-mask" || kind === "bad-shared-image" || kind === "huge-image" || kind === "huge-mask") {
     // Starts like a JPEG and has no picture in it.
-    const side = kind === "huge-image" ? 13_000 : 300;
+    const side = kind.startsWith("huge") ? 7_100 : 300;
     const image = context.register(context.stream(Uint8Array.of(0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4), {
       Type: "XObject", Subtype: "Image", Width: side, Height: side, Filter: "DCTDecode",
-      ...(kind === "bad-mask" ? { ImageMask: true, BitsPerComponent: 1 } : { BitsPerComponent: 8, ColorSpace: "DeviceRGB" }),
+      ...(kind === "bad-mask" || kind === "huge-mask" ? { ImageMask: true, BitsPerComponent: 1 } : { BitsPerComponent: 8, ColorSpace: "DeviceRGB" }),
     }));
     for (const target of kind === "bad-shared-image" ? [page, pdf.addPage(), pdf.addPage()] : [page]) {
       const name = target.node.newXObject("Scan", image);

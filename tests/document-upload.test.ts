@@ -290,11 +290,11 @@ it("checks a refused PDF once per ticket", async () => {
   expect(refused).toHaveBeenCalledOnce();
 });
 
-it("asks for smaller images when a PDF is too heavy to check", async () => {
+it("asks for a lower resolution when an image is too large, without suggesting a retry", async () => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   const result = await issue(rawPdf(await pageFixture("huge-image")));
   expect(result.status).toBe(400);
-  expect(await result.json()).toEqual({ error: "Upload failed. We couldn't finish checking this PDF. Try again, or save it with smaller images and upload the new file." });
+  expect(await result.json()).toEqual({ error: "Upload failed. An image in this PDF is too large. Scan or save it at a lower resolution, then upload the new file." });
   expect(storage.upload).not.toHaveBeenCalled();
 });
 

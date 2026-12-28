@@ -98,7 +98,10 @@ async function checkPages(pdfjs, bytes, maxImagePixels) {
       for (const id of argsArray[index]) {
         if (!/(?:^|_)(?:img|mask)_/.test(id)) continue;
         const store = id.startsWith("g_") ? page.commonObjs : page.objs;
-        if (!await loaded(store, id)) missing = true;
+        const image = await loaded(store, id);
+        if (!image) missing = true;
+        // PDF.js draws an image at its attached mask's size when that is larger, and the limit is checked before it knows.
+        else if (image.width * image.height > maxImagePixels) throw new Refusal("heavy", { reason: "image", page: number });
       }
     }
     readWarnings(warnings, number);

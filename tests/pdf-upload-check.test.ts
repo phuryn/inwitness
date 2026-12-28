@@ -30,6 +30,11 @@ it.each(["broken-glyph", "missing-gstate", "missing-font", "odd-type3", "large-s
   expect(warn).not.toHaveBeenCalled();
 });
 
+it.each(["huge-image", "huge-mask", "masked-scan"] as const)("refuses an image just past the pixel limit (%s)", async (kind) => {
+  expect(await refusal(await pageFixture(kind))).toBe("heavy");
+  expect(warn).toHaveBeenCalledExactlyOnceWith("PDF upload refused", { status: "heavy", reason: "image", page: 1 });
+});
+
 it.each([
   ["bad-image", "image"], ["bad-shared-image", "image"], ["bad-mask", "drawing"], ["bad-inline-image", "image"],
   ["broken-font", "font"], ["broken-font-in-pattern", "font"], ["unknown-map", "font"],

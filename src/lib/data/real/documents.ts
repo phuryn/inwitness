@@ -285,7 +285,8 @@ function refuseUpload(error: unknown): never {
     case "pages": throw new AgreementInputError(t("b2.pdfPageLimit", { count: MAX_PDF_PAGES }));
     case "unreadable": throw new AgreementInputError(t("wizard.people.pdfReadError"));
     case "incomplete": throw new AgreementInputError(t("b2.pdfIncomplete"));
-    case "heavy": throw new AgreementInputError(t("b2.pdfTooHeavy"));
+    // Trying the same file again can't pass the image limit.
+    case "heavy": throw new AgreementInputError(t(error.detail === "image" ? "b2.pdfImageTooLarge" : "b2.pdfTooHeavy"));
   }
 }
 

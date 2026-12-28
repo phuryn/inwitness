@@ -18,7 +18,7 @@ export const UPLOAD_CHECK_LIMITS = {
 /** "incomplete": the viewer would leave something off a page. "heavy": the check ran out of time, memory or image size. */
 export type PdfRefusalReason = "unreadable" | "pages" | "size" | "incomplete" | "heavy";
 export class PdfRefusedError extends Error {
-  constructor(readonly reason: PdfRefusalReason) {
+  constructor(readonly reason: PdfRefusalReason, readonly detail?: string) {
     super(reason);
   }
 }
@@ -40,7 +40,7 @@ export async function prepareUploadedPdf(
   }
   if (answer && answer.status !== "ok" && answer.status !== "fault") {
     console.warn("PDF upload refused", answer);
-    throw new PdfRefusedError(answer.status);
+    throw new PdfRefusedError(answer.status, answer.reason);
   }
   // Only the time limit, or a container short of memory, kills the check from outside.
   if (exit.signal === "SIGKILL") {
