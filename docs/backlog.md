@@ -66,6 +66,7 @@ Report vulnerabilities privately as described in [SECURITY.md](../SECURITY.md).
 | The hero and pricing card show the default allowance (500 a month, 50 a day); an operator can lower one workspace's limit, which that workspace meets only at Send | `src/app/page.tsx`, `landing.hero.allowanceWithLimits` | The next landing copy pass: add "by default" |
 | The `/try` done screen offers a prebuilt sample, so the files don't show the signature the visitor just drew, and the sample certificate isn't stamped as a sample | `SigningExperience.tsx`, `scripts/generate-sample-pdfs.mjs` | The next sample refresh |
 | The Fernhill sample, the `/try` demo copy included, jumps from section 3 to “9. Signatures” and leaves most of page 1 blank: sections 4 to 8 aren’t in `scripts/generate-sample-pdfs.mjs`. Renumber to 4, or add the missing sections and regenerate; about 30 min. | The next sample refresh, or before the demo is promoted in a film, post or listing. |
+| Library's **Documents** filter shows **New agreement**, which opens a fresh upload rather than a library document (the wizard has no library picker), so the action doesn't match the view. Recommended: show no toolbar action under Documents, since **Upload** sits in the header and each row has **Send for signature**; consider plainer filter labels at the same time. About 30 min with a test. | The next small batch. |
 
 ## Resolved work
 
