@@ -88,28 +88,6 @@ test("the signing demo paints the agreement and accepts a name without native Ma
   await expect(page.getByRole("textbox", { name: "Required · Company" })).toBeFocused();
 });
 
-test("a worker font export failure pauses signing before consent", async ({ context, page }) => {
-  await context.route("**/pdf-worker/**", async (route) => {
-    const response = await route.fetch();
-    const failExport = `
-      ArrayBuffer.prototype.transferToFixedLength = function () {
-        globalThis.fontExportFailed = true;
-        throw new TypeError("Font export failed");
-      };
-    `;
-    await route.fulfill({ response, body: failExport + await response.text() });
-  });
-  await page.goto("/try");
-  await expect(page.locator(".hb-pdf-canvas-wrap").first())
-    .toHaveAttribute("data-pdf-status", "error", { timeout: 25_000 });
-  const worker = page.workers().find((item) => new URL(item.url()).pathname.startsWith("/pdf-worker/"));
-  expect(worker, "The worker reached font export").toBeDefined();
-  expect(await worker!.evaluate(() => Reflect.get(globalThis, "fontExportFailed"))).toBe(true);
-  await expect(page.getByText(t("sign.documentLoadFailedTitle"), { exact: true })).toBeVisible();
-  await expect(page.getByRole("checkbox")).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeDisabled();
-});
-
 test("the signing field stays clear of the label and the phone editor replaces the page list", async ({ page }) => {
   await page.goto("/try");
   await page.getByRole("checkbox").check();

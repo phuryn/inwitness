@@ -24,7 +24,7 @@ if (typeof ArrayBuffer.prototype.transferToFixedLength !== "function") {
       const result = new ArrayBuffer(length);
       const size = Math.min(this.byteLength, result.byteLength);
       new Uint8Array(result).set(new Uint8Array(this, 0, size));
-      structuredClone(this, { transfer: [this] });
+      if (typeof structuredClone === "function") structuredClone(this, { transfer: [this] });
       return result;
     },
   });

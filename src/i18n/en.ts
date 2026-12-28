@@ -381,7 +381,7 @@ export const en = {
   "guides.people.together": "Leave {order} off to invite all the other signers when you send. They can sign in any order. If you’re signing too, open the agreement in Inwitness to sign.",
   "guides.people.inOrder": "Turn it on to invite signers in the order shown. If you’re signing, you move to the end by default. Drag the handles or focus a handle and use the arrow keys to change the order. The next invitation goes out when the current signer finishes.",
   "guides.people.invitation": "How outside signers open the document",
-  "guides.people.outside": "Signing emails show your full name followed by “via Inwitness” when your name can be used in the From line. Otherwise the From line shows Inwitness. Outside signers open their personal link from the invitation email and sign in their browser. They don’t need an Inwitness account. Once the first page loads, they can agree to sign electronically and continue to read the whole document. Their signature is recorded when they choose Finish.",
+  "guides.people.outside": "Signing emails show your full name followed by “via Inwitness” when your name can be used in the From line. Otherwise the From line shows Inwitness. Outside signers open their personal link from the invitation email and sign in their browser. They don’t need an Inwitness account. They can agree to sign electronically once the first page loads. They can then read the whole document. Their signature is recorded when they choose Finish.",
   "guides.template.title": "How to create and use a template",
   "guides.template.summary": "Reuse a document with signer roles, placed fields and text you fill in each time.",
   "guides.template.create": "Start with a document",
