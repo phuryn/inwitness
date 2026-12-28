@@ -10,8 +10,9 @@ import { join } from "node:path";
 export const UPLOAD_CHECK_LIMITS = {
   timeoutMs: 120_000,
   maxMemoryBytes: 768_000_000,
-  // An A4 page scanned in black and white at 1200 dpi is 139 megapixels.
-  maxImagePixels: 150_000_000,
+  // Browsers expand every image, masks included, to four bytes a pixel, so a larger one can fail
+  // on a phone without a sign. An A4 page scanned at 600 dpi is 35 megapixels.
+  maxImagePixels: 50_000_000,
 };
 
 /** "incomplete": the viewer would leave something off a page. "heavy": the check ran out of time, memory or image size. */

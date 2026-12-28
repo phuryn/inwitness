@@ -10,7 +10,7 @@ export type PageFixture =
   | "broken-font" | "broken-font-in-pattern" | "unknown-map"
   // A Type3 font whose unused glyph sets a font that can't load.
   | "odd-type3"
-  // An A3 page scanned at 600 dpi in black and white, and a colour page past the pixel limit.
+  // An A4 page scanned at 600 dpi in black and white, and a colour page past the pixel limit.
   | "large-scan" | "huge-image";
 
 /** A CFF font whose "A" is a square drawn with the abs operator, which PDF.js can't turn into a path. */
@@ -79,7 +79,7 @@ export async function pageFixture(kind: PageFixture) {
     const name = page.node.newXObject("Scan", context.register(image));
     content(`q 400 0 0 400 0 0 cm ${name} Do Q`);
   } else if (kind === "large-scan") {
-    const [width, height] = [7016, 9921];
+    const [width, height] = [4960, 7016];
     // The left half is white, the right half black.
     const row = Buffer.alloc(width / 8, 0xff).fill(0, Math.ceil(width / 16));
     const image = context.flateStream(Buffer.concat(Array(height).fill(row)), {
