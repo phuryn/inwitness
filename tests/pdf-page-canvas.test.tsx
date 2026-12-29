@@ -44,6 +44,9 @@ it("keeps the painted page through a transient 1×1 viewport and refits at phone
     await waitFor(() => expect(surface).toHaveAttribute("data-pdf-status", "ready"));
     expect(renderPage).toHaveBeenLastCalledWith(document, 1, expect.any(HTMLCanvasElement), 1);
     const initialRenders = renderPage.mock.calls.length;
+    stageWidth = 762;
+    await act(async () => resized());
+    expect(renderPage).toHaveBeenCalledTimes(initialRenders);
 
     await act(async () => {
       vi.stubGlobal("innerWidth", 1);
@@ -84,7 +87,7 @@ function controlledPages() {
   });
   const canvas = (scale: number, page = 1, lazy = false) =>
     <PdfPageCanvas key={lazy ? page : "viewer"} pdfDoc={doc} docStatus="ready" pageNumber={page} scale={scale} fitWidth={false} lazy={lazy} />;
-  return { canvas, jobs };
+  return { canvas, jobs, doc };
 }
 
 it("waits for the replacement check when zoom returns to the last painted size", async () => {
@@ -130,7 +133,7 @@ it("does not clear one page's error by painting another page in the same viewer"
   expect(screen.getByRole("img")).toHaveAttribute("data-pdf-status", "ready");
 });
 
-it("keeps current pixels on return and limits redraws to two nearby pages at once", async () => {
+it("redraws released pixels on return and limits redraws to two nearby pages at once", async () => {
   const { canvas, jobs } = controlledPages();
   const visibility = new Map<Element, (near: boolean) => void>();
   vi.stubGlobal("IntersectionObserver", class {
@@ -148,17 +151,74 @@ it("keeps current pixels on return and limits redraws to two nearby pages at onc
       await act(async () => show(i, false));
     }
     await act(async () => { for (let i = 4; i < 8; i++) show(i, true); });
-    expect(jobs).toHaveLength(8);
-    await act(async () => view.rerender(<>{pages(1.25)}</>));
-    expect(jobs.slice(8)).toHaveLength(2);
+    expect(jobs.slice(8).map(job => job.page)).toEqual([5, 6]);
     await act(async () => jobs.slice(8).forEach(job => job.finish()));
     expect(jobs.slice(8).map(job => job.page)).toEqual([5, 6, 7, 8]);
-    expect(screen.getAllByRole("img")[0]).toHaveAttribute("data-pdf-status", "loading");
     await act(async () => jobs.slice(10).forEach(job => job.finish()));
+    await act(async () => view.rerender(<>{pages(1.25)}</>));
+    expect(jobs.slice(12)).toHaveLength(2);
+    await act(async () => jobs.slice(12).forEach(job => job.finish()));
+    expect(jobs.slice(12).map(job => job.page)).toEqual([5, 6, 7, 8]);
+    expect(screen.getAllByRole("img")[0]).toHaveAttribute("data-pdf-status", "loading");
+    await act(async () => jobs.slice(14).forEach(job => job.finish()));
     await act(async () => show(0, true));
-    expect(jobs[12].page).toBe(1);
-    await act(async () => jobs[12].finish());
+    expect(jobs[16].page).toBe(1);
+    await act(async () => jobs[16].finish());
   } finally {
     vi.unstubAllGlobals();
+  }
+});
+
+it("releases checked background pixels, redraws on approach and frees the canvas on unmount", async () => {
+  let show: (near: boolean) => void;
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+      show = near => callback([{ isIntersecting: near }]);
+    }
+    observe() {}
+    disconnect() {}
+  });
+  const { doc, jobs } = controlledPages();
+  const card = (width: number) => (
+    <PdfPageCanvas pdfDoc={doc} docStatus="ready" pageNumber={1} fitWidthPx={width} lazy background />
+  );
+  try {
+    const view = render(card(300));
+    const page = screen.getByRole("img");
+    const bitmap = page.querySelector("canvas")!;
+    await waitFor(() => expect(jobs).toHaveLength(1));
+    await act(async () => jobs[0].finish());
+    expect(page).toHaveAttribute("data-pdf-status", "ready");
+    expect(bitmap.width).toBe(0);
+    await act(async () => view.rerender(card(600)));
+    expect(jobs).toHaveLength(1);
+    expect(page).toHaveAttribute("data-pdf-status", "ready");
+    expect(page).toHaveAttribute("data-pdf-painted", "false");
+    await act(async () => show(true));
+    expect(jobs).toHaveLength(2);
+    await act(async () => jobs[1].finish());
+    expect(bitmap.width).toBe(600);
+    expect(page).toHaveAttribute("data-pdf-painted", "true");
+    view.unmount();
+    expect(bitmap.width).toBe(0);
+    expect(bitmap.height).toBe(0);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("frees both slots when previews close with checks still pending", async () => {
+  const { canvas, jobs } = controlledPages();
+  const first = render(canvas(1));
+  const second = render(canvas(1, 2));
+  await waitFor(() => expect(jobs).toHaveLength(2));
+  first.unmount();
+  second.unmount();
+  try {
+    render(canvas(1, 3));
+    await act(async () => {});
+    expect(jobs[2]?.page).toBe(3);
+  } finally {
+    await act(async () => jobs.forEach(job => job.finish()));
   }
 });

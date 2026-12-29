@@ -225,3 +225,39 @@ it.each(["scan", "inline-scan", "cjk", "missing-font"] as const)("reads the froz
     await pdf.loadingTask.destroy();
   }
 });
+
+it("scans for the JPEG 2000 filter without converting the document to text", async () => {
+  const bytes = Buffer.concat([await pageFixture("ordinary"), Buffer.from("% /JPXDecodeMore")]);
+  const decode = vi.spyOn(TextDecoder.prototype, "decode");
+  try {
+    const pdf = await loadPdfDocument(bytes);
+    await pdf.loadingTask.destroy();
+    expect(asset).toHaveBeenCalledTimes(1);
+    expect(decode.mock.calls.some(([input]) => input === bytes)).toBe(false);
+  } finally {
+    decode.mockRestore();
+  }
+});
+
+it("cancels a stalled post-paint check on disposal and cleans up exactly once", async () => {
+  const pdf = await loadPdfDocument(await pageFixture("broken-font"));
+  const page = await pdf.getPage(1);
+  const cleanup = vi.spyOn(page, "cleanup");
+  const started = Promise.withResolvers<void>();
+  vi.spyOn(page, "getOperatorList").mockImplementation(() => {
+    started.resolve();
+    return new Promise(() => {});
+  });
+  const canvas = Object.assign(createCanvas(1, 1), { style: {} }) as unknown as HTMLCanvasElement;
+  const job = startRenderPdfPageToCanvas(pdf, 1, canvas, 0.25);
+  try {
+    await started.promise;
+    expect(job.painted).toBe(true);
+    expect(cleanup).not.toHaveBeenCalled();
+    job.cancel();
+    await expect(job.promise).rejects.toThrow("RenderCancelled");
+    expect(cleanup).toHaveBeenCalledTimes(1);
+  } finally {
+    await pdf.loadingTask.destroy();
+  }
+});

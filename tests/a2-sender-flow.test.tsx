@@ -65,6 +65,7 @@ vi.mock("@/lib/pdf/viewer", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/pdf/viewer")>();
   return {
     ...actual,
+    preparePdfViewer: vi.fn(),
     loadPdfDocument: loadPdfDocumentMock,
     startRenderPdfPageToCanvas: startRenderPdfPageToCanvasMock,
   };

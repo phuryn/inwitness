@@ -85,7 +85,7 @@ for (const kind of ["scan", "inline-scan", "cjk", "missing-font"] as const) {
   });
 }
 
-test("an unreadable image on the off-screen signature page blocks consent", async ({ page }) => {
+test("an unreadable signature page pauses signing after first-page consent", async ({ page }) => {
   const pdf = await PDFDocument.load(await pageFixture("bad-image"));
   pdf.insertPage(0).drawText("Agreement");
   const body = Buffer.from(await pdf.save());
@@ -94,10 +94,12 @@ test("an unreadable image on the off-screen signature page blocks consent", asyn
   await page.goto("/try");
   const pages = page.locator(".hb-pdf-canvas-wrap");
   await expect(pages.first()).toHaveAttribute("data-pdf-status", "ready", { timeout: 25_000 });
+  await expect(pages).toHaveCount(1);
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: t("sign.consent.continue"), exact: true }).click();
   await expect(pages.nth(1)).toHaveAttribute("data-pdf-status", "error");
   await expect(page.getByText(t("sign.documentLoadFailedTitle")).first()).toBeVisible();
-  await expect(page.getByRole("checkbox")).toBeDisabled();
-  await expect(page.getByRole("button", { name: t("sign.consent.continue"), exact: true })).toBeDisabled();
+  await expect(page.locator(".hb-bottombar .hb-btn-primary")).toBeDisabled();
 });
 
 for (const { fault, kind, blocked } of [

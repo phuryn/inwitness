@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { Dialog } from "@/components/ui/Dialog";
 import { t } from "@/i18n";
 import { hasDrawingInk, type DrawnAdoptionInput, type DrawingInput } from "@/lib/domain/drawn-signature";
@@ -28,6 +29,7 @@ export interface AdoptSignatureDialogProps {
   /** The public demo: the visitor typed the name themselves, so nothing points at a sender. */
   demo?: boolean;
   busy?: boolean;
+  documentFailed?: boolean;
   initialStyle?: SignatureStyle;
   preferType?: boolean;
   needsInitials?: boolean;
@@ -42,7 +44,7 @@ type LoadedStyle = { style: SignatureStyle; fonts: Awaited<ReturnType<typeof loa
 
 export function AdoptSignatureDialog({ open, onClose, signerName, signerInitials, senderName, senderFirstName,
   senderEmail, demo = false, busy = false, initialStyle, preferType, needsInitials, initialDrawing, loadStyles, onConfirm,
-  onDrawnConfirm, error }: AdoptSignatureDialogProps) {
+  onDrawnConfirm, documentFailed, error }: AdoptSignatureDialogProps) {
   const [method, setMethod] = useState<Method>(preferType ? "type" : "draw");
   const [style, setStyle] = useState(initialStyle);
   const [signature, setSignature] = useState(() => drawingInput(initialDrawing?.signature));
@@ -104,7 +106,7 @@ export function AdoptSignatureDialog({ open, onClose, signerName, signerInitials
     <Dialog open={open} onClose={onClose} title={t("sign.adopt.title")} mobileSheet fullHeightSheet busy={busy}
       footer={<>
         <Button variant="secondary" onClick={onClose} disabled={busy}>{t("common.cancel")}</Button>
-        <Button variant="primary" disabled={busy || (method === "draw" ? !readyDrawing || !onDrawnConfirm : !readyTyping)}
+        <Button variant="primary" disabled={busy || documentFailed || (method === "draw" ? !readyDrawing || !onDrawnConfirm : !readyTyping)}
           onClick={() => {
             if (method === "draw" && signature && readyDrawing) {
               onDrawnConfirm?.(initials ? { signature, initials } : { signature });
@@ -148,7 +150,12 @@ export function AdoptSignatureDialog({ open, onClose, signerName, signerInitials
               </div>
           )}
         </div>
-        {error ? <p className="hb-error" role="alert">{error}</p> : null}
+        {documentFailed || error ? (
+          <p className="hb-error" role="alert">
+            <Icon name="alertCircle" size="sm" />
+            <span>{documentFailed ? t("sign.documentLoadFailedBody") : error}</span>
+          </p>
+        ) : null}
         <p className="hb-help hb-adopt-consent">{t("sign.adopt.help")}</p>
       </div>
     </Dialog>

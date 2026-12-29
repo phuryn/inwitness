@@ -1,3 +1,5 @@
+import { renderHook, waitFor } from "@testing-library/react";
+import { useSharedPdfDocument } from "@/components/pdf/useSharedPdfDocument";
 ﻿import type { PDFDocumentProxy } from "pdfjs-dist";
 import { expect, it, vi } from "vitest";
 import { startRenderPdfPageToCanvas } from "@/lib/pdf/viewer";
@@ -21,3 +23,18 @@ it.each([[390, 25_000], [1280, 40_000], [0.1, 200_000_000]])(
   },
 );
 
+
+it("requests the verified fax decoder while the repository is still reading the PDF", async () => {
+  const pending = Promise.withResolvers<Uint8Array | null>();
+  const fetch = vi.fn(async () => new Response(new Uint8Array([1])));
+  vi.stubGlobal("fetch", fetch);
+  const view = renderHook(() => useSharedPdfDocument("sample", () => pending.promise));
+  try {
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/wasm\/jbig2_nowasm_fallback\.js$/)));
+    expect(view.result.current.status).toBe("loading");
+  } finally {
+    view.unmount();
+    pending.resolve(null);
+    vi.unstubAllGlobals();
+  }
+});
