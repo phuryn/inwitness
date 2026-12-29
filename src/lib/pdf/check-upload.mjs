@@ -2,6 +2,7 @@
 // stranger's file, and parsing or decoding it here keeps its CPU time and
 // memory away from the web server. The PDF arrives on stdin. The answer on
 // stdout is one line of JSON, followed by the frozen PDF when it is accepted.
+import { Console } from "node:console";
 import { writeSync } from "node:fs";
 import { constants, setPriority } from "node:os";
 import { buffer } from "node:stream/consumers";
@@ -15,6 +16,8 @@ class Refusal extends Error {
 }
 
 async function main(limits) {
+  // Reserve stdout for the answer, including while dependencies initialize.
+  globalThis.console = new Console(process.stderr);
   // The web server goes first when they share a core.
   if (process.platform !== "win32") setPriority(constants.priority.PRIORITY_BELOW_NORMAL);
   new Worker(new URL(import.meta.url), { workerData: limits }).unref();
@@ -45,12 +48,12 @@ async function answer(header, bytes) {
   process.exit(0);
 }
 
-// PDF.js runs with the browser viewer's tolerance, and a warning is its only
-// sign that it left something off a page. These are the ones that lose ink.
+// PDF.js runs with the browser viewer's tolerance. Some omissions surface
+// only as warnings. Match the specific ones that lose ink.
 // Missing fonts, glyph outlines and graphics states still show something, so they pass.
 // A font that fails to load shows nothing. checkPages looks for those itself.
 const DROPPED = {
-  drawing: /^getOperatorList - ignoring (?:XObject|errors during)|^getContentStream - ignoring sub-stream/,
+  drawing: /^getOperatorList - ignoring (?:XObject|errors during)|^getContentStream - ignoring sub-stream|^Filter "[^"]+" is not supported\.$/,
   image: /^Unable to decode (?:inline )?image|^Image dimensions are missing/,
   pattern: /^getOperatorList - ignoring Shading|^parseShading - ignoring shading|^handleTilingType - ignoring pattern/,
   // Later colours are read as grey, which can turn text white.
@@ -61,7 +64,7 @@ const DROPPED = {
 
 function readWarnings(warnings, page, hasImage) {
   for (const warning of warnings) {
-    // Neither the WebAssembly nor the JavaScript decoder loaded. That's our build, not the file.
+    // The JavaScript decoder did not load. That's our build, not the file.
     if (warning.startsWith("#getJsInstance:")) throw new Error("Image decoder unavailable");
   }
   for (const warning of warnings) {
@@ -82,7 +85,7 @@ const loaded = (store, id) => new Promise((resolve, reject) => store.get(id, res
 async function checkPages(pdfjs, bytes, maxImagePixels) {
   const { pdfJsServerOptions } = await import("./pdfjs-server-options.mjs");
   const { fontFailed, fontsSet } = await import("./page-fonts.mjs");
-  const { imageFailed } = await import("./page-images.mjs");
+  const { imageFailed, inlineImages } = await import("./page-images.mjs");
   const { AnnotationMode, getDocument, OPS } = pdfjs;
   // Only collect here. PDF.js would swallow anything thrown from its own warning.
   let warnings = [];
@@ -100,11 +103,11 @@ async function checkPages(pdfjs, bytes, maxImagePixels) {
     // Small inline images are painted directly. Other images are still decoding.
     let hasImage = false;
     let missing = false;
+    for (const image of inlineImages(operators, OPS)) {
+      hasImage = true;
+      if (imageFailed(image, pdfjs.ImageKind)) missing = true;
+    }
     for (let index = 0; index < fnArray.length; index++) {
-      if (fnArray[index] === OPS.paintInlineImageXObject || fnArray[index] === OPS.paintInlineImageXObjectGroup) {
-        hasImage = true;
-        if (imageFailed(argsArray[index][0], pdfjs.ImageKind)) missing = true;
-      }
       if (fnArray[index] !== OPS.dependency) continue;
       for (const id of argsArray[index]) {
         if (!/(?:^|_)(?:img|mask)_/.test(id)) continue;
@@ -117,6 +120,13 @@ async function checkPages(pdfjs, bytes, maxImagePixels) {
       }
     }
     readWarnings(warnings, number, hasImage);
+    // Pattern.parseShading warns with the underlying exception, which can vary.
+    // Its placeholder is unambiguous and belongs to this page.
+    for (const [id, data] of page.objs) {
+      if (id.startsWith("pattern_") && data?.[0] === "Dummy") {
+        throw new Refusal("incomplete", { reason: "pattern", page: number });
+      }
+    }
     for (const id of new Set(fontsSet(operators, OPS))) {
       const font = await loaded(page.commonObjs, id);
       if (!fontFailed(font)) continue;

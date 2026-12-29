@@ -1159,7 +1159,11 @@ test("j-first-send and j-phone: sends, signs and serves one canonical PDF across
     await expect(unauthenticated.getByRole("heading", { name: "This agreement is complete." })).toBeVisible();
     await expect(unauthenticated.getByText("Check your email for the completed files.")).toBeVisible();
     await expect(unauthenticated.locator("canvas")).toHaveCount(0);
-    expect((await unauthenticated.request.get(url! + "/pdf")).status()).toBe(404);
+    expect(reopened?.headers()["referrer-policy"]).toBe("no-referrer");
+    const closedPdf = await unauthenticated.request.get(url! + "/pdf");
+    expect(closedPdf.status()).toBe(404);
+    expect(closedPdf.headers()["cache-control"]).toContain("no-store");
+    expect(closedPdf.headers()["cache-control"]).toContain("private");
     await capture(unauthenticated, "14-closed");
     await expect(unauthenticated.locator('head meta[name="referrer"]')).toHaveAttribute("content", "no-referrer");
     const [privacyRequest] = await Promise.all([
@@ -2234,6 +2238,25 @@ test("P5 team invitation, shared work and sender takeover", async ({ page, brows
       expect(certificate).toMatch(/Bea Tester took over from Nora Novak on \d{1,2} \w+ \d{4} \d{2}:\d{2}:\d{2}/);
       const receipt = await mailboxReceipt(page, `Completed: ${title}`, memberEmail);
       await expect(receipt.getByText(`To ${memberEmail}`, { exact: true })).toBeVisible();
+    });
+
+    await test.step("Saving template values keeps a typed colleague on Review", async () => {
+      await page.goto("/agreements");
+      await openUploadedTemplate(page, "Team rates", true);
+      const role = page.getByRole("group", { name: "Client" });
+      await role.getByRole("button", { name: "Change" }).click();
+      await role.getByLabel("Name").fill("Team member");
+      await role.getByLabel("Email").fill(memberEmail);
+      await page.getByLabel("Rate", { exact: true }).fill("100");
+      await page.getByRole("button", { name: "Continue to review" }).click();
+      const signer = page.getByRole("listitem").filter({ hasText: memberEmail });
+      await expect(signer).toContainText("Signs with a workspace account");
+      await page.getByRole("button", { name: "Change values" }).click();
+      const values = page.getByRole("dialog", { name: "Change values" });
+      await values.getByLabel("Rate").fill("200");
+      await values.getByRole("button", { name: "Save draft" }).click();
+      await expect(page.getByText("200", { exact: true })).toBeVisible();
+      await expect(signer).toContainText("Signs with a workspace account");
     });
   } finally {
     await Promise.allSettled([memberContext.close(), outsideContext.close()]);

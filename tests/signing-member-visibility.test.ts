@@ -50,7 +50,7 @@ function fixture({ expired = false, firstSigned = false, alreadySigned = false, 
     const query = {
       select: (columns = "*") => { selection = columns; return query; },
       eq: (column: string) => { if (column === "sender_id") own = true; return query; },
-      order: () => query, range: () => query, in: () => query, is: () => query, or: () => query,
+      not: () => query, order: () => query, range: () => query, in: () => query, is: () => query, or: () => query,
       maybeSingle: single, single,
       then: (resolve: (value: { data: unknown[]; error: null }) => unknown) => {
         return Promise.resolve({ data: data(), error: null }).then(resolve);
@@ -89,4 +89,12 @@ it("saves an unverified matching address as an outside signer", async () => {
   expect(db.rpc).toHaveBeenCalledWith("save_agreement_draft", expect.objectContaining({
     p_draft: expect.objectContaining({ signers: [expect.objectContaining({ self: false })] }),
   }));
+});
+
+it("skips opening history for Library while the personal list still reads it", async () => {
+  fixture({ mine: true });
+  expect(await listMemberAgreements(auth, profile, "library")).toHaveLength(1);
+  expect(db.from).not.toHaveBeenCalledWith("agreement_events");
+  expect(await listMemberAgreements(auth, profile)).toHaveLength(1);
+  expect(db.from).toHaveBeenCalledWith("agreement_events");
 });

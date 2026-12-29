@@ -9,11 +9,11 @@ Known limitations and deferred work, each with its reopening trigger.
 | The agreement list reads a single query page per bucket, hydrates 50 rows at a time, and refetches on filter changes | `listMemberAgreements`, `AgreementsWorkspace`, `agreements-client.ts` | A workspace passes ~200 agreements or the list takes more than 2.5 s |
 | Send delivers invitations sequentially inside the action | `sendMemberDraft`, `signing-outbox.ts` | Send takes more than 10 s or an agreement has more than 10 signers |
 | Large PDFs spend most of Finish transferring frozen and signed bytes through Storage | `src/lib/data/real/completion.ts` | Completion takes more than 5 s after the last Finish |
-| `readUpload` allocates the full 18 MB buffer up front per upload | `src/lib/data/real/upload-body.ts` | Memory pressure or concurrent upload failures appear |
+| Uploads waiting for preparation hold the received bytes in memory, up to 18 MB each | `src/lib/data/real/upload-body.ts` | Memory pressure or concurrent upload failures appear |
 | "Place it" extracts text from every page, and `/dev/mailbox` starts by reading the sender's agreement IDs | `src/lib/pdf/viewer.ts`, `src/lib/data/real/mailbox.ts` | Either shows up in a profile |
 | `senderProfile` runs two queries per colleague | `src/lib/data/real/` | Organizations regularly exceed 10 members |
 | Wizard steps re-fetch on the client after Clerk loads despite receiving server-rendered workspace and folder data | `src/components/wizard/` | Users report slow wizard step loads |
-| Library hydrates every visible agreement in the workspace | `src/lib/data/real/library.ts` | A workspace exceeds 300 agreements or Library TTFB exceeds 1 s |
+| Library hydrates every visible agreement in the workspace, skipping opening history | `src/lib/data/real/library.ts` | A workspace exceeds 300 agreements or Library TTFB exceeds 1 s |
 | The reminder-candidates index includes closed agreements' unsigned signers (filtered out before queueing) | `supabase/migrations/` | The database reaches 10,000 signer rows or the schedule route exceeds 1 s |
 | Listing templates reads full definitions, and editing downloads the PDF on each save | `src/lib/data/real/templates.ts` | Templates over 5 MB are common or saves feel slow |
 | Reuse `Intl` formatters, avoid dual list layouts in DOM, and lazy-mount the mobile drawer | `src/i18n/index.ts`, `src/components/` | INP or render profiling highlights them |
@@ -94,7 +94,8 @@ Moved from the product brief on 28 Dec 2026 (decision D41). Each gap is where an
 - Certificate layout reuses measurements of repeated text. The 20-signer test took 1.15 s in isolation on 29 Dec 2026, down from 1.63 s with the same assertions.
 - The PDF upload test compares every frozen byte using the same metadata dates.
 - The upload documentation distinguishes page failures from whole-file refusals and identifies where browser tests retry. The sending guide explains how to retry with a lower-resolution scan.
-- Review checks typed addresses for verified workspace membership before explaining how each signer signs.
+- Review keeps verified membership after a sender edits template values and shows the draft if the membership lookup fails.
+- Word and PDF uploads share the same page checks and prepare one at a time per workspace. Slow source reads leave preparation slots free. Freezing preserves shared page resources.
 
 - Browser PDF previews, field placement and signing now load JavaScript scan decoders, CMaps and standard fonts. New PDFs that the viewer can't show in full are refused during upload, in a separate process with time and memory limits. Existing stored files are not rechecked, but signing pauses when the viewer finds an image it can't decode or a font it can't load.
 

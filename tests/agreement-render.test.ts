@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFStream, PDFString, StandardFonts } from "pdf-lib";
-import { describe, expect, it } from "vitest";
+import { type Canvas, createCanvas } from "@napi-rs/canvas";
+import { describe, expect, it, vi } from "vitest";
 import { renderPreviews } from "@/lib/agreement-markdown/previews";
 import { checkRenderedPdf } from "@/lib/agreement-markdown/rendered-pdf";
 import type { ExpectedField } from "@/lib/agreement-markdown";
@@ -199,4 +200,21 @@ it("renders the first three PDF pages as PNGs and accepts custom preview options
   expect(image.png.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
   expect(image.png.readUInt32BE(16)).toBe(320);
   expect(image.png.readUInt32BE(20)).toBe(453);
+});
+
+it("encodes previews asynchronously with identical PNG bytes", async () => {
+  const pdf = await fixture(1);
+  pdf.getPage(0).drawRectangle({ x: 5, y: 6, width: 20, height: 60 });
+  const prototype = Object.getPrototypeOf(createCanvas(1, 1));
+  const encode = prototype.encode;
+  let expected: Buffer | undefined;
+  const asyncPng = vi.spyOn(prototype, "encode").mockImplementation(function (this: Canvas, format) {
+    expected = this.toBuffer("image/png");
+    return encode.call(this, format);
+  });
+  try {
+    const [image] = await renderPreviews(await pdf.save(), { width: 100 });
+    expect(asyncPng).toHaveBeenCalledExactlyOnceWith("png");
+    expect(image.png).toEqual(expected);
+  } finally { asyncPng.mockRestore(); }
 });

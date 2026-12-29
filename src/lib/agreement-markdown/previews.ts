@@ -38,7 +38,7 @@ export async function renderPreviews(bytes: Uint8Array, { pages = 3, width = 816
       const canvas = createCanvas(width, height);
       try {
         await source.render({ canvas: canvas as unknown as RenderCanvas, viewport }).promise;
-        images.push({ page, width, height, png: canvas.toBuffer("image/png") });
+        images.push({ page, width, height, png: await canvas.encode("png") });
       } finally {
         source.cleanup();
         canvas.width = canvas.height = 0;

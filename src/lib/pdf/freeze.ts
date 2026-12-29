@@ -91,8 +91,7 @@ export async function freezePdfDocument(
   const author = srcDoc.getAuthor();
   if (author) outDoc.setAuthor(author);
 
-  const srcPages = srcDoc.getPages();
-  for (const srcPage of srcPages) {
+  const pages = srcDoc.getPages().map((srcPage) => {
     const mediaBox = srcPage.getMediaBox();
     const rawCrop = srcPage.getCropBox();
 
@@ -125,53 +124,32 @@ export async function freezePdfDocument(
     const outWidth = rotation === 90 || rotation === 270 ? ch : cw;
     const outHeight = rotation === 90 || rotation === 270 ? cw : ch;
 
+    // Fields have been flattened. Remove references before copying so even
+    // unreferenced annotation and action objects stay out of the new file.
+    srcPage.node.delete(PDFName.of("Annots"));
+    srcPage.node.delete(PDFName.of("AA"));
     const outPage = outDoc.addPage([outWidth, outHeight]);
+    return { srcPage, outPage, box, cw, ch, rotation };
+  });
 
-    // Blank pages with no /Contents stream cannot be passed to pdf-lib's embedPage;
-    // preserve them directly as blank pages of the normalized upright size.
-    if (pageHasContentStream(srcPage)) {
-      let embedded = null;
-      try {
-        // embedPage creates a static Form XObject of the page's content stream only:
-        // page /Annots, /AA, catalog /OpenAction, /JavaScript, and /AcroForm are dropped.
-        embedded = await outDoc.embedPage(srcPage, box);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : "";
-        if (!/missing\s+contents/i.test(message)) {
-          throw err;
-        }
-      }
+  // One copier preserves shared resource references. Each box supplies its own
+  // translation to the origin. Blank pages have no stream to embed.
+  const drawn = pages.filter(({ srcPage }) => pageHasContentStream(srcPage));
+  const embedded = await outDoc.embedPages(
+    drawn.map(({ srcPage }) => srcPage),
+    drawn.map(({ box }) => box),
+  );
+  drawn.forEach(({ outPage, cw, ch, rotation }, index) => {
+    // Draw only the static Form XObject, never the source page or its annotations.
+    const page = embedded[index];
+    if (rotation === 90) outPage.drawPage(page, { x: 0, y: cw, rotate: degrees(-90) });
+    else if (rotation === 180) outPage.drawPage(page, { x: cw, y: ch, rotate: degrees(180) });
+    else if (rotation === 270) outPage.drawPage(page, { x: ch, y: 0, rotate: degrees(90) });
+    else outPage.drawPage(page, { x: 0, y: 0 });
+  });
 
-      if (embedded) {
-        if (rotation === 90) {
-          outPage.drawPage(embedded, {
-            x: 0,
-            y: cw,
-            rotate: degrees(-90),
-          });
-        } else if (rotation === 180) {
-          outPage.drawPage(embedded, {
-            x: cw,
-            y: ch,
-            rotate: degrees(180),
-          });
-        } else if (rotation === 270) {
-          outPage.drawPage(embedded, {
-            x: ch,
-            y: 0,
-            rotate: degrees(90),
-          });
-        } else {
-          outPage.drawPage(embedded, {
-            x: 0,
-            y: 0,
-          });
-        }
-      }
-    }
-
-    outPage.node.delete(PDFName.of("Annots"));
-  }
+  // Drawing normalizes page resources and creates an empty annotation array.
+  for (const { outPage } of pages) outPage.node.delete(PDFName.of("Annots"));
 
   const bytes = await outDoc.save();
   const sha256 = await digest(bytes);

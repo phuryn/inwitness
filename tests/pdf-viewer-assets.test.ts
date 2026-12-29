@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createCanvas } from "@napi-rs/canvas";
-import { ImageKind } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { ImageKind, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { freezePdfDocument } from "@/lib/pdf/freeze";
 import { imageFailed } from "@/lib/pdf/page-images.mjs";
@@ -81,6 +81,21 @@ it.each(["bad-image", "empty-flate", "short-rgb", "short-mono"] as const)("repor
   } finally {
     await pdf.loadingTask.destroy();
   }
+});
+
+it.each([OPS.setFillColorN, OPS.setStrokeColorN])("checks short inline images nested in a tiling pattern (%s)", async (op) => {
+  const pdf = await loadPdfDocument(await pageFixture("ordinary"));
+  try {
+    const page = await pdf.getPage(1);
+    const render = page.render.bind(page);
+    const image = { width: 3, height: 2, kind: ImageKind.RGBA_32BPP, data: new Uint8Array(23) };
+    const nested = { fnArray: [OPS.paintInlineImageXObject], argsArray: [[image]] };
+    const list = { fnArray: [op], argsArray: [["TilingPattern", null, nested]] };
+    vi.spyOn(page, "render").mockImplementation((options) => render({
+      ...options, operationsFilter: (index) => options.operationsFilter?.(index, list) ?? true,
+    }));
+    await expect(paint(pdf, 1)).rejects.toThrow("Could not render this PDF page.");
+  } finally { await pdf.loadingTask.destroy(); }
 });
 
 it("keeps a failed image until both overlapping renders have checked it", async () => {
@@ -239,23 +254,17 @@ it("scans for the JPEG 2000 filter without converting the document to text", asy
   }
 });
 
-it("cancels a stalled post-paint check on disposal and cleans up exactly once", async () => {
+it("checks the painted page without asking the worker again and cleans up exactly once", async () => {
   const pdf = await loadPdfDocument(await pageFixture("broken-font"));
   const page = await pdf.getPage(1);
   const cleanup = vi.spyOn(page, "cleanup");
-  const started = Promise.withResolvers<void>();
-  vi.spyOn(page, "getOperatorList").mockImplementation(() => {
-    started.resolve();
-    return new Promise(() => {});
-  });
+  const operators = vi.spyOn(page, "getOperatorList");
   const canvas = Object.assign(createCanvas(1, 1), { style: {} }) as unknown as HTMLCanvasElement;
   const job = startRenderPdfPageToCanvas(pdf, 1, canvas, 0.25);
   try {
-    await started.promise;
+    await expect(job.promise).rejects.toThrow();
     expect(job.painted).toBe(true);
-    expect(cleanup).not.toHaveBeenCalled();
-    job.cancel();
-    await expect(job.promise).rejects.toThrow("RenderCancelled");
+    expect(operators).not.toHaveBeenCalled();
     expect(cleanup).toHaveBeenCalledTimes(1);
   } finally {
     await pdf.loadingTask.destroy();

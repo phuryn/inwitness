@@ -1,6 +1,8 @@
 import "server-only";
 
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { PDFDocument } from "pdf-lib";
 import { z } from "zod";
 import { t } from "@/i18n";
@@ -11,7 +13,7 @@ import type { VerifiedMemberAuth } from "@/lib/auth/session";
 import type { AgreementDocument } from "@/lib/data/types";
 import { agreementFilePrefix, DOCUMENT_BUCKET, PROOF_BUCKET } from "@/lib/domain/library-files";
 import { getServerEnv } from "@/lib/env";
-import { freezePdfDocument, MAX_PDF_PAGES, PdfPageLimitError } from "@/lib/pdf/freeze";
+import { MAX_PDF_PAGES } from "@/lib/pdf/freeze";
 import { PdfRefusedError, prepareUploadedPdf } from "@/lib/pdf/prepare-upload";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { DocumentRow } from "@/lib/supabase/types";
@@ -25,7 +27,10 @@ export { MAX_UPLOAD_BYTES, readUpload, UploadLimitError } from "./upload-body";
 export { UploadBudgetError } from "./upload-capacity";
 const MAX_STREAMED_PDF_BYTES = 19_000_000;
 // Share slots across route entry points in the web process.
-const webProcess = globalThis as typeof globalThis & { inwitnessConversionSlots?: Map<string, number> };
+const webProcess = globalThis as typeof globalThis & {
+  inwitnessConversionSlots?: Map<string, number>;
+  inwitnessPracticeDocument?: Promise<PreparedDocument>;
+};
 const conversionSlots = webProcess.inwitnessConversionSlots ??= new Map();
 export { DOCUMENT_BUCKET } from "@/lib/domain/library-files";
 export function proofWriteBucket(size: number) {
@@ -228,16 +233,16 @@ function stagedCheckId(id: string) {
   return sha256(Buffer.from(`staged-check:${id}`)).slice(0, 32).replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
 }
 
-export function prepareDocument(
+export async function prepareDocument(
   workspaceId: string, id: string, rawName: string, source: UploadSource, sentBy?: "post" | "staging",
 ) {
   const isPdf = uploadFile(rawName).ext === "pdf";
+  const bytes = typeof source === "function" ? await source() : source;
   return withPreparationSlot(async () => {
-    const bytes = typeof source === "function" ? await source() : source;
     // Count a PDF before checking it, so refused files can't be retried without limit.
     if (isPdf && sentBy) await admitUpload(workspaceId, sentBy === "post" ? id : stagedCheckId(id));
     return { ...await freezeUpload(workspaceId, id, rawName, bytes), bytes };
-  }, isPdf ? workspaceId : undefined);
+  }, workspaceId);
 }
 
 async function freezeUpload(workspaceId: string, id: string, rawName: string, bytes: Uint8Array<ArrayBuffer>) {
@@ -262,20 +267,9 @@ async function freezeUpload(workspaceId: string, id: string, rawName: string, by
       else conversionSlots.delete(workspaceId);
     }
   }
-  const pdf = isWord ? await freezeConvertedPdf(rawPdf) : await prepareUploadedPdf(rawPdf, MAX_UPLOAD_BYTES)
+  const pdf = await prepareUploadedPdf(rawPdf, MAX_UPLOAD_BYTES)
     .then((frozen) => ({ ...frozen, sha256: sha256(frozen.bytes) }), refuseUpload);
   return { fileName, ext, pdf };
-}
-
-async function freezeConvertedPdf(converted: Uint8Array) {
-  const pdf = await freezePdfDocument(converted, sha256).catch((error: unknown) => {
-    throw new AgreementInputError(error instanceof PdfPageLimitError
-      ? t("b2.pdfPageLimit", { count: MAX_PDF_PAGES })
-      : t("wizard.people.pdfReadError"));
-  });
-  if (pdf.pageCount === 0) throw new AgreementInputError(t("wizard.people.pdfReadError"));
-  if (pdf.bytes.byteLength > MAX_UPLOAD_BYTES) throw new UploadLimitError();
-  return pdf;
 }
 
 function refuseUpload(error: unknown): never {
@@ -295,10 +289,29 @@ export async function saveUploadedDocument(
 ) {
   const id = upload?.id ?? randomUUID();
   const issuedId = upload?.staged ? id : undefined;
-  const { fileName, ext, pdf: prepared, bytes } = await prepareDocument(
+  const prepared = await prepareDocument(
     auth.workspaceId, id, rawName, source, upload && (upload.staged ? "staging" : "post"),
   );
-  let pdf = prepared;
+  return storeDocument(auth, id, prepared, issuedId);
+}
+
+type PreparedDocument = Awaited<ReturnType<typeof prepareDocument>>;
+
+export async function savePracticeDocument(auth: VerifiedMemberAuth) {
+  // Only the bundled bytes and their check are shared. Retry transient check failures.
+  const id = randomUUID();
+  const practice = webProcess.inwitnessPracticeDocument ??= prepareDocument(auth.workspaceId, id, t("b2.sampleFileName"), async () =>
+    new Uint8Array(await readFile(join(process.cwd(), "public", "samples", "sample-practice-agreement.pdf"))),
+  ).catch((error) => {
+    webProcess.inwitnessPracticeDocument = undefined;
+    throw error;
+  });
+  return storeDocument(auth, id, await practice);
+}
+
+async function storeDocument(
+  auth: VerifiedMemberAuth, id: string, { fileName, ext, pdf, bytes }: PreparedDocument, issuedId?: string,
+) {
   const isWord = ext !== "pdf";
   const db = getSupabaseAdmin();
   const bucket = db.storage.from(DOCUMENT_BUCKET);

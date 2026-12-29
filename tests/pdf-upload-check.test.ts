@@ -3,12 +3,51 @@ import { spawnSync } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { PDFDocument } from "pdf-lib";
+import { degrees, PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
 import { beforeEach, expect, it, vi } from "vitest";
 import { MAX_UPLOAD_BYTES } from "@/lib/data/real/upload-body";
+import { pdfJsServerOptions } from "@/lib/pdf/pdfjs-server-options.mjs";
 import { freezePdfDocument } from "@/lib/pdf/freeze";
 import { prepareUploadedPdf, UPLOAD_CHECK_LIMITS } from "@/lib/pdf/prepare-upload";
 import { inflatingPdf, pageFixture } from "./fixtures/pdf-pages";
+
+it("uses the JavaScript image decoders with an importable URL", () => {
+  expect(pdfJsServerOptions()).toMatchObject({ useWasm: false, wasmUrl: expect.stringMatching(/^file:/) });
+});
+
+it("does not copy indirect annotation or page actions into the frozen file", async () => {
+  const pdf = await PDFDocument.create();
+  const action = pdf.context.register(pdf.context.obj({ S: "JavaScript" }));
+  const annotation = pdf.context.register(pdf.context.obj({ Type: "Annot", Subtype: "Link", A: action }));
+  for (let i = 0; i < 2; i++) {
+    const page = pdf.addPage();
+    page.drawText("Terms");
+    page.node.addAnnot(annotation);
+    page.node.set(PDFName.of("AA"), pdf.context.register(pdf.context.obj({ O: action })));
+  }
+  const frozen = await PDFDocument.load((await freezePdfDocument(await pdf.save())).bytes);
+  const bytes = await frozen.save({ useObjectStreams: false });
+  expect(Buffer.from(bytes).toString("latin1")).not.toMatch(/\/(?:JavaScript|Annots?)\b/);
+});
+
+it("embeds a shared image just once across rotated, cropped and blank pages", async () => {
+  const { createCanvas } = await import("@napi-rs/canvas");
+  const pdf = await PDFDocument.create();
+  const image = await pdf.embedJpg(createCanvas(100, 100).toBuffer("image/jpeg"));
+  for (const [i, angle] of [0, 90, 180, 270].entries()) {
+    const page = pdf.addPage([200, 300]);
+    page.setCropBox(10, 20, 120 + i, 230);
+    page.setRotation(degrees(angle));
+    page.drawImage(image, { x: 15, y: 25 });
+    pdf.addPage([80, 90]);
+  }
+  const frozen = await PDFDocument.load((await freezePdfDocument(await pdf.save())).bytes);
+  expect(frozen.getPages().map((page) => [page.getWidth(), page.getHeight()])).toEqual([
+    [120, 230], [80, 90], [230, 121], [80, 90], [122, 230], [80, 90], [230, 123], [80, 90],
+  ]);
+  expect(frozen.context.enumerateIndirectObjects().filter(([, object]) =>
+    object instanceof PDFRawStream && object.dict.get(PDFName.of("Subtype")) === PDFName.of("Image"))).toHaveLength(1);
+});
 
 const warn = vi.spyOn(console, "warn");
 beforeEach(() => { warn.mockReset(); });
@@ -29,7 +68,7 @@ it("returns the same frozen PDF the app used to prepare itself", async () => {
   expect(prepared.bytes).toEqual(bytes);
 });
 
-it.each(["broken-glyph", "missing-gstate", "missing-font", "odd-type3", "large-scan", "inline-scan"] as const)("accepts a page the viewer still shows (%s)", async (kind) => {
+it.each(["broken-glyph", "missing-gstate", "missing-font", "odd-type3", "unused-invalid-glyph", "large-scan", "inline-scan"] as const)("accepts a page the viewer still shows (%s)", async (kind) => {
   expect(await refusal(await pageFixture(kind))).toBe("accepted");
   expect(warn).not.toHaveBeenCalled();
 });
@@ -40,6 +79,7 @@ it.each(["huge-image", "huge-mask", "masked-scan"] as const)("refuses an image j
 });
 
 it.each([
+  ["inline-in-pattern", "image"], ["dummy-shading", "pattern"], ["unsupported-filter", "drawing"],
   ["bad-image", "image"], ["bad-shared-image", "image"], ["bad-mask", "drawing"], ["bad-inline-image", "image"],
   ["empty-flate", "image"], ["short-rgb", "image"], ["short-mono", "image"], ["invalid-grey", "image"],
   ["broken-font", "font"], ["broken-font-in-pattern", "font"], ["unknown-map", "font"],

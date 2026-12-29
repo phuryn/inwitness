@@ -3,8 +3,9 @@ import { version } from "pdfjs-dist/package.json";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { t } from "@/i18n";
 import { fontFailed, fontsSet } from "./page-fonts.mjs";
-import { imageFailed } from "./page-images.mjs";
+import { imageFailed, inlineImages } from "./page-images.mjs";
 
+type PageOperators = Awaited<ReturnType<PDFPageProxy["getOperatorList"]>>;
 type PdfJs = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 let pdfjsModulePromise: Promise<PdfJs> | null = null;
 
@@ -84,7 +85,7 @@ const isImage = (id: string) => /(?:^|_)(?:img|mask)_/.test(id);
  * PDF.js skips an image it couldn't decode, and text in a font it couldn't load, and reports the page
  * as drawn. Check for null images, short buffers when bytes are available, and font errors.
  */
-async function requireImagesAndFonts(page: PDFPageProxy, pdfjs: PdfJs) {
+function requireImagesAndFonts(page: PDFPageProxy, pdfjs: PdfJs, operators?: PageOperators) {
   const failed = (objects: PDFPageProxy["objs"], hasFailed: (id: string, data: unknown) => boolean) =>
     new Set([...objects].flatMap(([id, data]) => hasFailed(id, data) ? [id as string] : []));
   const emptyImage = (id: string, data: unknown) => isImage(id) && imageFailed(data, pdfjs.ImageKind);
@@ -92,8 +93,12 @@ async function requireImagesAndFonts(page: PDFPageProxy, pdfjs: PdfJs) {
   // Fonts, and images used on several pages, are shared by the document. Ask which of them this page uses.
   const images = failed(page.commonObjs, emptyImage);
   const fonts = failed(page.commonObjs, (id, data) => !isImage(id) && fontFailed(data));
-  if (!missing && (images.size || fonts.size)) {
-    const operators = await page.getOperatorList({ annotationMode: pdfjs.AnnotationMode.DISABLE });
+  if (operators) {
+    for (const image of inlineImages(operators, pdfjs.OPS)) {
+      if (imageFailed(image, pdfjs.ImageKind)) throw new Error(t("pdf.loadError"));
+    }
+  }
+  if (!missing && operators && (images.size || fonts.size)) {
     missing = operators.argsArray.some((args) => Array.isArray(args) && args.some((id) => images.has(id))) ||
       [...fontsSet(operators, pdfjs.OPS)].some((id) => fonts.has(id));
   }
@@ -126,7 +131,6 @@ export function startRenderPdfPageToCanvas(
 ): PdfRenderHandle {
   let cancelled = false;
   let painted = false;
-  let cancelCheck: (() => void) | undefined;
   let activeTask: { cancel: () => void; promise: Promise<void> } | null = null;
 
   const promise = (async (): Promise<RenderedPageMetrics> => {
@@ -156,27 +160,22 @@ export function startRenderPdfPageToCanvas(
     // that render's promise resolves. Count through the check, including on cancellation.
     pageRenders.set(page, (pageRenders.get(page) ?? 0) + 1);
     try {
+      // Keep the list PDF.js actually paints for the checks below. Calling
+      // getOperatorList separately would parse and decode the page again.
+      let operators: PageOperators | undefined;
       // AnnotationMode.DISABLE ensures a stranger's PDF forms/widgets/JS links are never painted.
       activeTask = page.render({
         canvas,
         viewport,
         annotationMode: pdfjs.AnnotationMode.DISABLE,
+        operationsFilter: (_index, list) => { operators = list; return true; },
         transform: [canvas.width / viewport.width, 0, 0, canvas.height / viewport.height, 0, 0],
       });
       await activeTask.promise;
       painted = true;
       activeTask = null;
-      // A worker waiting on a missing character map may never answer after
-      // teardown. End the check on disposal, or fail closed on a stalled request.
-      const stop = Promise.withResolvers<never>();
-      cancelCheck = () => stop.reject(new Error("RenderCancelled"));
-      const timeout = setTimeout(() => stop.reject(new Error(t("pdf.loadError"))), 30_000);
-      try {
-        await Promise.race([requireImagesAndFonts(page, pdfjs), stop.promise]);
-      } finally {
-        clearTimeout(timeout);
-        cancelCheck = undefined;
-      }
+      // The check reads the list PDF.js just painted, so it never waits on the worker.
+      requireImagesAndFonts(page, pdfjs, operators);
     } finally {
       activeTask = null;
       const remaining = pageRenders.get(page)! - 1;
@@ -202,7 +201,6 @@ export function startRenderPdfPageToCanvas(
     get painted() { return painted; },
     cancel: () => {
       cancelled = true;
-      cancelCheck?.();
       if (activeTask) {
         try {
           activeTask.cancel();

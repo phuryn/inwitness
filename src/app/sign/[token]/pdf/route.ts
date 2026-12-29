@@ -9,7 +9,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
     if (error instanceof AgreementClosedError && error.closure.status !== "completed") {
       return new Response(error.message, { status: 410, headers: { "cache-control": "private, no-store" } });
     }
-    if (error instanceof AuthzError) return new Response("Not found.", { status: 404 });
+    if (error instanceof AuthzError) return new Response("Not found.", { status: 404, headers: { "cache-control": "private, no-store" } });
     throw error;
   }
 }

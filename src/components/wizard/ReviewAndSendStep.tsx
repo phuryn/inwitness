@@ -115,6 +115,15 @@ export function ReviewAndSendStep() {
 
   const activeDraft = draft;
   const activeMember = member;
+  function valuesSaved(updated: Agreement) {
+    // Saving values returns a plain draft. Keep Review's lookup for unchanged signers.
+    const signers = updated.signers.map((signer) => {
+      const known = activeDraft.signers.find((previous) =>
+        previous.id === signer.id && normalizeEmail(previous.email) === normalizeEmail(signer.email));
+      return known ? { ...signer, isOrgMember: known.isOrgMember } : signer;
+    });
+    setDraft({ ...updated, signers });
+  }
 
   const onlySelf = isOnlySelfSigning(activeDraft.signers, activeMember.email);
   const memberIsSigner = activeDraft.signers.some(
@@ -336,7 +345,7 @@ export function ReviewAndSendStep() {
               </dd>
             </dl>
           </Card>
-          {activeDraft.senderValues?.length ? <SenderValuesCard draft={activeDraft} disabled={sending} onSaved={setDraft} /> : null}
+          {activeDraft.senderValues?.length ? <SenderValuesCard draft={activeDraft} disabled={sending} onSaved={valuesSaved} /> : null}
         </div>
 
         <div className="hb-stack">

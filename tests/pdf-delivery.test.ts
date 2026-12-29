@@ -254,3 +254,10 @@ it.each([
   expect((await signedPdf(selection, id)).status).toBe(404);
   expect(mocks.createSignedUrl).toHaveBeenCalledTimes(2);
 });
+
+it("keeps missing personal signing PDFs private", async () => {
+  mocks.requireSigner.mockRejectedValueOnce(createNotFoundAuthzError());
+  const response = await invitationPdf(request, token);
+  expect(response.status).toBe(404);
+  expect(response.headers.get("cache-control")).toBe("private, no-store");
+});
