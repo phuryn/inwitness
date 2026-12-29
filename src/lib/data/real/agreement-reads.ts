@@ -17,8 +17,12 @@ export async function memberAgreementResponse(request: Request, id?: string) {
       const agreement = await readAgreement(id, auth, await getMemberProfile(auth));
       if (view === "review" && agreement.status === "draft" && agreement.senderId === auth.memberId) {
         const typed = agreement.signers.filter((signer) => !signer.memberId);
-        const matches = await findWorkspaceMembersByEmail(auth, typed.map(({ email }) => normalizeEmail(email)));
-        for (const signer of typed) signer.isOrgMember = matches.has(normalizeEmail(signer.email));
+        // This lookup only informs the wording. Send resolves membership independently.
+        const matches = await findWorkspaceMembersByEmail(auth, typed.map(({ email }) => normalizeEmail(email)))
+          .catch(() => null);
+        if (matches) {
+          for (const signer of typed) signer.isOrgMember = matches.has(normalizeEmail(signer.email));
+        }
       }
       return Response.json(agreement, { headers });
     }

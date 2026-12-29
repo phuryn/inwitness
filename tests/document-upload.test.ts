@@ -8,6 +8,9 @@ import { POST as issue } from "@/app/api/documents/route";
 import { POST as finalize } from "@/app/api/documents/finalize/route";
 import { POST as library } from "@/app/api/library/route";
 import type { VerifiedMemberAuth } from "@/lib/auth/session";
+import { sendPracticeAgreement } from "@/lib/data/real/agreements";
+import { withPreparationSlot, withRenderPreparationSlot } from "@/lib/data/real/upload-capacity";
+import * as checker from "@/lib/pdf/prepare-upload";
 import { sha256 } from "@/lib/data/real/documents";
 import { sweepAbandonedUploads, sweepExpiredDocumentRenders } from "@/lib/data/real/erasure";
 import { MAX_UPLOAD_BYTES, readUpload } from "@/lib/data/real/upload-body";
@@ -34,7 +37,7 @@ vi.mock("@/lib/supabase/server", () => ({
           in: (key: string, ids: string[]) => removeRenderRows(column, at, key, ids),
         }) }),
       };
-      const read = { eq: () => read, maybeSingle: find };
+      const read = { eq: () => read, or: () => read, order: () => read, limit: () => read, maybeSingle: find };
       return { select: () => read, insert };
     },
     storage: { from: () => storage },
@@ -404,7 +407,58 @@ it.each(["exact", "short", "missing", "invalid"])("keeps frozen bytes and SHA-25
   }
 });
 
-it("shares three preparation slots across staged, Library and direct uploads", async () => {
+it("checks the practice file once across workspaces and writes separate documents", async () => {
+  const check = vi.spyOn(checker, "prepareUploadedPdf");
+  const stop = new Error("stop at document insert");
+  insert.mockImplementation(() => { throw stop; });
+  const profile = { member: { emailVerified: true } } as Parameters<typeof sendPracticeAgreement>[1];
+  await Promise.all(["a", "b"].map((workspace) =>
+    expect(sendPracticeAgreement(actor(workspace), profile, new Headers())).rejects.toBe(stop)));
+  expect(check).toHaveBeenCalledOnce();
+  const rows = insert.mock.calls.map(([row]) => row);
+  expect(rows.map((row) => row.workspace_id).sort()).toEqual(["a", "b"]);
+  expect(rows[0].id).not.toBe(rows[1].id);
+  expect(rows[0].sha256).toBe(rows[1].sha256);
+  expect(storage.upload).toHaveBeenCalledTimes(4);
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+it.each(["idle", "overall"])("cancels the upload at the %s deadline even if cancellation stalls", async (mode) => {
+  vi.useFakeTimers();
+  let end!: () => void;
+  let result: Promise<Response> | undefined;
+  try {
+    let push!: () => void;
+    const cancel = vi.fn(() => new Promise<void>(() => {}));
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        push = () => controller.enqueue(Uint8Array.of(1));
+        end = () => { if (!cancel.mock.calls.length) controller.error(new Error("test ended")); };
+      }, cancel,
+    });
+    result = issue(new Request(site + "/api/documents", {
+      method: "POST", headers: { origin: site, "x-inwitness-workspace": workspaceId, "x-inwitness-filename": "agreement.pdf" },
+      body: stream, duplex: "half",
+    } as RequestInit));
+    for (let i = 0; i < (mode === "idle" ? 0 : 11); i++) {
+      await vi.advanceTimersByTimeAsync(20_000);
+      push();
+    }
+    await vi.advanceTimersByTimeAsync(mode === "idle" ? 29_999 : 19_999);
+    expect(cancel).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect((await result).status).toBe(429);
+    expect(stream.locked).toBe(false);
+    expect(rpc.mock.calls.map(([, args]) => args.p_upload_id)).toEqual([null]);
+  } finally {
+    vi.useRealTimers();
+    end();
+    await result;
+  }
+});
+
+it("leaves preparation slots free while staged, Library and direct uploads read bytes", async () => {
   const pdf = await PDFDocument.create();
   pdf.addPage();
   const bytes = new Uint8Array(await pdf.save());
@@ -436,51 +490,44 @@ it("shares three preparation slots across staged, Library and direct uploads", a
     body: body(), duplex: "half",
   } as RequestInit);
   const active = [finalize(control({ ticket })), library(libraryRequest), direct("workspace-c")];
-  let queued: Promise<Response> | undefined;
+  const render = vi.fn(async () => {});
   try {
     await vi.advanceTimersByTimeAsync(0);
-    queued = direct("workspace-d");
-    await vi.advanceTimersByTimeAsync(19_999);
     expect(readStarted).toHaveBeenCalledTimes(3);
-    await vi.advanceTimersByTimeAsync(1);
-    const busy = await queued;
-    expect(busy.status).toBe(429);
-    expect(await busy.json()).toMatchObject({ error: busyMessage });
+    const rendering = withRenderPreparationSlot(render);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(render).toHaveBeenCalledOnce();
+    await rendering;
   } finally {
     release.resolve();
-    await Promise.all([...active, queued]);
+    await Promise.all(active);
     vi.useRealTimers();
   }
-  expect((await direct("workspace-d")).status).toBe(201);
+  for (const result of await Promise.all(active)) expect(result.status).toBe(201);
 });
 
-it("prepares one PDF at a time for each workspace, so one workspace can't hold every slot", async () => {
-  const bytes = await pageFixture("ordinary");
+it("shares three slots, with only one preparation per workspace and a 20 second wait", async () => {
+  vi.useFakeTimers();
   const release = Promise.withResolvers<void>();
   const started: string[] = [];
-  const upload = (workspace: string) => issue(new Request(site + "/api/documents", {
-    method: "POST", headers: { origin: site, "x-inwitness-workspace": workspace, "x-inwitness-filename": "agreement.pdf" },
-    body: new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        started.push(workspace);
-        await release.promise;
-        controller.enqueue(bytes);
-        controller.close();
-      },
-    }, { highWaterMark: 0 }),
-    duplex: "half",
-  } as RequestInit));
-  const busy = ["workspace-a", "workspace-a", "workspace-a"].map(upload);
-  const others = ["workspace-b", "workspace-c"].map(upload);
+  const hold = (workspace: string) => withPreparationSlot(async () => {
+    started.push(workspace);
+    await release.promise;
+  }, workspace);
+  const active = ["a", "a", "b", "c"].map(hold);
   try {
-    await vi.waitFor(() => expect(started).toHaveLength(3));
-    expect(started).toEqual(["workspace-a", "workspace-b", "workspace-c"]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(started).toEqual(["a", "b", "c"]);
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(started).toHaveLength(3);
+    const refusal = expect(active[1]).rejects.toThrow(busyMessage);
+    await vi.advanceTimersByTimeAsync(1);
+    await refusal;
   } finally {
     release.resolve();
-    await Promise.all([...busy, ...others]);
+    await Promise.allSettled(active);
+    vi.useRealTimers();
   }
-  for (const response of await Promise.all([...busy, ...others])) expect(response.status).toBe(201);
-  expect(started).toHaveLength(5);
 });
 
 async function stageWord() {
@@ -507,7 +554,7 @@ it("holds a Word conversion at the workspace limit and leaves the staged file fo
   expect(storage.upload).not.toHaveBeenCalled();
 });
 
-it("shares the two Word conversion slots across concurrent finalizations", async () => {
+it("serializes Word conversions in one workspace without consuming extra starts", async () => {
   vi.stubEnv("GOTENBERG_URL", converterUrl);
   vi.stubEnv("GOTENBERG_USERNAME", "fixture-user");
   vi.stubEnv("GOTENBERG_PASSWORD", "fixture-password");
@@ -524,17 +571,28 @@ it("shares the two Word conversion slots across concurrent finalizations", async
   rpc.mockImplementation(async (_name, args) => args.p_conversion_slot > 2
     ? { data: null, error: { code: "PT429", message: "word_conversion_limit" } } : success(null));
   const grants = await Promise.all(Array.from({ length: 3 }, () => issued(original.byteLength, wordName)));
-  const inFlight = grants.slice(0, 2).map(({ ticket }) => finalize(control({ ticket })));
+  const inFlight = grants.map(({ ticket }) => finalize(control({ ticket })));
   try {
-    await vi.waitFor(() => expect(converter).toHaveBeenCalledTimes(2));
-    const third = finalize(control({ ticket: grants[2].ticket }));
-    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(5));
-    release.resolve();
-    expect((await third).status).toBe(429);
+    await vi.waitFor(() => expect(converter).toHaveBeenCalled());
+    expect(converter).toHaveBeenCalledOnce();
   } finally {
     release.resolve();
-    expect((await Promise.all(inFlight)).map(({ status }) => status)).toEqual([201, 201]);
+    await Promise.all(inFlight);
   }
+  expect((await Promise.all(inFlight)).map(({ status }) => status)).toEqual([201, 201, 201]);
+  expect(rpc.mock.calls.map(([, args]) => args.p_conversion_slot)).toEqual([0, 0, 0, 1, 1, 1]);
+});
+
+it.each(["huge-image", "broken-font", "bad-image"] as const)("checks converted Word output like uploaded PDFs (%s)", async (kind) => {
+  const bytes = await pageFixture(kind);
+  const pdf = await issue(rawPdf(bytes));
+  expect(pdf.status).toBe(400);
+  const { ticket } = await stageWord();
+  request.mockResolvedValueOnce(new Response(bytes));
+  const result = await finalize(control({ ticket }));
+  expect(result.status).toBe(400);
+  expect(await result.json()).toEqual(await pdf.json());
+  expect(storage.upload).not.toHaveBeenCalled();
 });
 
 function assertConverterRequest() {

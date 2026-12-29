@@ -12,7 +12,7 @@ const pdfCheckFiles = [
   "./node_modules/pako/**/*.{js,json}",
   "./node_modules/pdfjs-dist/package.json", "./node_modules/pdfjs-dist/legacy/build/{pdf,pdf.worker}.mjs",
   "./node_modules/pdfjs-dist/cmaps/*.bcmap", "./node_modules/pdfjs-dist/standard_fonts/*",
-  "./node_modules/pdfjs-dist/wasm/{jbig2,openjpeg,qcms_bg}.wasm",
+  "./node_modules/pdfjs-dist/wasm/{jbig2,openjpeg}_nowasm_fallback.js",
 ];
 
 /**
@@ -62,20 +62,13 @@ const nextConfig: NextConfig = {
             : []),
         ],
       },
-      {
-        source: "/download/:path*",
+      ...["/sign/:path*", "/download/:path*", "/report/:path*"].map((source) => ({
+        source,
         headers: [
           { key: "Referrer-Policy", value: "no-referrer" },
           { key: "Cache-Control", value: "private, no-store" },
         ],
-      },
-      {
-        source: "/report/:path*",
-        headers: [
-          { key: "Referrer-Policy", value: "no-referrer" },
-          { key: "Cache-Control", value: "private, no-store" },
-        ],
-      },
+      })),
     ];
   },
 };

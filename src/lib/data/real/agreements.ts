@@ -1,8 +1,6 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { after } from "next/server";
 import { PDFDocument } from "pdf-lib";
 import { joinNames, t } from "@/i18n";
@@ -27,7 +25,7 @@ import { MAX_PDF_PAGES } from "@/lib/pdf/freeze";
 import { validateFieldTextForPdf } from "@/lib/pdf/fit";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { AgreementRow, EventRow, LibraryDocumentRow, McpDocumentRenderRow, PdfTemplateRow, TemplateRow } from "@/lib/supabase/types";
-import { admitUpload, copyFrozenDocument, copyPreparedDocumentFiles, DOCUMENT_BUCKET, documentView, fetchFrozenDocument, requireMemberDocument, saveUploadedDocument, stagedPath, verifyDocumentFingerprint } from "./documents";
+import { admitUpload, copyFrozenDocument, copyPreparedDocumentFiles, DOCUMENT_BUCKET, documentView, fetchFrozenDocument, requireMemberDocument, savePracticeDocument, stagedPath, verifyDocumentFingerprint } from "./documents";
 import {
   checkDraftAssignments, draftSchema, roleAssignmentMessage, sendDraftProblem, signerCorrectionInput,
   signerIdentityFieldFits, unknownFieldRole, type DraftProblem, type ParsedDraft,
@@ -353,7 +351,8 @@ export async function listMemberAgreements(
       view === "everyone" ? db.from("agreement_events").select("agreement_id, actor_member_id")
         .eq("workspace_id", scope).in("agreement_id", batch.map((row) => row.id)).eq("kind", "sent")
         : { data: [], error: null },
-      readListOpens(scope, batch.filter((row) => row.sender_id === auth.memberId && currentStatus(row) === "waiting").map((row) => row.id)),
+      view === "library" ? null : readListOpens(scope, batch
+        .filter((row) => row.sender_id === auth.memberId && currentStatus(row) === "waiting").map((row) => row.id)),
     ]);
     for (const result of [docs, signers, copies, closures, companyFields, sentEvents]) checkDb(result.error);
     const sentBy = new Map(sentEvents.data?.map((event) => [event.agreement_id, event.actor_member_id]));
@@ -367,7 +366,7 @@ export async function listMemberAgreements(
       const people = await Promise.all((signers.data ?? []).filter((item) => item.agreement_id === row.id)
         .map(async (signer) => {
           const memberId = signerIdentityMemberId(signer);
-          return signerView(signer, memberId ? await memberFor(memberId) : undefined, opens.get(row.id));
+          return signerView(signer, memberId ? await memberFor(memberId) : undefined, opens?.get(row.id));
         }));
       const agreement = agreementView(row, documentView(doc), sender,
         people,
@@ -1002,8 +1001,7 @@ export async function sendPracticeAgreement(auth: VerifiedMemberAuth, profile: M
     if (invitation.data) return hydrateAgreement(existing.data, member);
   }
   await assertSendingNotPaused(auth.workspaceId);
-  const file = await readFile(join(process.cwd(), "public", "samples", "sample-practice-agreement.pdf"));
-  const document = await saveUploadedDocument(auth, t("b2.sampleFileName"), new Uint8Array(file));
+  const document = await savePracticeDocument(auth);
   const signer = selfSigner(member);
   const draft: CreateDraftInput = {
     title: t("b2.sampleTitle"), documentId: document.id, signers: [{ ...signer, initials: member.initials, isOrgMember: true }],

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { PDFDocument } from "pdf-lib";
 import { parse } from "postcss";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { replacementPagesAction, sendAgreementAction, startMarkdownTemplateDraftAction, startTemplateDraftAction } from "@/app/actions/agreements";
+import { updateSenderValuesAction, replacementPagesAction, sendAgreementAction, startMarkdownTemplateDraftAction, startTemplateDraftAction } from "@/app/actions/agreements";
 import { CorrectSignerDialog } from "@/components/agreements/CorrectSignerDialog";
 import { AgreementDetailView } from "@/components/agreements/AgreementDetailView";
 import { TemplateFieldEditor } from "@/components/templates/TemplateFieldEditor";
@@ -25,7 +25,7 @@ let currentSearchParams = new URLSearchParams();
 
 vi.mock("@/app/actions/agreements", async (original) => ({
   ...await original<typeof import("@/app/actions/agreements")>(),
-  replacementPagesAction: vi.fn(), sendAgreementAction: vi.fn(),
+  updateSenderValuesAction: vi.fn(), replacementPagesAction: vi.fn(), sendAgreementAction: vi.fn(),
   startMarkdownTemplateDraftAction: vi.fn(), startTemplateDraftAction: vi.fn(),
 }));
 
@@ -1037,6 +1037,29 @@ describe("Stage A2 sender flow", () => {
     const sent = await store.agreements.sendAgreement(draft.id);
     const sentEvent = sent.events.find((e) => e.kind === "sent");
     expect(sentEvent?.detail).toBe("Sent to Sofia Lindqvist");
+  });
+
+  it("keeps the resolved colleague on Review after Change values saves a plain draft", async () => {
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const document = await store.agreements.createSampleDocument!("fernhill");
+    const draft = await store.agreements.createDraft({ title: "Test", documentId: document.id });
+    const signer = { id: "reader", name: "Reader", email: "reader@example.test", initials: "R", colorSlot: 2 as const, status: "waiting" as const };
+    const field = { id: "rate", label: "Rate", rect: { page: 1, x: 10, y: 10, width: 100, height: 20 } };
+    currentSearchParams = new URLSearchParams({ draft: draft.id });
+    vi.spyOn(store.agreements, "getAgreement").mockResolvedValue({
+      ...draft, revision: 1, signers: [{ ...signer, isOrgMember: true }], senderValues: [{ ...field, value: "100" }],
+    });
+    vi.mocked(updateSenderValuesAction).mockResolvedValueOnce({ ok: true, data: {
+      ...draft, revision: 2, signers: [{ ...signer, isOrgMember: false }], senderValues: [{ ...field, value: "200" }],
+    } });
+    render(<DataProvider store={store}><ReviewAndSendStep /></DataProvider>);
+    expect(await screen.findByText("Signs with a workspace account")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Change values" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Change values" }));
+    fireEvent.change(dialog.getByLabelText("Rate"), { target: { value: "200" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Save draft" }));
+    expect(await screen.findByText("200")).toBeVisible();
+    expect(screen.getByText("Signs with a workspace account")).toBeVisible();
   });
 
   it("explains phone signing when only a workspace colleague is invited", async () => {

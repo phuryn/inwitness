@@ -34,3 +34,12 @@ it("checks typed addresses only for Review and returns membership without Clerk 
   expect(lookup).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ clerkOrgId: "org" }),
     ["director@example.test", "outside@example.test"]);
 });
+
+it("keeps the existing draft flags if the Review membership lookup fails", async () => {
+  lookup.mockRejectedValueOnce(new Error("Unavailable"));
+  const response = await memberAgreementResponse(new Request("https://example.test/agreements/draft?view=review"), "draft");
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ status: "draft", signers: [
+    { isOrgMember: true }, { isOrgMember: false }, { isOrgMember: false },
+  ] });
+});

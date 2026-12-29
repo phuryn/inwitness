@@ -81,8 +81,8 @@ async function withSlot<T>(prepare: () => Promise<T>, render: boolean, checkingW
   }
 }
 
-/** Name the workspace when preparing a PDF that will be checked. Each workspace prepares one at a time. */
-export function withPreparationSlot<T>(prepare: () => Promise<T>, checkingWorkspace?: string): Promise<T> {
+/** A workspace prepares one upload at a time, including Word conversion. */
+export function withPreparationSlot<T>(prepare: () => Promise<T>, checkingWorkspace: string): Promise<T> {
   return withSlot(prepare, false, checkingWorkspace);
 }
 

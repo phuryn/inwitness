@@ -1,3 +1,4 @@
+import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
@@ -10,6 +11,8 @@ export function pdfJsServerOptions() {
     useWorkerFetch: false,
     cMapUrl: join(assets, "cmaps") + "/",
     standardFontDataUrl: join(assets, "standard_fonts") + "/",
-    wasmUrl: join(assets, "wasm") + "/",
+    useWasm: false,
+    // PDF.js dynamically imports the JavaScript decoders from this URL.
+    wasmUrl: pathToFileURL(join(assets, "wasm") + "/").href,
   };
 }

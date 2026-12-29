@@ -28,3 +28,13 @@ it.each(["production", "development"])("only sends the one-year HSTS policy in p
     expect(hsts).toEqual(mode === "production" ? [{ key: "Strict-Transport-Security", value: "max-age=31536000" }] : []);
   } finally { vi.unstubAllEnvs(); }
 });
+
+it("sends no referrer and forbids caching for all personal link routes", async () => {
+  const rules = await nextConfig.headers!();
+  for (const source of ["/sign/:path*", "/report/:path*", "/download/:path*"]) {
+    expect(rules.find((rule) => rule.source === source)?.headers).toEqual(expect.arrayContaining([
+      { key: "Referrer-Policy", value: "no-referrer" },
+      { key: "Cache-Control", value: "private, no-store" },
+    ]));
+  }
+});

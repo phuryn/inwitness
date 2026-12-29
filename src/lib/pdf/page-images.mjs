@@ -8,3 +8,16 @@ export function imageFailed(image, ImageKind) {
     : Math.ceil(width / 8);
   return !data || data.byteLength < rowBytes * height;
 }
+
+/** Small images are stored directly in the page or a tiling pattern's operator list. */
+export function* inlineImages({ fnArray, argsArray }, OPS) {
+  for (let index = 0; index < fnArray.length; index++) {
+    const op = fnArray[index];
+    const args = argsArray[index];
+    if (op === OPS.paintInlineImageXObject || op === OPS.paintInlineImageXObjectGroup) {
+      yield args[0];
+    } else if ((op === OPS.setFillColorN || op === OPS.setStrokeColorN) && args[0] === "TilingPattern") {
+      yield* inlineImages(args[2], OPS);
+    }
+  }
+}

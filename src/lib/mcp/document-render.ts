@@ -219,7 +219,7 @@ async function renderForWorkspace(
       `preview_pages includes page ${invalid}. This agreement has ${pageCount} pages.`);
   };
   const readStored = async (row: McpDocumentRenderRow) => {
-    if (pages === undefined) return { row, previews: [] };
+    if (pages === undefined || pages === 0 || (Array.isArray(pages) && !pages.length)) return { row, previews: [] };
     const invalid = pageIssue(row.page_count);
     if (invalid) return { issues: [invalid] };
     const pdf = await readRenderPdf(row);

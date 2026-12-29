@@ -1373,6 +1373,16 @@ it("returns app refusals in tool results, keeps retry headers, and never logs ca
   expect(JSON.stringify(mocks.log.mock.calls)).not.toMatch(/signer@example|private|user_example|workspace|https:/);
 });
 
+it("reuses a cached render without downloading it when preview_pages is empty", async () => {
+  await seedRenderer();
+  const render = () => call("render_document", { source, preview_pages: [] });
+  const first = (await render()).result;
+  expect(first.structuredContent.render_id).toBeDefined();
+  expect(first.content).toHaveLength(1);
+  expect((await render()).result).toEqual(first);
+  expect(mocks.signedUrl).not.toHaveBeenCalled();
+});
+
 it("returns the checked signing PDF report and PNGs and reuses the same render for selected pages", async () => {
   const chromium = await seedRenderer();
   const { result } = await call("render_document", { source });
@@ -1543,7 +1553,7 @@ it("leaves the third preparation slot for an upload and briefly waits for a rend
     });
     await checkedThird.promise;
     const prepareUpload = vi.fn(async () => {});
-    upload = withPreparationSlot(prepareUpload);
+    upload = withPreparationSlot(prepareUpload, "upload");
     await vi.advanceTimersByTimeAsync(999);
     expect(prepareUpload).toHaveBeenCalledTimes(1);
     expect(chromium).toHaveBeenCalledTimes(2);
@@ -1572,7 +1582,7 @@ it("releases the render preparation slot before storing the PDF", async () => {
   let uploads: Promise<void>[] = [];
   try {
     await storing.promise;
-    uploads = Array.from({ length: 3 }, () => withPreparationSlot(prepareUpload));
+    uploads = Array.from({ length: 3 }, (_, i) => withPreparationSlot(prepareUpload, `upload-${i}`));
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(prepareUpload).toHaveBeenCalledTimes(3);
   } finally {

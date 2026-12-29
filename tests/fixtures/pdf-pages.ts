@@ -3,6 +3,7 @@ import { PDFDocument, PDFName, PDFString } from "pdf-lib";
 
 export type PageFixture =
   | "scan" | "inline-scan" | "cjk" | "missing-font" | "broken" | "ordinary"
+  | "inline-in-pattern" | "dummy-shading" | "unsupported-filter"
   | "empty-flate" | "short-rgb" | "short-mono" | "invalid-grey"
   // One damaged part the viewer still shows something for.
   | "broken-glyph" | "missing-gstate"
@@ -10,7 +11,7 @@ export type PageFixture =
   | "missing-gstate-then-broken" | "bad-image" | "bad-mask" | "bad-shared-image" | "bad-inline-image" | "bad-colour"
   | "broken-font" | "broken-font-in-pattern" | "unknown-map"
   // A Type3 font whose unused glyph sets a font that can't load.
-  | "odd-type3"
+  | "odd-type3" | "unused-invalid-glyph"
   // An A4 page scanned at 600 dpi in black and white, and a colour page past the pixel limit.
   | "large-scan" | "huge-image"
   // Just past the pixel limit: a mask, and a small image drawn at its attached mask's size.
@@ -99,6 +100,22 @@ export async function pageFixture(kind: PageFixture) {
       ? context.stream(Uint8Array.of(0, 1, 2), { ...dict, Filter: "FlateDecode" })
       : context.flateStream(Buffer.alloc(kind === "short-mono" ? 3 : 53, 0xff), dict);
     content(`q 400 0 0 400 0 0 cm ${page.node.newXObject("Scan", context.register(image))} Do Q`);
+  } else if (kind === "inline-in-pattern") {
+    // Invalid Flate bytes. The forced RGBA conversion can still return a full buffer.
+    const pattern = context.register(context.stream("q 20 0 0 20 0 0 cm BI /W 4 /H 4 /BPC 8 /CS /RGB /F /Fl ID bad\nEI Q", {
+      Type: "Pattern", PatternType: 1, PaintType: 1, TilingType: 1, BBox: [0, 0, 100, 100], XStep: 100, YStep: 100,
+      Resources: {},
+    }));
+    page.node.normalizedEntries().Resources.set(PDFName.of("Pattern"), context.obj({ Stamp: pattern }));
+    content("/Pattern cs /Stamp scn 20 20 300 300 re f");
+  } else if (kind === "dummy-shading") {
+    page.node.normalizedEntries().Resources.set(PDFName.of("Shading"), context.obj({ Fill: { ShadingType: 9 } }));
+    content("/Fill sh");
+  } else if (kind === "unsupported-filter") {
+    const form = context.stream("q Q", {
+      Type: "XObject", Subtype: "Form", BBox: [0, 0, 300, 300], Filter: "UnknownDecode",
+    });
+    content(`${page.node.newXObject("Form", context.register(form))} Do`);
   } else if (kind === "large-scan") {
     const [width, height] = [4960, 7016];
     // The left half is white, the right half black.
@@ -107,7 +124,7 @@ export async function pageFixture(kind: PageFixture) {
       Type: "XObject", Subtype: "Image", Width: width, Height: height, BitsPerComponent: 1, ColorSpace: "DeviceGray",
     });
     content(`q 400 0 0 400 0 0 cm ${page.node.newXObject("Scan", context.register(image))} Do Q`);
-  } else if (kind.startsWith("broken-font") || kind === "odd-type3") {
+  } else if (kind.startsWith("broken-font") || kind === "odd-type3" || kind === "unused-invalid-glyph") {
     page.drawText("Payment terms", { x: 20, y: 350 });
     const file = context.register(context.flateStream(oddGlyphFont(), { Subtype: "Type1C" }));
     // PDF.js can't name this font, so it gives up on it.
@@ -131,7 +148,9 @@ export async function pageFixture(kind: PageFixture) {
         FirstChar: 65, LastChar: 66, Widths: [700, 700], Encoding: { Type: "Encoding", Differences: [65, "a", "b"] },
         CharProcs: {
           a: glyph("700 0 0 0 700 700 d1 0 0 500 500 re f"),
-          b: glyph("700 0 0 0 700 700 d1 BT /Broken 500 Tf (A) Tj ET"),
+          b: kind === "unused-invalid-glyph"
+            ? context.register(context.stream(Uint8Array.of(0, 1, 2), { Filter: "FlateDecode" }))
+            : glyph("700 0 0 0 700 700 d1 BT /Broken 500 Tf (A) Tj ET"),
         },
         Resources: { Font: { Broken: broken } },
       }));

@@ -28,22 +28,38 @@ type Answer =
   | { status: PdfRefusalReason; reason?: string; page?: number }
   | { status: "fault"; error?: string; at?: string[] };
 
+const MAX_HEADER_BYTES = 4096;
+
+function readAnswer(output: Buffer, end: number): Answer | null {
+  if (end < 0 || end > MAX_HEADER_BYTES) return null;
+  try {
+    const answer = JSON.parse(output.toString("utf8", 0, end));
+    if (answer?.status === "ok") return Number.isSafeInteger(answer.pageCount) && answer.pageCount > 0 ? answer : null;
+    if (["unreadable", "pages", "size", "incomplete", "heavy", "fault"].includes(answer?.status)) return answer;
+  } catch {
+    // The memory watcher can interrupt another write. The exit signal decides below.
+  }
+  return null;
+}
+
 /** Freezes an uploaded PDF and checks that the viewer shows every page in full, in a separate process. */
 export async function prepareUploadedPdf(
   raw: Uint8Array, maxBytes: number, limits = UPLOAD_CHECK_LIMITS,
 ): Promise<{ bytes: Uint8Array<ArrayBuffer>; pageCount: number }> {
   const { output, ...exit } = await runCheck(raw, { ...limits, maxBytes });
   const end = output.indexOf("\n");
-  const answer: Answer | null = end < 0 ? null : JSON.parse(output.toString("utf8", 0, end));
-  if (answer?.status === "ok" && exit.code === 0) {
+  const answer = readAnswer(output, end);
+  const bytes = output.length - end - 1;
+  if (answer?.status === "ok" && exit.code === 0 && bytes > 0 && bytes <= maxBytes) {
     return { bytes: new Uint8Array(output.subarray(end + 1)), pageCount: answer.pageCount };
   }
-  if (answer && answer.status !== "ok" && answer.status !== "fault") {
+  if (answer && answer.status !== "ok" && answer.status !== "fault" &&
+      (exit.code === 0 || answer.status === "heavy")) {
     console.warn("PDF upload refused", answer);
     throw new PdfRefusedError(answer.status, answer.reason);
   }
-  // Only the time limit, or a container short of memory, kills the check from outside.
-  if (exit.signal === "SIGKILL") {
+  // An output-limit kill is our own protocol fault. Time and memory kills are refusals.
+  if (exit.signal === "SIGKILL" && !exit.error) {
     console.warn("PDF upload refused", { status: "heavy", reason: "killed" });
     throw new PdfRefusedError("heavy");
   }
@@ -64,11 +80,24 @@ function runCheck(raw: Uint8Array, { timeoutMs, ...limits }: typeof UPLOAD_CHECK
       env: { NODE_ENV: process.env.NODE_ENV, ...(process.env.SystemRoot && { SystemRoot: process.env.SystemRoot }) },
     });
     const chunks: Buffer[] = [];
-    check.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+    const maxOutput = limits.maxBytes + MAX_HEADER_BYTES + 1;
+    let size = 0;
+    check.stdout.on("data", (chunk: Buffer) => {
+      if (size > maxOutput) return;
+      size += chunk.length;
+      if (size > maxOutput) {
+        chunks.length = 0;
+        check.kill("SIGKILL");
+      } else {
+        chunks.push(chunk);
+      }
+    });
     check.stdin.on("error", () => { /* The check can answer or be stopped before it reads everything. */ });
     check.on("error", (error: NodeJS.ErrnoException) =>
       resolve({ output: Buffer.alloc(0), code: null, signal: null, error: error.code }));
-    check.on("close", (code, signal) => resolve({ output: Buffer.concat(chunks), code, signal }));
+    check.on("close", (code, signal) => resolve({
+      output: Buffer.concat(chunks), code, signal, ...(size > maxOutput && { error: "output_limit" }),
+    }));
     check.stdin.end(raw);
   });
 }
