@@ -133,7 +133,7 @@ export function evidenceEventText(event: EvidenceEvent) {
         agreement_voided: "closure.voidEmailSent",
         signing_reminder: "schedule.eventReminded",
         agreement_expired: "evidence.emailSent",
-        invitation_bounced: "evidence.emailSent",
+        invitation_bounced: "evidence.bounceNoticeSent",
       } as const;
       return t(label[kind], { name: recipient.name });
     }

@@ -15,7 +15,7 @@ export function SigningClosedNotice({ closure = { status: "completed" } }: {
   const viewerTimeZone = useSyncExternalStore<string | undefined>(subscribeToTimeZone, browserTimeZone, serverTimeZone);
   const copy = signingClosureCopy({ ...closure, timeZone: closure.timeZone ?? viewerTimeZone });
   return (
-    <SignerFrame title={closure.title}>
+    <SignerFrame title={closure.title} senderName={closure.senderName} organization={closure.organization}>
       <main className="hb-done">
         <span className="hb-sign-status-icon" data-state={closure.status === "expired" ? "warn"
           : closure.status === "completed" ? undefined : "bad"} aria-hidden="true">

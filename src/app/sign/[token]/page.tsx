@@ -4,6 +4,7 @@ import { SigningClosedNotice } from "@/components/signing/SigningClosedNotice";
 import { SigningTurnNotice } from "@/components/signing/SigningTurnNotice";
 import { SigningExperience } from "@/components/signing/SigningExperience";
 import { requireSigner } from "@/lib/auth/guards";
+import { closedSigningNotice } from "@/lib/data/real/agreement-closure";
 import { AgreementClosedError, AuthzError } from "@/lib/auth/errors";
 import { t } from "@/i18n";
 import { readSigning, SigningTurnError } from "@/lib/data/real/signing";
@@ -21,7 +22,7 @@ export default async function SignAgreementPage({ params }: { params: Promise<{ 
     session = await readSigning(await requireSigner(token));
   } catch (error) {
     if (error instanceof SigningTurnError) return <SigningTurnNotice {...error.details} />;
-    if (error instanceof AgreementClosedError) return <SigningClosedNotice closure={error.closure} />;
+    if (error instanceof AgreementClosedError) return <SigningClosedNotice closure={await closedSigningNotice(error)} />;
     if (error instanceof AuthzError) notFound();
     throw error;
   }

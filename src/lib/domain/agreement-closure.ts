@@ -1,6 +1,6 @@
 import { formatDateTime, t } from "@/i18n";
 import { EVIDENCE_TIME_ZONE } from "@/lib/data/agreement-evidence";
-import type { AgreementStatus, DraftFieldInput } from "@/lib/data/types";
+import type { AgreementStatus, DraftFieldInput, SigningHeaderDetails } from "@/lib/data/types";
 import type { PdfPageSize } from "@/lib/pdf/geometry";
 
 export const MAX_CLOSURE_REASON_LENGTH = 500;
@@ -14,9 +14,8 @@ export function closureReason(value: unknown) {
 }
 
 export type ClosedAgreementStatus = "completed" | "declined" | "voided" | "expired";
-export type SigningClosure = {
+export type SigningClosure = Partial<SigningHeaderDetails> & {
   status: ClosedAgreementStatus | "replaced";
-  title?: string;
   closedByName?: string;
   expiredAt?: string;
   timeZone?: string;

@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { PDFDocument } from "pdf-lib";
 import { beforeEach, expect, it, vi } from "vitest";
 import { MAX_UPLOAD_BYTES } from "@/lib/data/real/upload-body";
 import { freezePdfDocument } from "@/lib/pdf/freeze";
@@ -17,12 +18,15 @@ const refusal = (raw: Uint8Array, limits = UPLOAD_CHECK_LIMITS) =>
 
 it("returns the same frozen PDF the app used to prepare itself", async () => {
   const raw = await pageFixture("scan");
-  vi.useFakeTimers({ toFake: ["Date"] });
-  const { bytes, pageCount } = await freezePdfDocument(raw).finally(() => vi.useRealTimers());
   const prepared = await prepareUploadedPdf(raw, MAX_UPLOAD_BYTES);
+  // The worker has its own clock. Replay its creation time for both metadata dates.
+  const pdf = await PDFDocument.load(prepared.bytes, { updateMetadata: false });
+  const created = pdf.getCreationDate();
+  expect(created).toBeDefined();
+  vi.useFakeTimers({ toFake: ["Date"], now: created });
+  const { bytes, pageCount } = await freezePdfDocument(raw).finally(() => vi.useRealTimers());
   expect(prepared.pageCount).toBe(pageCount);
-  // Only the dates differ. They are compressed with the other metadata, so the length can move by a byte.
-  expect(Math.abs(prepared.bytes.byteLength - bytes.byteLength)).toBeLessThanOrEqual(16);
+  expect(prepared.bytes).toEqual(bytes);
 });
 
 it.each(["broken-glyph", "missing-gstate", "missing-font", "odd-type3", "large-scan", "inline-scan"] as const)("accepts a page the viewer still shows (%s)", async (kind) => {

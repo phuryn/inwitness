@@ -358,6 +358,7 @@ export const en = {
   "guides.send.fileLimits":
     "You can upload a file up to {maxUploadMb} MB. The PDF that goes out for signature can have up to {maxPdfPages} pages. Uploads and document copies share your organization’s daily upload and storage limits. If preparation is busy, Inwitness retries before asking you to try again.",
   "guides.pdfIncomplete": "If the upload fails because parts of the PDF may not display, export the document again or print it to PDF. Upload the new file.",
+  "guides.pdfImageTooLarge": "If an image in the PDF is too large, scan or save it at a lower resolution, then upload the new file.",
   "guides.send.deleteDraft": "To discard a saved draft, open it and choose {deleteDraft}. Confirm to delete its file and placed fields permanently, or choose {keepEditing} to return to the draft.",
   "guides.send.people": "Add the people who need to sign",
   "guides.send.addPeople":
@@ -912,6 +913,7 @@ export const en = {
   "evidence.safari": "Safari",
   "evidence.sent": "{name} sent the agreement",
   "evidence.emailSent": "Email sent",
+  "evidence.bounceNoticeSent": "Email sent to {name} about a bounced signing invitation",
   "evidence.signedNoticeSent": "Signing update sent to {name}",
   "evidence.completionEmailSent": "Completion email sent to {name}",
   "evidence.fieldFilled": "{name} filled 1 field",
@@ -1475,7 +1477,7 @@ export const en = {
   "landing.nav.faq": "FAQ",
   "landing.hero.subtitle": "Send PDFs and Word documents for signature. Get a sealed signed PDF and certificate when everyone finishes.",
   "landing.hero.allowance": "Free for your whole organization. No credit card.",
-  "landing.hero.allowanceWithLimits": "Free for your whole organization: {monthly} agreements a month, {daily} a day. No credit card.",
+  "landing.hero.allowanceWithLimits": "Free for your whole organization: {monthly} agreements a month, {daily} a day by default. No credit card.",
   "landing.hero.google": "Inwitness uses your Google account only to let you sign in.",
   "landing.hero.primaryCta": "Start free",
   "landing.hero.secondaryCta": "Try signing a sample",
@@ -1602,7 +1604,7 @@ export const en = {
   "landing.law.formal.third": "Documents subject to written-form rules",
   "landing.pricing.heading": "Free for your whole organization",
   "landing.pricing.price": "$0",
-  "landing.pricing.limits": "{monthly} agreements a month, {daily} a day",
+  "landing.pricing.limits": "{monthly} agreements a month, {daily} a day by default",
   "landing.pricing.shared": "Shared monthly and daily sending allowance",
   "landing.pricing.counting": "Each agreement you send counts once, however many people sign it. Signing what others send you never counts.",
   "landing.pricing.colleagues": "Invite every colleague at no extra cost. No card.",

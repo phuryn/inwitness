@@ -82,7 +82,7 @@ export const guides: readonly Guide[] = [
     slug: "send-an-agreement-for-signature",
     title: "guides.send.title",
     summary: "guides.send.summary",
-    lastModified: "2026-12-28",
+    lastModified: "2026-12-29",
     atGlance: ["guides.send.need", "guides.send.actions", "guides.send.result"],
     pictures: [
       picture("send-upload", "guides.send.upload", 383, "guides.picture.send-upload", stackedColumns, 354),
@@ -91,7 +91,7 @@ export const guides: readonly Guide[] = [
       picture("send-review", "guides.send.review", 378, "guides.picture.send-review", stackedColumns, 539),
     ],
     steps: [
-      { title: "guides.send.upload", paragraphs: ["guides.send.start", "guides.send.uploadFile", "guides.send.fileLimits", "guides.pdfIncomplete", "guides.send.deleteDraft"] },
+      { title: "guides.send.upload", paragraphs: ["guides.send.start", "guides.send.uploadFile", "guides.send.fileLimits", "guides.pdfIncomplete", "guides.pdfImageTooLarge", "guides.send.deleteDraft"] },
       { title: "guides.send.people", paragraphs: ["guides.send.addPeople", "guides.send.addCopies"] },
       { title: "guides.send.fields", paragraphs: ["guides.send.placeFields", "guides.send.reviewNext"] },
       { title: "guides.send.review", paragraphs: ["guides.send.checkAndSend", "review.emailSignersHelp", "guides.send.blocked", "guides.send.afterSending", "guides.send.checkJunk"] },

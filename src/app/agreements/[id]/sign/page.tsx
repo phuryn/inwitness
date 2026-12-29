@@ -8,6 +8,7 @@ import { SigningExperience } from "@/components/signing/SigningExperience";
 import { t } from "@/i18n";
 import { AgreementClosedError, AuthzError } from "@/lib/auth/errors";
 import { requireMemberPage } from "@/lib/auth/require-member";
+import { closedSigningNotice } from "@/lib/data/real/agreement-closure";
 import { readSigning, requireMemberSigner, SigningTurnError } from "@/lib/data/real/signing";
 
 export const metadata: Metadata = {
@@ -24,7 +25,7 @@ export default async function MemberSignAgreementPage({ params }: { params: Prom
     session = await readSigning(await requireMemberSigner(id, ctx.auth));
   } catch (error) {
     if (error instanceof SigningTurnError) return <SigningTurnNotice {...error.details} member />;
-    if (error instanceof AgreementClosedError) return <SigningClosedNotice closure={error.closure} />;
+    if (error instanceof AgreementClosedError) return <SigningClosedNotice closure={await closedSigningNotice(error)} />;
     if (error instanceof AuthzError && error.status === 404) notFound();
     throw error;
   }

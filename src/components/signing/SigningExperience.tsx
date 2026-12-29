@@ -1435,6 +1435,9 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                                   disabled={!pageReady}
                                   data-signer={String(signer.colorSlot)}
                                   aria-pressed={field.type === "checkbox" ? done : undefined}
+                                  onKeyDown={(event) => {
+                                    if (field.type === "checkbox" && event.key === "Enter" && event.repeat) event.preventDefault();
+                                  }}
                                   onClick={() =>
                                     interactWithField(field)
                                   }

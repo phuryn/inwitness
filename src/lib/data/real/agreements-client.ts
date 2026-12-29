@@ -57,8 +57,8 @@ export function createAgreementsRepository(member: Member, notify: () => void): 
       pendingCounts = reading;
       return reading;
     },
-    async getAgreement(id) {
-      const response = await read("/api/agreements/" + encodeURIComponent(id));
+    async getAgreement(id, view) {
+      const response = await read("/api/agreements/" + encodeURIComponent(id) + (view === "review" ? "?view=review" : ""));
       if (response.status === 404) return null;
       if (!response.ok) throw new Error(t("auth.actionFailed"));
       return response.json() as Promise<Agreement>;

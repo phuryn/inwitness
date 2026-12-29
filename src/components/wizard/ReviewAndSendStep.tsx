@@ -62,7 +62,7 @@ export function ReviewAndSendStep() {
     async function load() {
       const [{ member: currentMember }, found] = await Promise.all([
         memberRepo.getCurrentMember(),
-        draftId ? agreementsRepo.getAgreement(draftId) : Promise.resolve(null),
+        draftId ? agreementsRepo.getAgreement(draftId, "review") : Promise.resolve(null),
       ]);
       if (!active) return;
       setMember(currentMember);

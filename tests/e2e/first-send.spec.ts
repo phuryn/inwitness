@@ -932,7 +932,7 @@ test("j-first-send and j-phone: sends, signs and serves one canonical PDF across
     const fieldSaved = unauthenticated.waitForResponse((response) =>
       response.url() === url && Boolean(response.request().headers()["next-action"]));
     try {
-      await unauthenticated.keyboard.press("Space");
+      await unauthenticated.keyboard.down("Enter");
       await expect(unauthenticated.getByRole("button", { name: /Checked/ })).toBeVisible();
       await expect.poll(() => fieldWrites).toEqual(["POST"]);
     } finally {
@@ -941,6 +941,9 @@ test("j-first-send and j-phone: sends, signs and serves one canonical PDF across
     expect((await fieldSaved).ok()).toBe(true);
     await unauthenticated.unroute(url!);
     const checked = unauthenticated.getByRole("button", { name: /Checked/ });
+    await expect(checked).toBeFocused();
+    await unauthenticated.keyboard.down("Enter");
+    await unauthenticated.keyboard.up("Enter");
     await expect(checked).toBeVisible();
     await capture(unauthenticated, "08d-checkbox-checked");
     const adopt = unauthenticated.getByRole("dialog", { name: "Adopt your signature" });
@@ -1339,6 +1342,10 @@ test("j-send-order: a workspace colleague sees Needs my signature only on their 
     await expect(page.getByRole("button", { name: "Text — Bea Tester" })).toBeVisible();
     await page.getByRole("button", { name: "Next: review" }).click();
     await page.waitForURL(/\/agreements\/new\/review\?draft=/);
+    const people = page.getByRole("region", { name: "Who gets what" });
+    await expect(people.getByRole("listitem").filter({ hasText: colleagueEmail }))
+      .toContainText("Signs with a workspace account");
+    await expect(people.getByText("Each invited signer can sign from their email link on a phone or computer. Workspace members sign in.", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Send to Ada Reader" }).click();
     const style = page.getByRole("dialog", { name: "Your signature" });
     await expect(style).toBeVisible();
@@ -2590,6 +2597,7 @@ test("P3 sends a reminder, corrects a bounced signer and expires the agreement a
     await screenshot(page, "bounce-email");
     await page.goto(detailRoute);
     await expect(signer.getByText("Email bounced", { exact: true })).toBeVisible();
+    await expect(page.getByText("Email sent to Bea Tester about a bounced signing invitation", { exact: true })).toBeVisible();
     await screenshot(page, "bounced-signer-row");
     await signer.getByRole("button", { name: "Correct email" }).click();
     const dialog = page.getByRole("dialog", { name: "Correct Sofia Reader" });
@@ -2637,6 +2645,8 @@ test("P3 sends a reminder, corrects a bounced signer and expires the agreement a
     await expiryReceipt.getByRole("link", { name: "View email" }).click();
     await expect(page.frameLocator("iframe").getByText(`${agreementTitle} wasn’t signed by its deadline, ${formatDateTime(expiry, workspaceZone)}, and has expired.`)).toBeVisible();
     await page.goto(detailRoute);
+    await expect(page.getByText(`This agreement expired on ${formatDateTime(expiry, workspaceZone)}`, { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Reminders and deadline" })).toHaveCount(0);
     await page.getByRole("button", { name: "Copy and edit" }).click();
     await expect(page).toHaveURL(/\/agreements\/new\?draft=/);
   } finally {
@@ -2664,6 +2674,8 @@ test("P3 decline records the reason, closes other links, and sends a replacement
     await outside.goto(firstLink!);
     const declineMenu = outside.getByRole("button", { name: "Menu: download PDF, decline, help" });
     await expect(declineMenu).toBeVisible();
+    const byline = outside.getByRole("banner").getByText(/^From Bea Tester/);
+    const senderLine = await byline.innerText();
     const menu = outside.getByRole("menu", { name: "Menu", exact: true });
     await declineMenu.press("Enter");
     // Focus lands on the first enabled item; Download PDF is disabled until the PDF has loaded.
@@ -2690,13 +2702,16 @@ test("P3 decline records the reason, closes other links, and sends a replacement
     await captureClosure(outside, "decline-dialog");
     await dialog.getByRole("button", { name: "Decline", exact: true }).click();
     await expect(outside.getByRole("heading", { name: "Sofia Reader declined this agreement" })).toBeVisible();
+    await expect(byline).toHaveText(senderLine);
     await outside.goto(secondLink!);
     await expect(outside.getByRole("heading", { name: "Sofia Reader declined this agreement" })).toBeVisible();
+    await expect(byline).toHaveText(senderLine);
     await expect(outside.getByText(reason)).toHaveCount(0);
     await captureClosure(outside, "signer-closed");
 
     await page.goto(detailRoute);
     await expect(page.getByText("Declined by Sofia Reader", { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Reminders and deadline" })).toHaveCount(0);
     await expect(page.getByRole("blockquote").filter({ hasText: reason })).toBeVisible();
     await captureClosure(page, "declined-agreement");
     const declined = await mailboxReceipt(page, `Declined: ${agreementTitle}`);
@@ -2791,6 +2806,7 @@ test("P3 void closes the next signer's link and sends no email to the held signe
     await dialog.getByRole("checkbox", { name: "Start a new draft with Copy and edit" }).uncheck();
     await dialog.getByRole("button", { name: "Void agreement" }).click();
     await expect(page.getByText("Voided", { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Reminders and deadline" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "More", exact: true })).toBeFocused();
     await expect(page.getByText(/^Signed /).first()).toBeVisible();
 

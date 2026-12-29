@@ -132,7 +132,7 @@ export async function requireSigner(
   }
   const closure = signingClosure(record.agreementStatus, record.agreement?.title, record.agreement?.closed_by_name,
     record.agreement?.expires_at, Boolean(record.agreement?.completion_event_id));
-  if (closure) throw new AgreementClosedError(closure);
+  if (closure) throw new AgreementClosedError(closure, record.agreement);
   if (record.agreementStatus !== "waiting") {
     throw createNotFoundAuthzError();
   }

@@ -988,8 +988,10 @@ describe("Stage A2 sender flow", () => {
       signers: [{ id: "director", name: "Director", email: "director@example.test", initials: "D", colorSlot: 2, isOrgMember: true }],
     });
     currentSearchParams = new URLSearchParams({ draft: draft.id });
+    const read = vi.spyOn(store.agreements, "getAgreement");
     render(<DataProvider store={store}><ReviewAndSendStep /></DataProvider>);
     const people = within(await screen.findByRole("region", { name: "Who gets what" }));
+    expect(read).toHaveBeenCalledWith(draft.id, "review");
     expect(people.getByText("Signs with a workspace account")).toBeVisible();
     expect(people.getByText("Each invited signer can sign from their email link on a phone or computer. Workspace members sign in.")).toBeVisible();
   });
@@ -1091,6 +1093,18 @@ describe("Stage A2 sender flow", () => {
     fireEvent.change(input, { target: { value: `a${value}` } });
     expect(input).not.toHaveAttribute("aria-invalid");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it.each(["waiting", "declined", "voided", "expired"] as const)("shows the signing schedule only while open (%s)", async (status) => {
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const { member } = await store.member.getCurrentMember();
+    const expiresAt = status === "expired" ? "2026-01-02T11:00:00Z" : "2100-01-02T11:00:00Z";
+    const agreement = { ...(await store.agreements.getAgreement("agr-nordhavn"))!, status, expiresAt, senderId: member.id };
+    render(<DataProvider store={store}><AgreementDetailView agreementId={agreement.id}
+      initial={{ agreement, member, timezone: "UTC" }} /></DataProvider>);
+    expect(screen.getByRole("heading", { name: agreement.title })).toBeVisible();
+    expect(screen.queryAllByRole("region", { name: "Reminders and deadline" })).toHaveLength(status === "waiting" ? 1 : 0);
+    if (status === "expired") expect(screen.getByText(/This agreement expired on 2 Jan 2026, 11:00/)).toBeVisible();
   });
 
   it("shows a waiting member's route and an empty Activity card", async () => {
