@@ -25,7 +25,7 @@ it("returns the same frozen PDF the app used to prepare itself", async () => {
   expect(prepared.bytes.byteLength).toBe(bytes.byteLength);
 });
 
-it.each(["broken-glyph", "missing-gstate", "missing-font", "odd-type3", "large-scan"] as const)("accepts a page the viewer still shows (%s)", async (kind) => {
+it.each(["broken-glyph", "missing-gstate", "missing-font", "odd-type3", "large-scan", "inline-scan"] as const)("accepts a page the viewer still shows (%s)", async (kind) => {
   expect(await refusal(await pageFixture(kind))).toBe("accepted");
   expect(warn).not.toHaveBeenCalled();
 });
@@ -37,6 +37,7 @@ it.each(["huge-image", "huge-mask", "masked-scan"] as const)("refuses an image j
 
 it.each([
   ["bad-image", "image"], ["bad-shared-image", "image"], ["bad-mask", "drawing"], ["bad-inline-image", "image"],
+  ["empty-flate", "image"], ["short-rgb", "image"], ["short-mono", "image"], ["invalid-grey", "image"],
   ["broken-font", "font"], ["broken-font-in-pattern", "font"], ["unknown-map", "font"],
   ["bad-colour", "colour"], ["broken", "drawing"], ["missing-gstate-then-broken", "drawing"],
 ] as const)("refuses a page the viewer would show without its %s", async (kind, reason) => {

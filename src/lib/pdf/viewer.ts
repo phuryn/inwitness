@@ -2,6 +2,7 @@ import "./pdfjs-compat.mjs";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { t } from "@/i18n";
 import { fontFailed, fontsSet } from "./page-fonts.mjs";
+import { imageFailed } from "./page-images.mjs";
 
 type PdfJs = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 let pdfjsModulePromise: Promise<PdfJs> | null = null;
@@ -20,23 +21,18 @@ export async function getPdfJs(): Promise<PdfJs> {
   return pdfjsModulePromise;
 }
 
-// The filters PDF.js hands to a decoder it loads on demand. Image dictionaries
-// are never compressed, so the names can be read from the file as it is.
-const imageDecoders = [
-  { filter: /\/(?:JBIG2Decode|CCITTFaxDecode|CCF)\b/, file: "jbig2_nowasm_fallback.js" },
-  { filter: /\/JPXDecode\b/, file: "openjpeg_nowasm_fallback.js" },
-];
-
 /**
  * PDF.js draws a page without its scan when a decoder can't be downloaded, and only its worker
  * knows. Fetch the decoders this file needs first. The worker then reads them from the cache.
  */
 async function requireImageDecoders(bytes: Uint8Array, directory: string) {
-  const source = new TextDecoder("latin1").decode(bytes);
-  await Promise.all(imageDecoders.filter(({ filter }) => filter.test(source)).map(async ({ file }) => {
+  // Compressed page content can hide an inline fax image. JPEG 2000 can't be inline.
+  const files = ["jbig2_nowasm_fallback.js"];
+  if (/\/JPXDecode\b/.test(new TextDecoder("latin1").decode(bytes))) files.push("openjpeg_nowasm_fallback.js");
+  await Promise.all(files.map(async (file) => {
     const response = await fetch(directory + file).catch(() => null);
     const loaded = response?.ok && await response.arrayBuffer().catch(() => null);
-    if (!loaded) throw new Error(t("pdf.loadError"));
+    if (!loaded || !loaded.byteLength) throw new Error(t("pdf.loadError"));
   }));
 }
 
@@ -68,16 +64,16 @@ export async function loadPdfDocument(
   return task.promise;
 }
 
-const isImage = (id: string) => /(?:^|_)img_/.test(id);
+const isImage = (id: string) => /(?:^|_)(?:img|mask)_/.test(id);
 
 /**
  * PDF.js skips an image it couldn't decode, and text in a font it couldn't load, and reports the page
- * as drawn. The image is left as null and the font as an error message.
+ * as drawn. Check for null images, short buffers when bytes are available, and font errors.
  */
 async function requireImagesAndFonts(page: PDFPageProxy, pdfjs: PdfJs) {
   const failed = (objects: PDFPageProxy["objs"], hasFailed: (id: string, data: unknown) => boolean) =>
     new Set([...objects].flatMap(([id, data]) => hasFailed(id, data) ? [id as string] : []));
-  const emptyImage = (id: string, data: unknown) => data === null && isImage(id);
+  const emptyImage = (id: string, data: unknown) => isImage(id) && imageFailed(data, pdfjs.ImageKind);
   let missing = failed(page.objs, emptyImage).size > 0;
   // Fonts, and images used on several pages, are shared by the document. Ask which of them this page uses.
   const images = failed(page.commonObjs, emptyImage);
@@ -105,6 +101,7 @@ export interface PdfRenderHandle {
 }
 
 const maxCanvasPixels = 16_777_216;
+const pageRenders = new WeakMap<PDFPageProxy, number>();
 
 export function startRenderPdfPageToCanvas(
   doc: PDFDocumentProxy,
@@ -136,17 +133,28 @@ export function startRenderPdfPageToCanvas(
     canvas.style.width = `${viewport.width}px`;
     canvas.style.height = `${viewport.height}px`;
 
-    // AnnotationMode.DISABLE ensures a stranger's PDF forms/widgets/JS links are never painted.
-    const renderTask = page.render({
-      canvas,
-      viewport,
-      annotationMode: pdfjs.AnnotationMode.DISABLE,
-      transform: [canvas.width / viewport.width, 0, 0, canvas.height / viewport.height, 0, 0],
-    });
-    activeTask = renderTask;
-
-    await renderTask.promise;
-    await requireImagesAndFonts(page, pdfjs);
+    // Calling cleanup during another render makes PDF.js clear the objects before
+    // that render's promise resolves. Count through the check, including on cancellation.
+    pageRenders.set(page, (pageRenders.get(page) ?? 0) + 1);
+    try {
+      // AnnotationMode.DISABLE ensures a stranger's PDF forms/widgets/JS links are never painted.
+      activeTask = page.render({
+        canvas,
+        viewport,
+        annotationMode: pdfjs.AnnotationMode.DISABLE,
+        transform: [canvas.width / viewport.width, 0, 0, canvas.height / viewport.height, 0, 0],
+      });
+      await activeTask.promise;
+      await requireImagesAndFonts(page, pdfjs);
+    } finally {
+      activeTask = null;
+      const remaining = pageRenders.get(page)! - 1;
+      if (remaining) pageRenders.set(page, remaining);
+      else {
+        pageRenders.delete(page);
+        page.cleanup();
+      }
+    }
 
     return {
       pageNumber,

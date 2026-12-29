@@ -2,7 +2,8 @@ import { createDeflate } from "node:zlib";
 import { PDFDocument, PDFName, PDFString } from "pdf-lib";
 
 export type PageFixture =
-  | "scan" | "cjk" | "missing-font" | "broken" | "ordinary"
+  | "scan" | "inline-scan" | "cjk" | "missing-font" | "broken" | "ordinary"
+  | "empty-flate" | "short-rgb" | "short-mono" | "invalid-grey"
   // One damaged part the viewer still shows something for.
   | "broken-glyph" | "missing-gstate"
   // One damaged part the viewer leaves off the page.
@@ -68,11 +69,19 @@ export async function pageFixture(kind: PageFixture) {
   function content(operators: string) {
     page.node.addContentStream(context.register(context.stream(operators + "\n")));
   }
-  if (kind === "scan") {
+  if (kind === "scan" || kind === "inline-scan") {
     // CCITT Group 3, 1D. Eight rows of four white (1011) and four black
     // (011) pixels, packed continuously, with no EOL or end block.
     const bits = "1011011".repeat(8);
     const data = Uint8Array.from(bits.match(/.{8}/g)!, (byte) => parseInt(byte, 2));
+    if (kind === "inline-scan") {
+      const operators = Buffer.concat([
+        Buffer.from("q 400 0 0 400 0 0 cm BI /W 8 /H 8 /BPC 1 /CS /G /F /CCF /DP << /K 0 /Columns 8 /Rows 8 /EndOfBlock false >> ID "),
+        data, Buffer.from("\nEI Q\n"),
+      ]);
+      page.node.addContentStream(context.register(context.flateStream(operators)));
+      return new Uint8Array(await pdf.save());
+    }
     const image = context.stream(data, {
       Type: "XObject", Subtype: "Image", Width: 8, Height: 8, BitsPerComponent: 1,
       ColorSpace: "DeviceGray", Filter: "CCITTFaxDecode",
@@ -80,6 +89,16 @@ export async function pageFixture(kind: PageFixture) {
     });
     const name = page.node.newXObject("Scan", context.register(image));
     content(`q 400 0 0 400 0 0 cm ${name} Do Q`);
+  } else if (kind === "empty-flate" || kind === "short-rgb" || kind === "short-mono" || kind === "invalid-grey") {
+    const dict = {
+      Type: "XObject", Subtype: "Image", Width: 9, Height: 2, BitsPerComponent: kind === "short-mono" ? 1 : 8,
+      ColorSpace: kind === "short-mono" || kind === "invalid-grey" ? "DeviceGray" : "DeviceRGB",
+    };
+    // A bad header, or a valid stream one byte short. Each nine-bit row needs two bytes.
+    const image = kind === "empty-flate" || kind === "invalid-grey"
+      ? context.stream(Uint8Array.of(0, 1, 2), { ...dict, Filter: "FlateDecode" })
+      : context.flateStream(Buffer.alloc(kind === "short-mono" ? 3 : 53, 0xff), dict);
+    content(`q 400 0 0 400 0 0 cm ${page.node.newXObject("Scan", context.register(image))} Do Q`);
   } else if (kind === "large-scan") {
     const [width, height] = [4960, 7016];
     // The left half is white, the right half black.

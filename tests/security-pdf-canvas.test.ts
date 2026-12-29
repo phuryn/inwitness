@@ -8,7 +8,7 @@ it.each([[390, 25_000], [1280, 40_000], [0.1, 200_000_000]])(
   "caps a %s × %s page's backing store without changing its layout", async (width, height) => {
     const viewport = { width, height };
     const render = vi.fn(() => ({ promise: Promise.resolve() }));
-    const doc = { getPage: async () => ({ getViewport: () => viewport, render, objs: [], commonObjs: [] }) } as unknown as PDFDocumentProxy;
+    const doc = { getPage: async () => ({ getViewport: () => viewport, render, objs: [], commonObjs: [], cleanup: vi.fn() }) } as unknown as PDFDocumentProxy;
     const canvas = document.createElement("canvas");
     vi.stubGlobal("devicePixelRatio", 2);
     try {

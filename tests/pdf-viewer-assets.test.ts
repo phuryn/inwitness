@@ -3,8 +3,10 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createCanvas } from "@napi-rs/canvas";
+import { ImageKind } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { freezePdfDocument } from "@/lib/pdf/freeze";
+import { imageFailed } from "@/lib/pdf/page-images.mjs";
 import { loadPdfDocument, startRenderPdfPageToCanvas } from "@/lib/pdf/viewer";
 import { pageFixture } from "./fixtures/pdf-pages";
 
@@ -19,7 +21,11 @@ vi.mock("pdfjs-dist/legacy/build/pdf.mjs", async (importOriginal) => {
     ...pdfjs,
     GlobalWorkerOptions: { workerSrc },
     getDocument(options: import("pdfjs-dist/types/src/display/api").DocumentInitParameters) {
-      expect(options).toMatchObject({ useWasm: false, enableXfa: false, useSystemFonts: true, disableWorkerRendering: true });
+      expect(options).toMatchObject({
+        useWasm: false, enableXfa: false, useSystemFonts: true, disableWorkerRendering: true,
+      });
+      // PDF.js needs its browser default to resize scans beyond the device's canvas limit.
+      expect(options.isOffscreenCanvasSupported).toBeUndefined();
       expect(options.stopAtErrors).not.toBe(true);
       expect(options.url).toBeUndefined();
       const local = (url: string | undefined) => {
@@ -39,7 +45,7 @@ vi.mock("pdfjs-dist/legacy/build/pdf.mjs", async (importOriginal) => {
 const asset = vi.fn(async (url: string) => new Response(await readFile(join(process.cwd(), "public", url))));
 beforeEach(() => {
   vi.stubGlobal("window", { requestAnimationFrame: setImmediate, cancelAnimationFrame: clearImmediate });
-  asset.mockClear();
+  asset.mockReset();
   assets.cmaps = undefined;
   vi.stubGlobal("fetch", asset);
 });
@@ -50,10 +56,74 @@ function paint(pdf: Awaited<ReturnType<typeof loadPdfDocument>>, page: number) {
   return startRenderPdfPageToCanvas(pdf, page, canvas, 0.25).promise;
 }
 
-it("reports a page whose image couldn't be decoded instead of showing it blank", async () => {
-  const pdf = await loadPdfDocument(await pageFixture("bad-image"));
+it("checks each pixel format at its last required byte, including row padding", () => {
+  for (const width of [1, 7, 8, 9, 15, 16, 17]) {
+    for (const [kind, bits] of [
+      [ImageKind.GRAYSCALE_1BPP, 1], [undefined, 1], [ImageKind.RGB_24BPP, 24], [ImageKind.RGBA_32BPP, 32],
+    ] as const) {
+      const height = 3;
+      const data = new Uint8Array(Math.ceil(width * bits / 8) * height);
+      expect(imageFailed({ width, height, kind, data }, ImageKind)).toBe(false);
+      expect(imageFailed({ width, height, kind, data: data.subarray(1) }, ImageKind)).toBe(true);
+    }
+  }
+});
+
+it("accepts a worker bitmap without a separate pixel buffer", () => {
+  expect(imageFailed({ width: 8, height: 8, bitmap: { width: 8, height: 8 }, data: null }, ImageKind)).toBe(false);
+});
+
+// Node returns raw image data. A browser bitmap doesn't expose its source buffer.
+it.each(["bad-image", "empty-flate", "short-rgb", "short-mono"] as const)("reports null or short image data in Node (%s)", async (kind) => {
+  const pdf = await loadPdfDocument(await pageFixture(kind));
   try {
     await expect(paint(pdf, 1)).rejects.toThrow("Could not render this PDF page.");
+  } finally {
+    await pdf.loadingTask.destroy();
+  }
+});
+
+it("keeps a failed image until both overlapping renders have checked it", async () => {
+  const pdf = await loadPdfDocument(await pageFixture("bad-image"));
+  try {
+    const page = await pdf.getPage(1);
+    const cleanup = vi.spyOn(page, "cleanup");
+    const render = page.render.bind(page);
+    const resume = Promise.withResolvers<void>();
+    let started = 0;
+    vi.spyOn(page, "render").mockImplementation((options) => {
+      const task = render(options);
+      // Hold the second real PDF.js task while the first finishes. Calling cleanup
+      // now would clear the image just before the second task resolves.
+      if (++started === 2) task.onContinue = (next: () => void) => { void resume.promise.then(next); };
+      return task;
+    });
+    const first = paint(pdf, 1);
+    const second = paint(pdf, 1);
+    await expect(first).rejects.toThrow("Could not render this PDF page.");
+    expect(started).toBe(2);
+    expect.soft(cleanup).not.toHaveBeenCalled();
+    resume.resolve();
+    await expect(second).rejects.toThrow("Could not render this PDF page.");
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect([...page.objs]).toHaveLength(0);
+  } finally {
+    await pdf.loadingTask.destroy();
+  }
+});
+
+it("releases a scan after each draw and decodes it again on zoom", async () => {
+  const pdf = await loadPdfDocument(await pageFixture("scan"));
+  try {
+    const page = await pdf.getPage(1);
+    for (const scale of [0.25, 0.5]) {
+      const canvas = Object.assign(createCanvas(1, 1), { style: {} });
+      await startRenderPdfPageToCanvas(pdf, 1, canvas as unknown as HTMLCanvasElement, scale).promise;
+      const ctx = canvas.getContext("2d");
+      expect(ctx.getImageData(100 * scale, 200 * scale, 1, 1).data[0]).toBe(255);
+      expect(ctx.getImageData(300 * scale, 200 * scale, 1, 1).data[0]).toBe(0);
+      expect([...page.objs]).toHaveLength(0);
+    }
   } finally {
     await pdf.loadingTask.destroy();
   }
@@ -98,7 +168,11 @@ it("reports every page that shares an image it can't decode, and only those", as
   }
 });
 
-it.each([["not found", async () => new Response(null, { status: 404 })], ["offline", async () => { throw new TypeError("Failed to fetch"); }]])(
+it.each([
+  ["not found", async () => new Response(null, { status: 404 })],
+  ["empty", async () => new Response(null)],
+  ["offline", async () => { throw new TypeError("Failed to fetch"); }],
+])(
   "doesn't open a scan when its decoder is %s", async (_state, answer) => {
     asset.mockImplementationOnce(answer);
     await expect(loadPdfDocument(await pageFixture("scan"))).rejects.toThrow("Could not render this PDF page.");
@@ -106,19 +180,35 @@ it.each([["not found", async () => new Response(null, { status: 404 })], ["offli
   },
 );
 
-it("fetches no decoder for a PDF without scans", async () => {
+it("requires the fax decoder even when compressed page content hides the inline filter", async () => {
+  const { bytes } = await freezePdfDocument(await pageFixture("inline-scan"));
+  expect(Buffer.from(bytes).toString("latin1")).not.toMatch(/\/(?:JBIG2Decode|CCITTFaxDecode|CCF)\b/);
+  asset.mockResolvedValueOnce(new Response(null, { status: 404 }));
+  await expect(loadPdfDocument(bytes)).rejects.toThrow("Could not render this PDF page.");
+  expect(asset).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/\/wasm\/jbig2_nowasm_fallback\.js$/));
+});
+
+it("fetches only the fax decoder for a PDF without scans", async () => {
   const pdf = await loadPdfDocument(await pageFixture("ordinary"));
   await expect(paint(pdf, 1)).resolves.toMatchObject({ pageNumber: 1 });
   await pdf.loadingTask.destroy();
-  expect(asset).not.toHaveBeenCalled();
+  expect(asset).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/\/wasm\/jbig2_nowasm_fallback\.js$/));
 });
 
-it.each(["scan", "cjk", "missing-font"] as const)("reads the frozen %s page with viewer assets", async (kind) => {
+it("also checks the JPEG 2000 decoder when the file names its filter", async () => {
+  const bytes = Buffer.concat([await pageFixture("ordinary"), Buffer.from("\n% /JPXDecode\n")]);
+  const pdf = await loadPdfDocument(bytes);
+  await pdf.loadingTask.destroy();
+  expect(asset.mock.calls.map(([url]) => url.split("/").pop()).sort())
+    .toEqual(["jbig2_nowasm_fallback.js", "openjpeg_nowasm_fallback.js"]);
+});
+
+it.each(["scan", "inline-scan", "cjk", "missing-font"] as const)("reads the frozen %s page with viewer assets", async (kind) => {
   const { bytes } = await freezePdfDocument(await pageFixture(kind));
   const pdf = await loadPdfDocument(bytes);
   try {
     const page = await pdf.getPage(1);
-    if (kind === "scan") {
+    if (kind === "scan" || kind === "inline-scan") {
       const canvas = createCanvas(100, 100);
       await page.render({
         canvas: canvas as unknown as HTMLCanvasElement, viewport: page.getViewport({ scale: 0.25 }),

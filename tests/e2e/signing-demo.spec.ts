@@ -43,7 +43,7 @@ async function expectClearLabel(page: Page, field: typeof demoFields.name, label
   }
 }
 
-for (const kind of ["scan", "cjk", "missing-font"] as const) {
+for (const kind of ["scan", "inline-scan", "cjk", "missing-font"] as const) {
   test(`the signing preview paints the ${kind} page before consent`, async ({ page, context }) => {
     const bytes = await pageFixture(kind);
     // Replace only the document. Use the real worker, decoder and font requests.
@@ -67,10 +67,10 @@ for (const kind of ["scan", "cjk", "missing-font"] as const) {
       return { dark, fraction: dark / (width * height) };
     });
     expect(ink.dark).toBeGreaterThan(50);
-    if (kind === "scan") expect(ink.fraction).toBeCloseTo(0.5, 1);
+    if (kind === "scan" || kind === "inline-scan") expect(ink.fraction).toBeCloseTo(0.5, 1);
     const origin = new URL(page.url()).origin;
     expect(assets.every((url) => url.origin === origin && !url.pathname.endsWith(".wasm"))).toBe(true);
-    if (kind === "scan") expect(assets.some((url) => url.pathname.endsWith("/wasm/jbig2_nowasm_fallback.js"))).toBe(true);
+    expect(assets.some((url) => url.pathname.endsWith("/wasm/jbig2_nowasm_fallback.js"))).toBe(true);
     if (kind === "cjk") expect(assets.some((url) => url.pathname.endsWith("/cmaps/UniJIS-UCS2-H.bcmap"))).toBe(true);
   });
 }
@@ -78,6 +78,7 @@ for (const kind of ["scan", "cjk", "missing-font"] as const) {
 for (const { fault, kind, blocked } of [
   { fault: "an image can't be decoded", kind: "bad-image", blocked: undefined },
   { fault: "the scan decoder doesn't load", kind: "scan", blocked: "_nowasm_fallback.js" },
+  { fault: "the decoder for an inline fax doesn't load", kind: "inline-scan", blocked: "jbig2_nowasm_fallback.js" },
   { fault: "a font can't be loaded", kind: "broken-font", blocked: undefined },
   { fault: "a character map doesn't load", kind: "cjk", blocked: ".bcmap" },
 ] as const) {

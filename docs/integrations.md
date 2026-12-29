@@ -75,6 +75,8 @@ The outbox limits Postmark handoff attempts to 20 per external address and 1,000
 
 ### Railway web
 
+Allow about 3 GB of memory for the web service. Up to three PDF checks can run beside the web process, each using up to 768 MB. The Railway plan covers this unless a lower memory limit is set on the service.
+
 The hosted service uses Railway's own edge with the `inwitness.app` custom domain. Cloudflare provides DNS only and proxies no page requests. The reference IaC adds `cloudflared` only when evaluated with `INGRESS=cloudflare-tunnel`.
 
 `.railway/railway.ts` defines `web`, `gotenberg`, and `drain-email` in `us-west2` (development) and `europe-west4-drams3a` (production). Keep Supabase in the same region as each deployment. Production `web` deploys from the `production` branch and development deploys `main`. Variables are managed separately per environment. The web service builds with Railpack using Node `26.13.1`, starts with `npm run start -- -H ::` using Next.js's `PORT` handling, and restarts on failure. [Railway infrastructure as code](https://docs.railway.com/infrastructure-as-code) · [Railpack Node versions](https://railpack.com/languages/node/)

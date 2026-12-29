@@ -59,13 +59,18 @@ const DROPPED = {
   text: /^ensureStateFont:/,
 };
 
-function readWarnings(warnings, page) {
+function readWarnings(warnings, page, hasImage) {
   for (const warning of warnings) {
     // Neither the WebAssembly nor the JavaScript decoder loaded. That's our build, not the file.
     if (warning.startsWith("#getJsInstance:")) throw new Error("Image decoder unavailable");
   }
   for (const warning of warnings) {
     if (warning.startsWith("Image exceeded maximum allowed size")) throw new Refusal("heavy", { reason: "image", page });
+    // Colour conversion can fill a full-size buffer even when the stream is invalid.
+    // The parser doesn't name the object, so only apply this warning on image pages.
+    if (hasImage && /^(?:Invalid stream:|Empty "[^"]+" stream\.)/.test(warning)) {
+      throw new Refusal("incomplete", { reason: "image", page });
+    }
     const reason = Object.keys(DROPPED).find((key) => DROPPED[key].test(warning));
     if (reason) throw new Refusal("incomplete", { reason, page });
   }
@@ -77,6 +82,7 @@ const loaded = (store, id) => new Promise((resolve, reject) => store.get(id, res
 async function checkPages(pdfjs, bytes, maxImagePixels) {
   const { pdfJsServerOptions } = await import("./pdfjs-server-options.mjs");
   const { fontFailed, fontsSet } = await import("./page-fonts.mjs");
+  const { imageFailed } = await import("./page-images.mjs");
   const { AnnotationMode, getDocument, OPS } = pdfjs;
   // Only collect here. PDF.js would swallow anything thrown from its own warning.
   let warnings = [];
@@ -91,20 +97,26 @@ async function checkPages(pdfjs, bytes, maxImagePixels) {
     const page = await document.getPage(number);
     const operators = await page.getOperatorList({ annotationMode: AnnotationMode.DISABLE });
     const { fnArray, argsArray } = operators;
-    // Images are still decoding. One that failed arrives as null.
+    // Small inline images are painted directly. Other images are still decoding.
+    let hasImage = false;
     let missing = false;
     for (let index = 0; index < fnArray.length; index++) {
+      if (fnArray[index] === OPS.paintInlineImageXObject || fnArray[index] === OPS.paintInlineImageXObjectGroup) {
+        hasImage = true;
+        if (imageFailed(argsArray[index][0], pdfjs.ImageKind)) missing = true;
+      }
       if (fnArray[index] !== OPS.dependency) continue;
       for (const id of argsArray[index]) {
         if (!/(?:^|_)(?:img|mask)_/.test(id)) continue;
+        hasImage = true;
         const store = id.startsWith("g_") ? page.commonObjs : page.objs;
         const image = await loaded(store, id);
-        if (!image) missing = true;
         // PDF.js draws an image at its attached mask's size when that is larger, and the limit is checked before it knows.
-        else if (image.width * image.height > maxImagePixels) throw new Refusal("heavy", { reason: "image", page: number });
+        if (image && image.width * image.height > maxImagePixels) throw new Refusal("heavy", { reason: "image", page: number });
+        if (imageFailed(image, pdfjs.ImageKind)) missing = true;
       }
     }
-    readWarnings(warnings, number);
+    readWarnings(warnings, number, hasImage);
     for (const id of new Set(fontsSet(operators, OPS))) {
       const font = await loaded(page.commonObjs, id);
       if (!fontFailed(font)) continue;
