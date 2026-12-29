@@ -67,3 +67,98 @@ it("keeps the painted page through a transient 1×1 viewport and refits at phone
     vi.unstubAllGlobals();
   }
 });
+
+function controlledPages() {
+  const doc = {
+    numPages: 8,
+    getPage: async () => ({ getViewport: () => ({ width: 600, height: 800 }) }),
+  } as unknown as PDFDocumentProxy;
+  const jobs: { page: number; finish: () => void; fail: () => void }[] = [];
+  vi.mocked(startRenderPdfPageToCanvas).mockImplementation((_doc, page, canvas, scale) => {
+    canvas.width = 600 * scale;
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+    jobs.push({ page, finish: resolve, fail: () => reject(new Error("Missing image")) });
+    return { cancel: vi.fn(), promise: promise.then(() => ({
+      pageNumber: page, scale, widthPt: 600, heightPt: 800, widthPx: 600 * scale, heightPx: 800 * scale,
+    })) };
+  });
+  const canvas = (scale: number, page = 1, lazy = false) =>
+    <PdfPageCanvas key={lazy ? page : "viewer"} pdfDoc={doc} docStatus="ready" pageNumber={page} scale={scale} fitWidth={false} lazy={lazy} />;
+  return { canvas, jobs };
+}
+
+it("waits for the replacement check when zoom returns to the last painted size", async () => {
+  const { canvas, jobs } = controlledPages();
+  const view = render(canvas(1));
+  await waitFor(() => expect(jobs).toHaveLength(1));
+  await act(async () => jobs[0].finish());
+  const page = screen.getByRole("img");
+  expect(page).toHaveAttribute("data-pdf-status", "ready");
+  await act(async () => view.rerender(canvas(1.25)));
+  expect(page.querySelector("canvas")!.width).toBe(750);
+  await act(async () => view.rerender(canvas(1)));
+  expect(page).toHaveAttribute("data-pdf-status", "loading");
+  await act(async () => jobs[1].finish());
+  expect(page).toHaveAttribute("data-pdf-status", "loading");
+  await act(async () => jobs[2].finish());
+  expect(page).toHaveAttribute("data-pdf-status", "ready");
+});
+
+it("keeps a failed check visible throughout a retry", async () => {
+  const { canvas, jobs } = controlledPages();
+  const view = render(canvas(1));
+  await waitFor(() => expect(jobs).toHaveLength(1));
+  await act(async () => jobs[0].fail());
+  await act(async () => view.rerender(canvas(1.25)));
+  expect(screen.getByRole("img")).toHaveAttribute("data-pdf-status", "error");
+  expect(screen.getByText("Missing image")).toBeVisible();
+  await act(async () => jobs[1].finish());
+  expect(screen.getByRole("img")).toHaveAttribute("data-pdf-status", "ready");
+});
+
+it("does not clear one page's error by painting another page in the same viewer", async () => {
+  const { canvas, jobs } = controlledPages();
+  const view = render(canvas(1));
+  await waitFor(() => expect(jobs).toHaveLength(1));
+  await act(async () => jobs[0].fail());
+  await act(async () => view.rerender(canvas(1, 2)));
+  await act(async () => jobs[1].finish());
+  expect(screen.getByRole("img")).toHaveAttribute("data-pdf-status", "ready");
+  await act(async () => view.rerender(canvas(1)));
+  expect(screen.getByRole("img")).toHaveAttribute("data-pdf-status", "error");
+  await act(async () => jobs[2].finish());
+  expect(screen.getByRole("img")).toHaveAttribute("data-pdf-status", "ready");
+});
+
+it("keeps current pixels on return and limits redraws to two nearby pages at once", async () => {
+  const { canvas, jobs } = controlledPages();
+  const visibility = new Map<Element, (near: boolean) => void>();
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(private callback: (entries: { isIntersecting: boolean }[]) => void) {}
+    observe(el: Element) { visibility.set(el, near => this.callback([{ isIntersecting: near }])); }
+    disconnect() {}
+  });
+  try {
+    const pages = (scale: number) => Array.from({ length: 8 }, (_, i) => canvas(scale, i + 1, true));
+    const view = render(<>{pages(1)}</>);
+    const show = (i: number, near: boolean) => visibility.get(screen.getAllByRole("img")[i])!(near);
+    for (let i = 0; i < 8; i++) {
+      await act(async () => show(i, true));
+      await act(async () => jobs[i].finish());
+      await act(async () => show(i, false));
+    }
+    await act(async () => { for (let i = 4; i < 8; i++) show(i, true); });
+    expect(jobs).toHaveLength(8);
+    await act(async () => view.rerender(<>{pages(1.25)}</>));
+    expect(jobs.slice(8)).toHaveLength(2);
+    await act(async () => jobs.slice(8).forEach(job => job.finish()));
+    expect(jobs.slice(8).map(job => job.page)).toEqual([5, 6, 7, 8]);
+    expect(screen.getAllByRole("img")[0]).toHaveAttribute("data-pdf-status", "loading");
+    await act(async () => jobs.slice(10).forEach(job => job.finish()));
+    await act(async () => show(0, true));
+    expect(jobs[12].page).toBe(1);
+    await act(async () => jobs[12].finish());
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

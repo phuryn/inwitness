@@ -115,6 +115,7 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
 
   beforeEach(() => {
     window.localStorage.clear();
+    window.sessionStorage.clear();
     loadPdfDocumentMock.mockReset();
     loadPdfDocumentMock.mockImplementation(async () => createFakePdfDoc(3));
     startRenderPdfPageToCanvasMock.mockReset();
@@ -678,6 +679,37 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
     expect(screen.getByRole("img", { name: "PDF page 3" })).toHaveAttribute("data-pdf-status", "error");
   });
 
+  it("rechecks an off-screen failed page without fields after reload before allowing Finish", async () => {
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const access = { kind: "token", token: "tok-nordhavn-sofia" } as const;
+    const session = await store.signing.recordConsent(access);
+    session.myFields = session.myFields.filter(field => field.rect.page === 1);
+    expect(session.myFields.every(field => field.value || !field.required)).toBe(true);
+    const paint = startRenderPdfPageToCanvasMock.getMockImplementation()!;
+    const check = Promise.withResolvers<void>();
+    let failed = false;
+    startRenderPdfPageToCanvasMock.mockImplementation((...args) => {
+      const job = paint(...args);
+      if (args[1] !== 2) return job;
+      if (failed) return { ...job, promise: check.promise.then(() => job.promise) };
+      failed = true;
+      return { ...job, promise: Promise.reject(new Error("Missing image")) };
+    });
+    const view = <DataProvider store={store}><SigningExperience access={access} initialSession={session} /></DataProvider>;
+    const first = render(view);
+    await waitFor(() => expect(screen.getByRole("img", { name: "PDF page 2" })).toHaveAttribute("data-pdf-status", "error"));
+    first.unmount();
+    vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
+    render(view);
+    await waitFor(() => expect(screen.getByRole("img", { name: "PDF page 1" })).toHaveAttribute("data-pdf-status", "ready"));
+    const finish = screen.getByRole("button", { name: "Finish" });
+    expect(finish).toBeDisabled();
+    expect(screen.getByRole("img", { name: "PDF page 2" })).toHaveAttribute("data-pdf-status", "error");
+    await act(async () => check.resolve());
+    expect(finish).toBeEnabled();
+    expect(window.sessionStorage.length).toBe(0);
+  });
+
   it("blocks consent and signing with a plain error when the PDF cannot be loaded (finding 6)", async () => {
     const store = createSampleDataStore({
       initialWorkspace: "brightline",
@@ -1076,7 +1108,7 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
     ).not.toBeInTheDocument();
   });
 
-  it("shares one PDF.js document instance, renders off-screen pages lazily, and waits for a page to render before enabling or opening its fields (round 2 finding 6)", async () => {
+  it("checks off-screen fields before consent and waits for a new paint before opening them", async () => {
     const user = userEvent.setup();
     const store = createSampleDataStore({
       initialWorkspace: "brightline",
@@ -1138,32 +1170,39 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
       </DataProvider>
     );
 
-    // Consent renders page 1 from the single shared PDFDocumentProxy.
+    // The consent preview includes a background check of the field page.
     const continueBtn = await screen.findByRole("button", { name: "Continue" });
+    await waitFor(() => expect(renderedPages).toContain(1));
+    expect(continueBtn).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "I agree" })).toBeDisabled();
+    await waitFor(() => expect(renderedPages).toContain(3));
+    await act(async () => resolvePage3Render?.({
+      pageNumber: 3, widthPt: 595.28, heightPt: 841.89, widthPx: 595.28, heightPx: 841.89, scale: 1,
+    }));
     await waitFor(() => expect(continueBtn).toBeEnabled());
+    renderedPages.length = 0;
     expect(loadPdfDocumentMock).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole("checkbox", { name: "I agree" }));
     await user.click(continueBtn);
 
-    // On Fill & Sign: page 1 renders eagerly, while page 3 remains lazy-deferred.
+    // Fill and sign has its own canvases and must check them again.
     const page1Canvas = await screen.findByRole("img", { name: "PDF page 1" });
     await waitFor(() =>
       expect(page1Canvas).toHaveAttribute("data-pdf-status", "ready")
     );
 
     const page3Canvas = screen.getByRole("img", { name: "PDF page 3" });
-    expect(page3Canvas).toHaveAttribute("data-pdf-lazy-deferred", "true");
+    await waitFor(() => expect(renderedPages).toContain(3));
     expect(page3Canvas).toHaveAttribute("data-pdf-status", "loading");
-    expect(renderedPages).not.toContain(3);
+    expect(renderedPages).not.toContain(2);
 
     // Fields on page 3 are disabled until page 3 has rendered.
     const sigFieldBtn = screen.getByRole("button", { name: /Signature/i });
-    const titleFieldBtn = screen.getByRole("button", { name: "Edit on page: Job title" });
+    expect(screen.queryByRole("button", { name: "Edit on page: Job title" })).toBeNull();
     expect(sigFieldBtn).toBeDisabled();
-    expect(titleFieldBtn).toBeDisabled();
 
-    // Tapping "Next field" forces page 3 to start rendering, but waits before opening Adopt dialog.
+    // Next waits for the pending background check before opening the dialog.
     await user.click(
       screen.getByRole("button", { name: "Next · 2 of 4" })
     );
@@ -1193,13 +1232,13 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
       await screen.findByRole("dialog", { name: "Adopt your signature" })
     ).toBeInTheDocument();
     expect(sigFieldBtn).toBeEnabled();
-    expect(titleFieldBtn).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Edit on page: Job title" })).toBeEnabled();
 
     // Strictly ONE PDFDocumentProxy was opened across the entire 3-page session.
     expect(loadPdfDocumentMock).toHaveBeenCalledTimes(1);
   });
 
-  it("enables and completes Finish when all required values are filled even if a later field's page has not rendered (round 3 finding 1)", async () => {
+  it("blocks Finish on reopen until the off-screen initials page has been checked", async () => {
     const user = userEvent.setup();
     const store = createSampleDataStore({
       initialWorkspace: "brightline",
@@ -1282,7 +1321,12 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
     expect(await screen.findByText("2 of 2 done")).toBeInTheDocument();
     unmount();
 
-    // Reopen the link with page 3 still off-screen (lazy-deferred): Finish MUST be enabled immediately.
+    const paint = startRenderPdfPageToCanvasMock.getMockImplementation()!;
+    const check = Promise.withResolvers<void>();
+    startRenderPdfPageToCanvasMock.mockImplementation((...args) => {
+      const job = paint(...args);
+      return args[1] === 3 ? { ...job, promise: check.promise.then(() => job.promise) } : job;
+    });
     render(
       <DataProvider store={store}>
         <SigningExperience access={{ kind: "token", token: token! }} />
@@ -1291,7 +1335,12 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
 
     expect(await screen.findByText("2 of 2 done")).toBeInTheDocument();
     const reopenedPage3 = screen.getByRole("img", { name: "PDF page 3" });
-    expect(reopenedPage3).toHaveAttribute("data-pdf-lazy-deferred", "true");
+    await waitFor(() => expect(screen.getByRole("img", { name: "PDF page 1" })).toHaveAttribute("data-pdf-status", "ready"));
+    await act(async () => {});
+    expect(reopenedPage3).toHaveAttribute("data-pdf-status", "loading");
+    expect(screen.getByRole("button", { name: "Finish" })).toBeDisabled();
+    await act(async () => check.resolve());
+    expect(reopenedPage3).toHaveAttribute("data-pdf-status", "ready");
 
     const finishBtn = screen.getByRole("button", { name: "Finish" });
     await waitFor(() => expect(finishBtn).toBeEnabled());

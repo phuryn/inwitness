@@ -6,7 +6,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { flushSync } from "react-dom";
 import {
   PdfPageCanvas,
-  type PdfLoadStatus,
+  type PdfPageState,
 } from "@/components/pdf/PdfPageCanvas";
 import { useSharedPdfDocument } from "@/components/pdf/useSharedPdfDocument";
 import { Button, ButtonLink } from "@/components/ui/Button";
@@ -41,11 +41,8 @@ import { DRAWN_FIELD_VALUE, type DrawnAdoptionInput } from "@/lib/domain/drawn-s
 import { computeFieldTextFit, getTextFieldBaseSizePt } from "@/lib/pdf/fit";
 import { formatDateFieldValue } from "@/lib/pdf/format";
 import {
-  A4_PAGE_SIZE_PT,
   pdfRectToViewportRect,
-  type PdfPageSize,
 } from "@/lib/pdf/geometry";
-import type { RenderedPageMetrics } from "@/lib/pdf/viewer";
 import type { SigningClosure } from "@/lib/domain/agreement-closure";
 import { SignerFooter, SignerFrame } from "./SignerFrame";
 import { isSigningTextField, SigningFieldInput, signingTextError, useSigningKeyboardInset, useSigningPhoneLayout } from "./SigningFieldInput";
@@ -191,11 +188,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
   const [showRestoredBanner, setShowRestoredBanner] = useState(Boolean(initialSession?.restoredDraftFields));
   const opened = useRef<Promise<void> | null>(null);
 
-  const [canvasStatuses, setCanvasStatuses] = useState<
-    Record<number, PdfLoadStatus>
-  >({});
-  const [forcedPages, setForcedPages] = useState<Set<number>>(() => new Set());
-
+  const [pages, setPages] = useState<Record<number, PdfPageState>>({});
   const [agreed, setAgreed] = useState(false);
   const [consentError, setConsentError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -211,15 +204,9 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
   const phoneSheet = phone && editing !== null;
   const viewport = useSigningKeyboardInset(phoneSheet);
 
-  const [pageMetrics, setPageMetrics] = useState<
-    Record<number, { size: PdfPageSize; scale: number }>
-  >({});
-
   const fieldCardRefs = useRef<Map<string, HTMLElement>>(new Map());
   const textBoxRefs = useRef<Map<string, HTMLElement>>(new Map());
   const pageSectionRefs = useRef<Map<number, HTMLElement>>(new Map());
-  const sessionRef = useRef<SigningSession | null>(null);
-  const pdfStatusRef = useRef<PdfLoadStatus>("loading");
   const pendingActivateRef = useRef<AgreementField | null>(null);
   const activateReadyFieldRef = useRef<(field: AgreementField) => void>(() => {});
   const editorInput = useRef<HTMLInputElement>(null);
@@ -231,6 +218,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
   const editorLabelId = `${editorId}-label`;
   const editingId = editing?.field.id;
   const editingPage = editing?.field.rect.page;
+  const editingMetrics = editingPage ? pages[editingPage]?.metrics : null;
 
   useLayoutEffect(() => {
     if (editingId) {
@@ -250,10 +238,10 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
       control?.focus({ preventScroll: true });
       restoreFocus.current = null;
     }
-  }, [editingId, phone]);
+  }, [editingId, phone, editingMetrics]);
 
   useLayoutEffect(() => {
-    if (!phoneSheet || !editingId || !editingPage || !pageMetrics[editingPage]) return;
+    if (!phoneSheet || !editingId || !editingMetrics) return;
     // Measure after the lists collapse and the PDF has its real scale. The
     // visual viewport may also pan when the keyboard opens on a phone.
     const field = textBoxRefs.current.get(editingId);
@@ -269,7 +257,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
     const observer = new ResizeObserver(center);
     observer.observe(sheet);
     return () => observer.disconnect();
-  }, [editingId, editingPage, pageMetrics, phoneSheet, viewport]);
+  }, [editingId, editingMetrics, phoneSheet, viewport]);
 
   const consentHeadingId = useId();
   const consentHelpId = useId();
@@ -284,8 +272,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
       const lookup = await signingRepo.getSession(stableAccess);
       if (!active) return;
       setActionError(null);
-      setCanvasStatuses({});
-      setForcedPages(new Set());
+      setPages({});
       pendingActivateRef.current = null;
 
       if (lookup.state === "closed") {
@@ -361,64 +348,23 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
     signingRepo.getDocumentBytes(stableAccess)
   );
 
-  const handlePageRendered = useCallback((metrics: RenderedPageMetrics) => {
-    setPageMetrics((prev) => {
-      const existing = prev[metrics.pageNumber];
-      if (
-        existing &&
-        existing.size.width === metrics.widthPt &&
-        existing.size.height === metrics.heightPt &&
-        existing.scale === metrics.scale
-      ) {
-        return prev;
-      }
-      return {
-        ...prev,
-        [metrics.pageNumber]: {
-          size: { width: metrics.widthPt, height: metrics.heightPt },
-          scale: metrics.scale,
-        },
-      };
-    });
+  const handlePageChange = useCallback((pageNum: number, page: PdfPageState) => {
+    setPages((prev) => prev[pageNum] === page ? prev : { ...prev, [pageNum]: page });
+    const pending = pendingActivateRef.current;
+    if (page.status === "error") pendingActivateRef.current = null;
+    if (page.status === "ready" && pending?.rect.page === pageNum) {
+      pendingActivateRef.current = null;
+      activateReadyFieldRef.current(pending);
+    }
   }, []);
 
-  const handlePageStatusChange = useCallback(
-    (pageNum: number, status: PdfLoadStatus) => {
-      setCanvasStatuses((prev) =>
-        prev[pageNum] === status ? prev : { ...prev, [pageNum]: status }
-      );
-      if (status === "error") {
-        pendingActivateRef.current = null;
-        return;
-      }
-      if (
-        status === "ready" &&
-        pendingActivateRef.current &&
-        pendingActivateRef.current.rect.page === pageNum &&
-        pdfStatusRef.current === "ready" &&
-        sessionRef.current
-      ) {
-        const pendingField = pendingActivateRef.current;
-        pendingActivateRef.current = null;
-        activateReadyFieldRef.current(pendingField);
-      }
-    },
-    []
-  );
-
-  const canvasValues = Object.values(canvasStatuses);
-  const documentFailed =
-    pdf.status === "error" || canvasValues.includes("error");
-
-  const isPageReady = useCallback(
-    (pageNum: number) =>
-      pdf.status === "ready" &&
-      !documentFailed &&
-      canvasStatuses[pageNum] === "ready",
-    [pdf.status, documentFailed, canvasStatuses]
-  );
-
-  const firstPageReady = isPageReady(1);
+  const documentFailed = pdf.status === "error" || Object.values(pages).some(page => page.status === "error");
+  const isPageReady = (number: number) =>
+    pdf.status === "ready" && !documentFailed && pages[number]?.status === "ready";
+  const requiredPages = new Set([1, ...(session?.myFields.map(field => field.rect.page) ?? [])]);
+  const pagesReady = [...requiredPages].every(isPageReady);
+  const canConsent = useRef(false);
+  useLayoutEffect(() => { canConsent.current = pagesReady; }, [pagesReady]);
 
   async function handleDownloadPdf(includeStamps: boolean) {
     if (!session) return;
@@ -478,7 +424,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
   }
 
   async function handleConsentContinue() {
-    if (!firstPageReady) return;
+    if (!pagesReady) return;
     if (!agreed) {
       setConsentError(t("sign.consent.agreeRequired"));
       return;
@@ -488,8 +434,9 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
     setPendingAction("action");
     try {
       await recordOpened();
+      if (!canConsent.current) return;
       const updated = await signingRepo.recordConsent(stableAccess);
-      setCanvasStatuses({});
+      setPages({});
       setSession(updated);
     } catch (err) {
       setConsentError(
@@ -500,14 +447,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
     }
   }
 
-  function scrollToPageAndForceRender(pageNum: number, scroll = true) {
-    setForcedPages((prev) => {
-      if (prev.has(pageNum)) return prev;
-      const next = new Set(prev);
-      next.add(pageNum);
-      return next;
-    });
-    if (!scroll) return;
+  function scrollToPage(pageNum: number) {
     const section = pageSectionRefs.current.get(pageNum);
     if (section && typeof section.scrollIntoView === "function") {
       section.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -533,8 +473,6 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
   }
 
   useEffect(() => {
-    sessionRef.current = session;
-    pdfStatusRef.current = pdf.status;
     activateReadyFieldRef.current = activateReadyField;
   });
 
@@ -562,21 +500,19 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
       if (cardEl && typeof cardEl.scrollIntoView === "function") {
         cardEl.scrollIntoView({ behavior: phone ? "instant" : "smooth", block: "center" });
       } else {
-        scrollToPageAndForceRender(field.rect.page);
+        scrollToPage(field.rect.page);
       }
     }
 
-    // Ensure lazy target page starts rendering, and refuse activating a field
-    // until its own PDF page has actually rendered. Once rendered, open it automatically.
+    // The target may still be drawing in the background.
     if (!isPageReady(field.rect.page)) {
       if (keepPhoneEditor && isSigningTextField(field.type)) {
         pendingActivateRef.current = null;
-        scrollToPageAndForceRender(field.rect.page, false);
         activateReadyField(field);
         return;
       }
       pendingActivateRef.current = field;
-      scrollToPageAndForceRender(field.rect.page);
+      scrollToPage(field.rect.page);
       return;
     }
 
@@ -827,7 +763,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
     (f) => !isFieldValueFilled(f) && !isReadOnlySignerField(f.type)
   );
   const allRequiredDone = remainingFields.length === 0;
-  const canFinish = firstPageReady && allRequiredDone;
+  const canFinish = pagesReady && allRequiredDone;
 
   const highlightedField =
     remainingFields.find((f) => f.id === activeFieldId) ??
@@ -941,7 +877,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                 <input
                   type="checkbox"
                   checked={agreed}
-                  disabled={!firstPageReady}
+                  disabled={!pagesReady}
                   onChange={(event) => {
                     setAgreed(event.target.checked);
                     if (event.target.checked) setConsentError(null);
@@ -954,7 +890,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                 </span>
               </label>
 
-              {!firstPageReady && !documentFailed ? (
+              {!pagesReady && !documentFailed ? (
                 <p className="hb-meta">{t("sign.documentLoadingWait")}</p>
               ) : null}
 
@@ -968,7 +904,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
               <Button
                 variant="primary"
                 block
-                disabled={busy || !firstPageReady}
+                disabled={busy || !pagesReady}
                 onClick={() => void handleConsentContinue()}
               >
                 {t("sign.consent.continue")}
@@ -978,21 +914,21 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
             <div className="hb-sign-dim" aria-hidden="true">
               <div className="hb-pdf-stage">
                 <div className="hb-pdf-page-box">
-                  <PdfPageCanvas
-                    pdfDoc={pdf.doc}
-                    docStatus={pdf.status}
-                    docError={
-                      pdf.status === "error"
-                        ? t("sign.documentLoadFailedBody")
-                        : null
-                    }
-                    pageNumber={1}
-                    fitWidth="fill"
-                    lazy={false}
-                    onStatusChange={(status) =>
-                      handlePageStatusChange(1, status)
-                    }
-                  />
+                  {[...requiredPages].map(page => (
+                    <div key={page} hidden={page !== 1}>
+                      <PdfPageCanvas
+                        signingDocumentId={demo ? undefined : agreement.document.id}
+                        pdfDoc={pdf.doc}
+                        docStatus={pdf.status}
+                        docError={t("sign.documentLoadFailedBody")}
+                        pageNumber={page}
+                        fitWidth="fill"
+                        lazy={page !== 1}
+                        background
+                        onPageChange={state => handlePageChange(page, state)}
+                      />
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>
@@ -1068,9 +1004,10 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
             ) : null}
 
             {pageNumbers.map((pageNum) => {
-              const pageInfo = pageMetrics[pageNum] ?? {
-                size: A4_PAGE_SIZE_PT,
-                scale: 1,
+              const metrics = pages[pageNum]?.metrics;
+              const pageInfo = metrics && {
+                size: { width: metrics.widthPt, height: metrics.heightPt },
+                scale: metrics.scale,
               };
               const pageReady = isPageReady(pageNum);
               const myPageFields = myFields.filter(
@@ -1116,29 +1053,23 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                       className="hb-pdf-page-box"
                       style={
                         {
-                          "--hb-pdf-scale": String(pageInfo.scale),
+                          "--hb-pdf-scale": String(pageInfo?.scale ?? 1),
                         } as React.CSSProperties
                       }
                     >
                       <PdfPageCanvas
+                        signingDocumentId={demo ? undefined : agreement.document.id}
                         pdfDoc={pdf.doc}
                         docStatus={pdf.status}
-                        docError={
-                          pdf.status === "error"
-                            ? t("sign.documentLoadFailedBody")
-                            : null
-                        }
+                        docError={t("sign.documentLoadFailedBody")}
                         pageNumber={pageNum}
                         fitWidth="fill"
-                        lazy={pageNum > 1}
-                        forceRender={forcedPages.has(pageNum) || phoneTextPage === pageNum || (phoneSheet && editingPage === pageNum)}
-                        onPageRendered={handlePageRendered}
-                        onStatusChange={(status) =>
-                          handlePageStatusChange(pageNum, status)
-                        }
+                        lazy
+                        background={requiredPages.has(pageNum)}
+                        onPageChange={state => handlePageChange(pageNum, state)}
                       />
 
-                      <div className="hb-pdf-overlay">
+                      {pageInfo && <div className="hb-pdf-overlay">
                         {/* Other signers' ALREADY COMMITTED fields only */}
                         {otherSignedPageFields.map((field) => {
                           const owner = signerMap.get(field.signerId);
@@ -1309,7 +1240,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                             </PageField>
                           );
                         })}
-                      </div>
+                      </div>}
                     </div>
                   </div>
 
@@ -1494,12 +1425,11 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                 <span>
                   {documentFailed
                     ? t("sign.documentLoadFailedTitle")
-                    : pdf.status !== "ready"
+                    : pdf.status !== "ready" || (allRequiredDone && !pagesReady)
                       ? t("sign.documentLoadingWait")
                       : allRequiredDone
                         ? t("sign.bottomAllDone")
                         : highlightedField &&
-                            (forcedPages.has(highlightedField.rect.page) || phoneTextPage === highlightedField.rect.page) &&
                             !isPageReady(highlightedField.rect.page)
                           ? t("sign.pageLoadingWait", {
                               page: highlightedField.rect.page,
@@ -1512,7 +1442,8 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                 </span>
               </p>
 
-              <Button variant="primary" block disabled={busy || !firstPageReady ||
+              <Button variant="primary" block disabled={busy || !isPageReady(1) ||
+                (!highlightedField && !editing && !canFinish) ||
                 (phoneTextPage !== undefined && !isPageReady(phoneTextPage)) ||
                 (editing !== null && !isPageReady(editing.field.rect.page))}
                 onPointerDown={(event) => { if (editing) event.preventDefault(); }}

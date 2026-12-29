@@ -143,7 +143,7 @@ export function TemplateFieldEditor({ workspace, document, definition, onChange,
     <div className="hb-pdf-stage">
       <div className="hb-pdf-page-box">
         <PdfPageCanvas pdfDoc={pdf.doc} docStatus={pdf.status} docError={pdf.error} pageNumber={page}
-          ariaLabel={t("pdf.pageOfTotal", { page, total: pdf.pageCount || 1 })} onPageRendered={setMetrics} />
+          ariaLabel={t("pdf.pageOfTotal", { page, total: pdf.pageCount || 1 })} onPageChange={state => setMetrics(state.metrics)} />
         {pageSize && <div className="hb-pdf-overlay" onClick={(event) => {
           if (!selected || disabled || event.target !== event.currentTarget) return;
           const box = event.currentTarget.getBoundingClientRect();

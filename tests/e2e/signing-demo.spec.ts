@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { PDFDocument } from "pdf-lib";
 import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { t } from "../../src/i18n";
 import { demoFields } from "../../src/lib/data/sample/demo-signature-layout.mjs";
@@ -43,9 +44,17 @@ async function expectClearLabel(page: Page, field: typeof demoFields.name, label
   }
 }
 
+// The demo's fields are on page two. Keep the synthetic documents in sync
+// so a missing page cannot mask a decoder or font failure.
+async function demoDocument(kind: Parameters<typeof pageFixture>[0]) {
+  const pdf = await PDFDocument.load(await pageFixture(kind));
+  pdf.addPage().drawText("Signature");
+  return pdf.save();
+}
+
 for (const kind of ["scan", "inline-scan", "cjk", "missing-font"] as const) {
   test(`the signing preview paints the ${kind} page before consent`, async ({ page, context }) => {
-    const bytes = await pageFixture(kind);
+    const bytes = await demoDocument(kind);
     // Replace only the document. Use the real worker, decoder and font requests.
     await page.route((url) => url.pathname === sourcePath, (route) =>
       route.fulfill({ contentType: "application/pdf", body: Buffer.from(bytes) }));
@@ -57,6 +66,7 @@ for (const kind of ["scan", "inline-scan", "cjk", "missing-font"] as const) {
     await page.goto("/try");
     const preview = page.locator(".hb-pdf-canvas-wrap").first();
     await expect(preview).toHaveAttribute("data-pdf-status", "ready", { timeout: 25_000 });
+    await expect(page.getByRole("checkbox")).toBeEnabled();
     const ink = await preview.locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
       const { width, height } = canvas;
       const { data } = canvas.getContext("2d")!.getImageData(0, 0, width, height);
@@ -75,6 +85,21 @@ for (const kind of ["scan", "inline-scan", "cjk", "missing-font"] as const) {
   });
 }
 
+test("an unreadable image on the off-screen signature page blocks consent", async ({ page }) => {
+  const pdf = await PDFDocument.load(await pageFixture("bad-image"));
+  pdf.insertPage(0).drawText("Agreement");
+  const body = Buffer.from(await pdf.save());
+  await page.route((url) => url.pathname === sourcePath, (route) =>
+    route.fulfill({ contentType: "application/pdf", body }));
+  await page.goto("/try");
+  const pages = page.locator(".hb-pdf-canvas-wrap");
+  await expect(pages.first()).toHaveAttribute("data-pdf-status", "ready", { timeout: 25_000 });
+  await expect(pages.nth(1)).toHaveAttribute("data-pdf-status", "error");
+  await expect(page.getByText(t("sign.documentLoadFailedTitle")).first()).toBeVisible();
+  await expect(page.getByRole("checkbox")).toBeDisabled();
+  await expect(page.getByRole("button", { name: t("sign.consent.continue"), exact: true })).toBeDisabled();
+});
+
 for (const { fault, kind, blocked } of [
   { fault: "an image can't be decoded", kind: "bad-image", blocked: undefined },
   { fault: "the scan decoder doesn't load", kind: "scan", blocked: "_nowasm_fallback.js" },
@@ -83,7 +108,7 @@ for (const { fault, kind, blocked } of [
   { fault: "a character map doesn't load", kind: "cjk", blocked: ".bcmap" },
 ] as const) {
   test(`signing stays paused when ${fault}`, async ({ page, context }) => {
-    const bytes = await pageFixture(kind);
+    const bytes = await demoDocument(kind);
     await page.route((url) => url.pathname === sourcePath, (route) =>
       route.fulfill({ contentType: "application/pdf", body: Buffer.from(bytes) }));
     if (blocked) await context.route((url) => url.pathname.endsWith(blocked), (route) => route.abort());

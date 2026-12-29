@@ -710,6 +710,7 @@ describe("Stage A2 sender flow", () => {
       screen.queryByRole("button", { name: /Copy initials to every page/i })
     ).not.toBeInTheDocument();
 
+    await waitFor(() => expect(screen.getByRole("img", { name: "PDF page 2" })).toHaveAttribute("data-pdf-status", "ready"));
     const fieldInitials = document.querySelector(
       ".hb-placed-field .hb-fbox-chip"
     );
@@ -764,6 +765,64 @@ describe("Stage A2 sender flow", () => {
     await waitFor(() => expect(screen.getByRole("img", { name: "PDF page 2" })).toHaveAttribute("data-pdf-status", "ready"));
     return () => store.agreements.getAgreement(draft.id);
   }
+
+  it("rejects drops during zoom and saves the next drop at the new scale", async () => {
+    const read = await renderPlacementDraft(["Signer"], []);
+    const paint = startRenderPdfPageToCanvasMock.getMockImplementation()!;
+    const check = Promise.withResolvers<void>();
+    startRenderPdfPageToCanvasMock.mockImplementationOnce((...args) => {
+      const job = paint(...args);
+      return { ...job, promise: check.promise.then(() => job.promise) };
+    });
+    const drop = () => {
+      const event = new MouseEvent("drop", { bubbles: true, clientX: 250, clientY: 250 });
+      Object.defineProperty(event, "dataTransfer", { value: { getData: () => "checkbox" } });
+      fireEvent(document.querySelector(".hb-pdf-overlay")!, event);
+    };
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Zoom in" })); });
+    expect(screen.getByText("125%")).toBeVisible();
+    drop();
+    expect(document.querySelectorAll("[data-field-id]")).toHaveLength(0);
+    await act(async () => check.resolve());
+    drop();
+    await waitFor(async () => {
+      const fields = (await read())!.fields;
+      expect(fields).toHaveLength(1);
+      expect(fields[0].rect.x + fields[0].rect.width / 2).toBeCloseTo(200);
+    });
+  });
+
+  it("disables template placement while a resized page is being checked", async () => {
+    let resize = () => {};
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(650);
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: () => void) { resize = callback; }
+      observe() {}
+      disconnect() {}
+    });
+    try {
+      render(<TemplateFieldEditor workspace="brightline" document={{ name: "Template.pdf", url: "/samples/website-redesign-fernhill-demo.pdf" }}
+        definition={{ signInOrder: false, values: [], fields: [], roles: [{ id: "client", label: "Client", kind: "signer" }] }}
+        disabled={false} onChange={vi.fn()} />);
+      const add = screen.getByRole("button", { name: /Add field/i });
+      await waitFor(() => expect(add).toBeEnabled());
+      const paint = startRenderPdfPageToCanvasMock.getMockImplementation()!;
+      const check = Promise.withResolvers<void>();
+      startRenderPdfPageToCanvasMock.mockImplementationOnce((...args) => {
+        const job = paint(...args);
+        return { ...job, promise: check.promise.then(() => job.promise) };
+      });
+      width.mockReturnValue(350);
+      await act(async () => resize());
+      expect(add).toBeDisabled();
+      expect(document.querySelector(".hb-pdf-overlay")).toBeNull();
+      await act(async () => check.resolve());
+      expect(add).toBeEnabled();
+    } finally {
+      width.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
 
   it.each([2, 3])("places %i unanchored signatures in free boxes on the last page", async (count) => {
     const user = userEvent.setup();

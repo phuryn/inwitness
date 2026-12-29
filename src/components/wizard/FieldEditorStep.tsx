@@ -116,7 +116,7 @@ export function FieldEditorStep() {
   const [pageCount, setPageCount] = useState<number>(1);
   const [zoomIndex, setZoomIndex] = useState<number>(1);
   const [pageSizes, setPageSizes] = useState<Record<number, PdfPageSize>>({});
-  const [renderScale, setRenderScale] = useState<number>(1);
+  const [metrics, setMetrics] = useState<RenderedPageMetrics | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragHint, setDragHint] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -240,6 +240,8 @@ export function FieldEditorStep() {
   const safeCurrentPage = Math.min(Math.max(1, currentPage), effectivePageCount);
 
   const zoom = ZOOM_STEPS[zoomIndex];
+  const canPlace = metrics?.pageNumber === safeCurrentPage;
+  const renderScale = metrics?.scale ?? 1;
   const currentPageSize: PdfPageSize =
     pageSizes[safeCurrentPage] ?? A4_PAGE_SIZE_PT;
   const senderValues = draft?.senderValues ?? [];
@@ -265,7 +267,13 @@ export function FieldEditorStep() {
     if (schedule) scheduleSave();
   }
 
-  const handlePageRendered = useCallback((metrics: RenderedPageMetrics) => {
+  function handleMetrics(metrics: RenderedPageMetrics | null) {
+    setMetrics(metrics);
+    if (!metrics) {
+      // A captured pointer's origin belongs to the previous viewport.
+      handlePointerUp();
+      return;
+    }
     setPageSizes((prev) => {
       const existing = prev[metrics.pageNumber];
       if (
@@ -283,8 +291,7 @@ export function FieldEditorStep() {
         },
       };
     });
-    setRenderScale((prev) => (prev === metrics.scale ? prev : metrics.scale));
-  }, []);
+  }
 
   function placeFieldAt(
     type: FieldType,
@@ -408,6 +415,7 @@ export function FieldEditorStep() {
 
   function handleOverlayDrop(event: React.DragEvent<HTMLDivElement>) {
     event.preventDefault();
+    if (!canPlace) return;
     const fieldType = event.dataTransfer.getData("application/x-inwitness-field") as FieldType;
     if (!fieldType || !FIELD_TOOL_MAP.has(fieldType) || !activeSignerId) return;
     const overlay = overlayRef.current;
@@ -713,7 +721,8 @@ export function FieldEditorStep() {
               key={tool.type}
               type="button"
               className="hb-btn hb-tool"
-              draggable
+              disabled={!canPlace}
+              draggable={canPlace}
               onDragStart={(event) => {
                 event.dataTransfer.setData(
                   "application/x-inwitness-field",
@@ -750,6 +759,7 @@ export function FieldEditorStep() {
                   key={tool.type}
                   type="button"
                   className="hb-btn hb-tool"
+                  disabled={!canPlace}
                   onClick={() => {
                     if (activeSigner) {
                       placeFieldAt(tool.type, activeSigner.id, currentPage);
@@ -809,24 +819,25 @@ export function FieldEditorStep() {
                 pageNumber={safeCurrentPage}
                 scale={zoom}
                 lazy={false}
-                onPageRendered={handlePageRendered}
+                onPageChange={page => handleMetrics(page.metrics)}
               />
 
               <div
                 ref={overlayRef}
                 className="hb-pdf-overlay"
                 onDragOver={(event) => {
+                  if (!canPlace) return;
                   event.preventDefault();
                   event.dataTransfer.dropEffect = "copy";
                 }}
                 onDrop={handleOverlayDrop}
                 onClick={() => setSelectedFieldId(null)}
               >
-                {senderValues.filter(({ rect }) => rect.page === safeCurrentPage).map(({ id, label, rect }) => (
+                {canPlace && senderValues.filter(({ rect }) => rect.page === safeCurrentPage).map(({ id, label, rect }) => (
                   <div key={id} className="hb-placed-field hb-placed-field-value"
                     style={pdfRectToViewportRect(rect, currentPageSize, renderScale)} title={label}>{label}</div>
                 ))}
-                {pageFields.map((field) => {
+                {canPlace && pageFields.map((field) => {
                   const owner = signerById.get(field.signerId);
                   const tool = FIELD_TOOL_MAP.get(field.type);
                   const vp = pdfRectToViewportRect(

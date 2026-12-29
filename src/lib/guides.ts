@@ -122,7 +122,7 @@ export const guides: readonly Guide[] = [
     slug: "add-signers-and-set-the-signing-order",
     title: "guides.people.title",
     summary: "guides.people.summary",
-    lastModified: "2026-12-28",
+    lastModified: "2026-12-29",
     atGlance: ["guides.people.need", "guides.people.actions", "guides.people.result"],
     pictures: [
       picture("people-order", "guides.people.order", 347, "guides.picture.people-order", compactSignerRows, 355),

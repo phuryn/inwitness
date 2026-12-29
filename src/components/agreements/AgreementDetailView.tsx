@@ -3,7 +3,7 @@
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { PdfPageCanvas } from "@/components/pdf/PdfPageCanvas";
 import { ReadonlyPdfField } from "@/components/pdf/ReadonlyPdfField";
 import { useSharedPdfDocument } from "@/components/pdf/useSharedPdfDocument";
@@ -57,10 +57,6 @@ import {
   normalizeEmail,
   summarizeAgreementState,
 } from "@/lib/domain/rules";
-import {
-  A4_PAGE_SIZE_PT,
-  type PdfPageSize,
-} from "@/lib/pdf/geometry";
 import { computeFieldTextFit } from "@/lib/pdf/fit";
 import { formatStampedFieldText } from "@/lib/pdf/format";
 import type { RenderedPageMetrics } from "@/lib/pdf/viewer";
@@ -171,8 +167,7 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState(false);
   const [viewerPage, setViewerPage] = useState(initial?.agreement.document.pageCount ?? 1);
-  const [pageSizes, setPageSizes] = useState<Record<number, PdfPageSize>>({});
-  const [renderScale, setRenderScale] = useState(1);
+  const [metrics, setMetrics] = useState<RenderedPageMetrics | null>(null);
   const [previewTokens, setPreviewTokens] = useState<Record<string, string>>(
     {}
   );
@@ -263,7 +258,7 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
       const current = await agreementsRepo.getAgreement(agreementId);
       if (!current) throw new Error(t("pdf.loadError"));
       setAgreement(current);
-      setPageSizes({});
+      setMetrics(null);
       setViewerPage(1);
       setPreviewOpen(true);
     } catch {
@@ -317,27 +312,6 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
       setDownloading(false);
     }
   }
-
-  const handlePageRendered = useCallback((metrics: RenderedPageMetrics) => {
-    setPageSizes((prev) => {
-      const existing = prev[metrics.pageNumber];
-      if (
-        existing &&
-        existing.width === metrics.widthPt &&
-        existing.height === metrics.heightPt
-      ) {
-        return prev;
-      }
-      return {
-        ...prev,
-        [metrics.pageNumber]: {
-          width: metrics.widthPt,
-          height: metrics.heightPt,
-        },
-      };
-    });
-    setRenderScale((prev) => (prev === metrics.scale ? prev : metrics.scale));
-  }, []);
 
   const summary = agreement && member ? summarizeAgreementState(agreement, member.email, member.id) : null;
   const otherSigners = agreement && member
@@ -426,7 +400,9 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
   const onlySelf = isOnlySelfSigning(agreement.signers, member.email);
   const externalHandoff = isSender && !invitationsPending && agreement.signers.some((signer) => !signer.isOrgMember && signer.invitedAt);
   const signerMap = new Map(agreement.signers.map((s) => [s.id, s]));
-  const currentPageSize = pageSizes[viewerPage] ?? A4_PAGE_SIZE_PT;
+  const currentPageSize = metrics?.pageNumber === viewerPage
+    ? { width: metrics.widthPt, height: metrics.heightPt } : null;
+  const renderScale = metrics?.scale ?? 1;
   const completedPageFields = agreement.fields.filter(
     (f) =>
       f.rect.page === viewerPage &&
@@ -762,10 +738,10 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
                     pageNumber={viewerPage}
                     scale={1}
                     lazy={false}
-                    onPageRendered={handlePageRendered}
+                    onPageChange={state => setMetrics(state.metrics)}
                   />
                   <div className="hb-pdf-overlay" aria-hidden="true">
-                    {!agreementsRepo.getSignedPdfBytes && completedPageFields.map((field) => {
+                    {currentPageSize && !agreementsRepo.getSignedPdfBytes && completedPageFields.map((field) => {
                       const owner = signerMap.get(field.signerId);
                       const style = owner?.adoptedStyle ?? "script";
                       const sigClass =
@@ -1176,9 +1152,9 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
                 docError={pdf.error}
                 pageNumber={viewerPage}
                 lazy={false}
-                onPageRendered={isCompleted ? undefined : handlePageRendered}
+                onPageChange={isCompleted ? undefined : state => setMetrics(state.metrics)}
               />
-              {!isCompleted && pageSizes[viewerPage] ? (
+              {!isCompleted && currentPageSize ? (
                 <div className="hb-pdf-overlay" aria-hidden="true">
                   {completedPageFields.map((field) => {
                     if (!field.filledAt || (field.type !== "signature" && field.type !== "initials")) return null;

@@ -39,7 +39,7 @@ export function PreviewPages({ pdfUrl, pageCount, roles, fields, loadError }: Pi
       <div className="hb-pdf-stage">
         <div className="hb-pdf-page-box" style={renderedPage ? { "--hb-pdf-scale": renderedPage.scale } as CSSProperties : undefined}>
           <PdfPageCanvas pdfDoc={pdf.doc} docStatus={pdf.status} docError={pdf.error} pageNumber={page}
-            fitWidth="fill" ariaLabel={t("pdf.pageAriaLabel", { page })} onPageRendered={setMetrics} />
+            fitWidth="fill" ariaLabel={t("pdf.pageAriaLabel", { page })} onPageChange={state => setMetrics(state.metrics)} />
           {renderedPage && (
             <div className="hb-pdf-overlay hb-pdf-overlay-readonly" aria-hidden="true">
               {fields.filter(({ rect }) => rect.page === page).map(({ id, rect, signerId }) => {
