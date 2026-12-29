@@ -645,7 +645,7 @@ button.hb-placed-field-value{pointer-events:auto}
 .hb-sign-shell{display:flex;flex-direction:column;min-height:100vh;background:var(--hb-color-desk);color:var(--hb-color-ink)}
 .hb-sign-subbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--hb-space-2);min-height:var(--hb-control-h);padding:var(--hb-space-1) var(--hb-space-4);background:var(--hb-color-bg);border-bottom:var(--hb-border) solid var(--hb-color-line);font-size:var(--hb-text-sm);color:var(--hb-color-muted)}
 .hb-sign-subbar .hb-strong{color:var(--hb-color-ink)}
-.hb-sign-meter{display:flex;flex-wrap:wrap;gap:var(--hb-space-1);flex:none}
+.hb-sign-meter{display:flex;flex-wrap:wrap;gap:var(--hb-space-1)}
 .hb-sign-meter-seg{display:block;width:var(--hb-space-5);height:var(--hb-space-2);border:var(--hb-border) solid var(--hb-color-edge);border-radius:var(--hb-radius-pill)}
 .hb-sign-meter-on{background:var(--hb-color-good);border-color:var(--hb-color-good)}
 .hb-sample-ribbon{display:flex;flex-wrap:wrap;align-items:center;gap:var(--hb-space-2);padding:var(--hb-space-2) var(--hb-space-4);background:var(--hb-color-surface);border-bottom:var(--hb-border) dashed var(--hb-color-draft-edge);font-size:var(--hb-text-sm)}

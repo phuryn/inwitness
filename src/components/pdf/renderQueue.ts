@@ -8,7 +8,7 @@ interface RenderJob {
 }
 
 const pending = new Set<RenderJob>();
-const painting = new Set<HTMLCanvasElement>();
+const painting = new Map<HTMLCanvasElement, RenderJob>();
 const limit = 2;
 
 function drain() {
@@ -25,9 +25,9 @@ function drain() {
     if (!next) return;
     const job = next;
     pending.delete(job);
-    painting.add(job.canvas);
+    painting.set(job.canvas, job);
     void job.run(job.controller.signal).finally(() => {
-      painting.delete(job.canvas);
+      if (painting.get(job.canvas) === job) painting.delete(job.canvas);
       drain();
     });
   }
@@ -40,9 +40,22 @@ export function queuePdfRender(canvas: HTMLCanvasElement, background: boolean, r
   queueMicrotask(drain);
   return {
     prioritize(near: boolean) { job.background = !near; },
+    dropPending() { return pending.delete(job); },
     cancel() {
       pending.delete(job);
       job.controller.abort();
     },
   };
+}
+
+// The owner is gone. A worker that never settles must not block other viewers.
+// A late finally may only release its own job, even if React reuses the element.
+export function releasePdfCanvas(canvas: HTMLCanvasElement) {
+  const job = painting.get(canvas);
+  if (job) {
+    painting.delete(canvas);
+    job.controller.abort();
+    queueMicrotask(drain);
+  }
+  canvas.width = canvas.height = 0;
 }

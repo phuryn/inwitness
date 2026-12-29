@@ -3,7 +3,7 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useEffect, useRef, useState } from "react";
 import { t } from "@/i18n";
-import { loadPdfDocument } from "@/lib/pdf/viewer";
+import { loadPdfDocument, preparePdfViewer } from "@/lib/pdf/viewer";
 import type { PdfLoadStatus } from "./PdfPageCanvas";
 
 export interface SharedPdfDocumentState {
@@ -33,7 +33,6 @@ export function useSharedPdfDocument(
     loadBytesRef.current = loadBytes;
   }, [loadBytes]);
 
-  const activeDocRef = useRef<PDFDocumentProxy | null>(null);
   const [state, setState] = useState<InternalDocState>({
     key: null,
     doc: null,
@@ -46,26 +45,15 @@ export function useSharedPdfDocument(
   useEffect(() => {
     let cancelled = false;
 
-    if (!documentKey) {
-      if (activeDocRef.current) {
-        const prev = activeDocRef.current;
-        activeDocRef.current = null;
-        void prev.loadingTask.destroy();
-      }
-      return;
-    }
+    if (!documentKey) return;
+    let activeDoc: PDFDocumentProxy | undefined;
 
     async function load() {
       try {
-        const bytes = await loadBytesRef.current();
+        const [bytes, viewer] = await Promise.all([loadBytesRef.current(), preparePdfViewer()]);
         if (cancelled) return;
         if (!bytes || bytes.byteLength === 0) {
           console.warn("[inwitness:pdf] load", bytes ? "Error: PDF response was empty" : "Error: PDF bytes were unavailable");
-          if (activeDocRef.current) {
-            const prev = activeDocRef.current;
-            activeDocRef.current = null;
-            void prev.loadingTask.destroy();
-          }
           setState({
             key: documentKey,
             doc: null,
@@ -77,16 +65,13 @@ export function useSharedPdfDocument(
           return;
         }
 
-        const doc = await loadPdfDocument(bytes);
+        const doc = await loadPdfDocument(bytes, viewer);
         if (cancelled) {
           await doc.loadingTask.destroy();
           return;
         }
 
-        if (activeDocRef.current && activeDocRef.current !== doc) {
-          void activeDocRef.current.loadingTask.destroy();
-        }
-        activeDocRef.current = doc;
+        activeDoc = doc;
         setState({
           key: documentKey,
           doc,
@@ -113,18 +98,9 @@ export function useSharedPdfDocument(
 
     return () => {
       cancelled = true;
+      void activeDoc?.loadingTask.destroy();
     };
   }, [documentKey]);
-
-  useEffect(() => {
-    return () => {
-      if (activeDocRef.current) {
-        const doc = activeDocRef.current;
-        activeDocRef.current = null;
-        void doc.loadingTask.destroy();
-      }
-    };
-  }, []);
 
   if (!documentKey || state.key !== documentKey) {
     return {

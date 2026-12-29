@@ -355,6 +355,11 @@ describe("Paper and ink primitives (design/kit.css)", () => {
     expect(dangerBtn?.["border-color"]).toBe("var(--hb-color-danger)");
     expect(dangerBtn?.background).toBeUndefined();
 
+    // A long run of initials must wrap inside the viewport.
+    const meter = rulesBySelector.get(".hb-sign-meter");
+    expect(meter?.["flex-wrap"]).toBe("wrap");
+    expect(meter?.flex).not.toBe("none");
+
     // Phone layout guards: mobile row text enforces minmax(0, 1fr) so titles never slide under action buttons
     const mobileRowText = rulesBySelector.get(".hb-mobile-row-text");
     expect(mobileRowText?.["grid-template-columns"]).toBe("minmax(0,1fr)");

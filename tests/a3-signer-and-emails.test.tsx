@@ -56,6 +56,7 @@ vi.mock("@/lib/pdf/viewer", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/pdf/viewer")>();
   return {
     ...actual,
+    preparePdfViewer: vi.fn(),
     loadPdfDocument: loadPdfDocumentMock,
     startRenderPdfPageToCanvas: startRenderPdfPageToCanvasMock,
   };
@@ -253,6 +254,16 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
     expect(screen.getByRole("button", { name: "Edit on page: Job title" })).toHaveFocus();
     expect(screen.getByRole("button", { name: "Edit on page: Job title" })).toHaveTextContent("Owner");
     expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it("requires a fresh Enter on Finish after saving the last text field", async () => {
+    const { user, next } = await revisionedSigning(["company"]);
+    await user.click(next);
+    await user.type(await screen.findByRole("textbox"), "Fernhill{Enter}");
+    const finish = await screen.findByRole("button", { name: "Finish" });
+    expect(finish).toHaveFocus();
+    expect(fireEvent.keyDown(finish, { key: "Enter", repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(finish, { key: "Enter", repeat: false })).toBe(true);
   });
 
   it("keeps typed text and the existing error after a failed commit", async () => {
@@ -691,6 +702,63 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
     expect(screen.getByRole("img", { name: "PDF page 3" })).toHaveAttribute("data-pdf-status", "error");
   });
 
+  it("shows a background failure inside Adopt and keeps Cancel available", async () => {
+    const paint = startRenderPdfPageToCanvasMock.getMockImplementation()!;
+    const check = Promise.withResolvers<never>();
+    startRenderPdfPageToCanvasMock.mockImplementation((...args) =>
+      args[1] === 2 ? { promise: check.promise, cancel: vi.fn() } : paint(...args));
+    const { user, next } = await revisionedSigning(["signature"]);
+    await user.click(next);
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.click(dialog.getByRole("tab", { name: "Type" }));
+    const confirm = dialog.getByRole("button", { name: "Adopt and sign" });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    await act(async () => check.reject(new Error("Missing font")));
+    expect(confirm).toBeDisabled();
+    expect(dialog.getByRole("alert")).toHaveTextContent(t("sign.documentLoadFailedBody"));
+    expect(dialog.getByRole("button", { name: "Cancel" })).toBeEnabled();
+  });
+
+  it("observes just one stage for the signing stack", async () => {
+    const observed = new Set<Element>();
+    vi.stubGlobal("ResizeObserver", class {
+      observe(el: Element) { observed.add(el); }
+      disconnect() {}
+    });
+    await revisionedSigning(["company"]);
+    expect(screen.getAllByRole("img", { name: /PDF page/ })).toHaveLength(3);
+    expect([...observed].filter(el => el.matches(".hb-pdf-stage"))).toHaveLength(1);
+  });
+
+  it("latches a fieldless page failure when scrolled away after paint", async () => {
+    const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
+    const access = { kind: "token", token: "tok-nordhavn-sofia" } as const;
+    const session = await store.signing.recordConsent(access);
+    session.myFields = session.myFields.filter(field => field.rect.page === 1);
+    const paint = startRenderPdfPageToCanvasMock.getMockImplementation()!;
+    const check = Promise.withResolvers<never>();
+    const cancel = vi.fn();
+    startRenderPdfPageToCanvasMock.mockImplementation((...args) =>
+      args[1] === 2 ? { painted: true, promise: check.promise, cancel } : paint(...args));
+    const visibility = new Map<Element, (near: boolean) => void>();
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(private callback: (entries: { isIntersecting: boolean }[]) => void) {}
+      observe(el: Element) { visibility.set(el, near => this.callback([{ isIntersecting: near }])); }
+      disconnect() {}
+    });
+    render(<DataProvider store={store}><SigningExperience access={access} initialSession={session} /></DataProvider>);
+    const finish = screen.getByRole("button", { name: "Finish" });
+    await waitFor(() => expect(finish).toBeEnabled());
+    const page = screen.getByRole("img", { name: "PDF page 2" });
+    await act(async () => visibility.get(page)!(true));
+    await act(async () => visibility.get(page)!(false));
+    await act(async () => check.reject(new Error("Missing font")));
+    expect(finish).toBeDisabled();
+    expect(cancel).not.toHaveBeenCalled();
+    expect(page).toHaveAttribute("data-pdf-status", "error");
+    expect(sessionStorage.getItem("pdf-retry:" + session.agreement.document.id + ":2")).toBe("1");
+  });
+
   it("rechecks an off-screen failed page without fields after reload before allowing Finish", async () => {
     const store = createSampleDataStore({ initialWorkspace: "brightline", persist: false });
     const access = { kind: "token", token: "tok-nordhavn-sofia" } as const;
@@ -1120,7 +1188,7 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
     ).not.toBeInTheDocument();
   });
 
-  it("checks off-screen fields before consent and waits for a new paint before opening them", async () => {
+  it("checks only the first page before consent and waits for field pages before opening them", async () => {
     const user = userEvent.setup();
     const store = createSampleDataStore({
       initialWorkspace: "brightline",
@@ -1182,16 +1250,10 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
       </DataProvider>
     );
 
-    // The consent preview includes a background check of the field page.
     const continueBtn = await screen.findByRole("button", { name: "Continue" });
     await waitFor(() => expect(renderedPages).toContain(1));
-    expect(continueBtn).toBeDisabled();
-    expect(screen.getByRole("checkbox", { name: "I agree" })).toBeDisabled();
-    await waitFor(() => expect(renderedPages).toContain(3));
-    await act(async () => resolvePage3Render?.({
-      pageNumber: 3, widthPt: 595.28, heightPt: 841.89, widthPx: 595.28, heightPx: 841.89, scale: 1,
-    }));
-    await waitFor(() => expect(continueBtn).toBeEnabled());
+    expect(renderedPages).toEqual([1]);
+    expect(continueBtn).toBeEnabled();
     renderedPages.length = 0;
     expect(loadPdfDocumentMock).toHaveBeenCalledTimes(1);
 

@@ -90,6 +90,7 @@ export function SigningFieldInput({ id, field, value, error, inputRef, busy, inl
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || (event.key !== "Enter" && event.key !== "Escape")) return;
         event.preventDefault();
+        if (event.repeat) return;
         if (event.key === "Enter") onNext();
         else onEscape();
       }}

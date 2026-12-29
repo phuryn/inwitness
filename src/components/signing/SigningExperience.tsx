@@ -2,10 +2,12 @@
 
 import { completionFileHref, completionFileName } from "@/lib/data/completion-files";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent } from "react";
+import { memo, type ComponentProps, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent } from "react";
 import { flushSync } from "react-dom";
 import {
   PdfPageCanvas,
+  PdfPageStack,
+  type PdfPageCanvasProps,
   type PdfPageState,
 } from "@/components/pdf/PdfPageCanvas";
 import { useSharedPdfDocument } from "@/components/pdf/useSharedPdfDocument";
@@ -39,6 +41,7 @@ import { isFieldValueFilled, isReadOnlySignerField } from "@/lib/domain/rules";
 import { signatureStyleLabel } from "@/lib/domain/signature-styles";
 import { DRAWN_FIELD_VALUE, type DrawnAdoptionInput } from "@/lib/domain/drawn-signature";
 import { computeFieldTextFit, getTextFieldBaseSizePt } from "@/lib/pdf/fit";
+import type { RenderedPageMetrics } from "@/lib/pdf/viewer";
 import { formatDateFieldValue } from "@/lib/pdf/format";
 import {
   pdfRectToViewportRect,
@@ -188,7 +191,9 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
   const [showRestoredBanner, setShowRestoredBanner] = useState(Boolean(initialSession?.restoredDraftFields));
   const opened = useRef<Promise<void> | null>(null);
 
-  const [pages, setPages] = useState<Record<number, PdfPageState>>({});
+  const [pages, setPages] = useState<Record<number, PdfPageState["status"]>>({});
+  const fieldsByPage = useMemo(() => groupFields(session?.myFields), [session?.myFields]);
+  const otherFieldsByPage = useMemo(() => groupFields(session?.otherCommittedFields), [session?.otherCommittedFields]);
   const [agreed, setAgreed] = useState(false);
   const [consentError, setConsentError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -218,7 +223,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
   const editorLabelId = `${editorId}-label`;
   const editingId = editing?.field.id;
   const editingPage = editing?.field.rect.page;
-  const editingMetrics = editingPage ? pages[editingPage]?.metrics : null;
+  const [editingMetrics, setEditingMetrics] = useState<RenderedPageMetrics | null>(null);
 
   useLayoutEffect(() => {
     if (editingId) {
@@ -349,7 +354,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
   );
 
   const handlePageChange = useCallback((pageNum: number, page: PdfPageState) => {
-    setPages((prev) => prev[pageNum] === page ? prev : { ...prev, [pageNum]: page });
+    setPages(prev => (prev[pageNum] ?? "loading") === page.status ? prev : { ...prev, [pageNum]: page.status });
     const pending = pendingActivateRef.current;
     if (page.status === "error") pendingActivateRef.current = null;
     if (page.status === "ready" && pending?.rect.page === pageNum) {
@@ -358,13 +363,13 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
     }
   }, []);
 
-  const documentFailed = pdf.status === "error" || Object.values(pages).some(page => page.status === "error");
+  const documentFailed = pdf.status === "error" || Object.values(pages).includes("error");
   const isPageReady = (number: number) =>
-    pdf.status === "ready" && !documentFailed && pages[number]?.status === "ready";
-  const requiredPages = new Set([1, ...(session?.myFields.map(field => field.rect.page) ?? [])]);
-  const pagesReady = [...requiredPages].every(isPageReady);
+    pdf.status === "ready" && !documentFailed && pages[number] === "ready";
+  const consentReady = isPageReady(1);
+  const pagesReady = consentReady && [...fieldsByPage.keys()].every(isPageReady);
   const canConsent = useRef(false);
-  useLayoutEffect(() => { canConsent.current = pagesReady; }, [pagesReady]);
+  useLayoutEffect(() => { canConsent.current = consentReady; }, [consentReady]);
 
   async function handleDownloadPdf(includeStamps: boolean) {
     if (!session) return;
@@ -424,7 +429,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
   }
 
   async function handleConsentContinue() {
-    if (!pagesReady) return;
+    if (!consentReady) return;
     if (!agreed) {
       setConsentError(t("sign.consent.agreeRequired"));
       return;
@@ -536,6 +541,11 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
       focusAndActivateField(field);
     }
   }
+
+  // Page controls keep a stable handler while a save or an edit changes the session.
+  const fieldAction = useRef(interactWithField);
+  useLayoutEffect(() => { fieldAction.current = interactWithField; });
+  const onField = useCallback((field: AgreementField, toggle?: boolean) => fieldAction.current(field, toggle), []);
 
   async function saveField(current: SigningSession, field: AgreementField, value: string | boolean) {
     setSession(withFieldValue(current, field.id, value));
@@ -750,7 +760,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
     ? <p className="hb-meta">{t("sign.outsideHelp", { senderName: agreement.senderName })}</p>
     : null;
 
-  const signerMap = new Map(agreement.signers.map((s) => [s.id, s]));
+  const activePage = session.myFields.find(field => field.id === activeFieldId)?.rect.page;
   const signerPosition = agreement.signers.findIndex(({ id }) => id === signer.id);
   const nextSigner = agreement.signInOrder ? agreement.signers[signerPosition + 1] : undefined;
   const myFields = sortFieldsReadingOrder(session.myFields);
@@ -877,7 +887,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                 <input
                   type="checkbox"
                   checked={agreed}
-                  disabled={!pagesReady}
+                  disabled={!consentReady}
                   onChange={(event) => {
                     setAgreed(event.target.checked);
                     if (event.target.checked) setConsentError(null);
@@ -890,7 +900,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                 </span>
               </label>
 
-              {!pagesReady && !documentFailed ? (
+              {!consentReady && !documentFailed ? (
                 <p className="hb-meta">{t("sign.documentLoadingWait")}</p>
               ) : null}
 
@@ -904,7 +914,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
               <Button
                 variant="primary"
                 block
-                disabled={busy || !pagesReady}
+                disabled={busy || !consentReady}
                 onClick={() => void handleConsentContinue()}
               >
                 {t("sign.consent.continue")}
@@ -914,21 +924,15 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
             <div className="hb-sign-dim" aria-hidden="true">
               <div className="hb-pdf-stage">
                 <div className="hb-pdf-page-box">
-                  {[...requiredPages].map(page => (
-                    <div key={page} hidden={page !== 1}>
-                      <PdfPageCanvas
-                        signingDocumentId={demo ? undefined : agreement.document.id}
-                        pdfDoc={pdf.doc}
-                        docStatus={pdf.status}
-                        docError={t("sign.documentLoadFailedBody")}
-                        pageNumber={page}
-                        fitWidth="fill"
-                        lazy={page !== 1}
-                        background
-                        onPageChange={state => handlePageChange(page, state)}
-                      />
-                    </div>
-                  ))}
+                  <PdfPageCanvas
+                    signingDocumentId={demo ? undefined : agreement.document.id}
+                    pdfDoc={pdf.doc}
+                    docStatus={pdf.status}
+                    docError={t("sign.documentLoadFailedBody")}
+                    pageNumber={1}
+                    fitWidth="fill"
+                    onPageChange={state => handlePageChange(1, state)}
+                  />
                 </div>
               </div>
             </div>
@@ -964,7 +968,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
             )}
           </div>
 
-          <main className={`hb-sign-body${phoneSheet ? " hb-sign-sheet-open" : ""}`} style={keyboardStyle}>
+          <PdfPageStack className={`hb-sign-body${phoneSheet ? " hb-sign-sheet-open" : ""}`} style={keyboardStyle}>
             {outsideHelp}
             {documentFailed ? (
               <Banner tone="bad" title={t("sign.documentLoadFailedTitle")}>
@@ -992,7 +996,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                 <span className="hb-meta">{t(signer.adoptedStyle ? "sign.savedStyleNotice" : "sign.savedStyleLabel", {
                   style: t(signatureStyleLabel[signer.adoptedStyle ?? session.signerSavedStyle]),
                 })}</span>
-                <Button variant="secondary" disabled={busy || pdf.status !== "ready"}
+                <Button variant="secondary" disabled={busy || pdf.status !== "ready" || documentFailed}
                   onClick={() => setAdoptOpen(true)}>{t("sign.changeStyle")}</Button>
               </div>
             ) : null}
@@ -1003,411 +1007,36 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
               <Banner tone="bad">{downloadError}</Banner>
             ) : null}
 
-            {pageNumbers.map((pageNum) => {
-              const metrics = pages[pageNum]?.metrics;
-              const pageInfo = metrics && {
-                size: { width: metrics.widthPt, height: metrics.heightPt },
-                scale: metrics.scale,
-              };
-              const pageReady = isPageReady(pageNum);
-              const myPageFields = myFields.filter(
-                (f) => f.rect.page === pageNum
-              );
-              const otherSignedPageFields =
-                session.otherCommittedFields.filter(
-                  (f) => f.rect.page === pageNum
-                );
-              const isLastPage = pageNum === agreement.document.pageCount;
-              const otherSigners = agreement.signers.filter(
-                (s) => s.id !== signer.id
-              );
-
-              return (
-                <section
-                  key={pageNum}
-                  className="hb-sign-page-card"
-                  ref={(el) => {
-                    if (el) {
-                      pageSectionRefs.current.set(pageNum, el);
-                    } else {
-                      pageSectionRefs.current.delete(pageNum);
-                    }
-                  }}
-                  aria-label={t("pdf.pageOfTotal", {
-                    page: pageNum,
-                    total: agreement.document.pageCount,
-                  })}
-                >
-                  <div className="hb-sign-page-head">
-                    <span>{agreement.title}</span>
-                    <span className="hb-token">
-                      {t("pdf.pageOfTotal", {
-                        page: pageNum,
-                        total: agreement.document.pageCount,
-                      })}
-                    </span>
-                  </div>
-
-                  <div className="hb-pdf-stage">
-                    <div
-                      className="hb-pdf-page-box"
-                      style={
-                        {
-                          "--hb-pdf-scale": String(pageInfo?.scale ?? 1),
-                        } as React.CSSProperties
-                      }
-                    >
-                      <PdfPageCanvas
-                        signingDocumentId={demo ? undefined : agreement.document.id}
-                        pdfDoc={pdf.doc}
-                        docStatus={pdf.status}
-                        docError={t("sign.documentLoadFailedBody")}
-                        pageNumber={pageNum}
-                        fitWidth="fill"
-                        lazy
-                        background={requiredPages.has(pageNum)}
-                        onPageChange={state => handlePageChange(pageNum, state)}
-                      />
-
-                      {pageInfo && <div className="hb-pdf-overlay">
-                        {/* Other signers' ALREADY COMMITTED fields only */}
-                        {otherSignedPageFields.map((field) => {
-                          const owner = signerMap.get(field.signerId);
-                          const vp = pdfRectToViewportRect(
-                            field.rect,
-                            pageInfo.size,
-                            pageInfo.scale
-                          );
-                          const displayText = formatDisplayFieldValue(field);
-                          const fit =
-                            field.type !== "signature" &&
-                            field.type !== "initials" &&
-                            field.type !== "checkbox"
-                              ? computeFieldTextFit(field, displayText)
-                              : null;
-
-                          return (
-                            <div
-                              key={field.id}
-                              aria-hidden="true"
-                              className="hb-placed-field hb-placed-field-readonly"
-                              data-signer={
-                                owner ? String(owner.colorSlot) : "1"
-                              }
-                              style={{
-                                left: `${vp.left}px`,
-                                top: `${vp.top}px`,
-                                width: `${vp.width}px`,
-                                height: `${vp.height}px`,
-                              }}
-                            >
-                              {field.type === "signature" ||
-                              field.type === "initials" ? (
-                                <SignatureStampPreview rect={field.rect} type={field.type}
-                                  strokes={field.committedStrokes}
-                                  style={owner?.adoptedStyle} text={displayText}
-                                  mark={demo ? t("demo.pdf.signature") : t("pdf.auditMark", { code: agreement.code })} />
-                              ) : (
-                                <span
-                                  style={
-                                    fit
-                                      ? {
-                                          fontSize: `${(fit.fontSizePt * pageInfo.scale).toFixed(2)}px`,
-                                        }
-                                      : undefined
-                                  }
-                                >
-                                  {displayText}
-                                </span>
-                              )}
-                            </div>
-                          );
-                        })}
-
-                        {/* Current signer's fields positioned on the real PDF page */}
-                        {myPageFields.map((field) => {
-                          const vp = pdfRectToViewportRect(
-                            field.rect,
-                            pageInfo.size,
-                            pageInfo.scale
-                          );
-                          const done = isFieldValueFilled(field);
-                          const isEditing = editingId === field.id;
-                          const isCurrent = phoneSheet ? isEditing : highlightedField?.id === field.id || isEditing;
-                          const isReadOnly = isReadOnlySignerField(field.type);
-                          const displayText = done
-                            ? formatDisplayFieldValue(field)
-                            : "";
-                          const fit =
-                            done &&
-                            field.type !== "signature" &&
-                            field.type !== "initials" &&
-                            field.type !== "checkbox"
-                              ? computeFieldTextFit(field, displayText)
-                              : null;
-                          const position = {
-                            left: `${vp.left}px`, top: `${vp.top}px`, width: `${vp.width}px`, height: `${vp.height}px`,
-                          };
-
-                          if (isSigningTextField(field.type)) {
-                            const register = (element: HTMLElement | null) => {
-                              if (element) textBoxRefs.current.set(field.id, element);
-                              else textBoxRefs.current.delete(field.id);
-                            };
-                            if (isEditing && phoneSheet) {
-                              const preview = formatDisplayFieldValue({ ...field, value: editing.value });
-                              const { fontSizePt } = computeFieldTextFit(field, editing.value);
-                              return <div key={field.id} ref={register} aria-hidden="true" style={position}
-                                className="hb-placed-field hb-placed-field-selected hb-sign-field-preview">
-                                <span style={{ fontSize: `${fontSizePt * pageInfo.scale}px` }}>{preview}</span>
-                              </div>;
-                            }
-                            if (isEditing && !phone && fieldInputProps) {
-                              return <div key={field.id} ref={register} className="hb-sign-inline-field"
-                                style={{ ...position, "--hb-sign-label-room": `${pageInfo.size.width * pageInfo.scale - vp.left}px` } as CSSProperties}>
-                                <label className="hb-sign-inline-tag" htmlFor={editorId}>{editorLabel}</label>
-                                <SigningFieldInput {...fieldInputProps} onBlur={handleEditorBlur}
-                                  inlineSize={getTextFieldBaseSizePt(field.rect) * pageInfo.scale} />
-                              </div>;
-                            }
-                            return <button key={field.id} type="button" ref={register} data-signer={String(signer.colorSlot)}
-                              className={`hb-placed-field hb-placed-field-interactive${isCurrent ? " hb-placed-field-selected" : ""}`}
-                              style={position} disabled={!pageReady}
-                              aria-label={t("sign.editFieldOnPage", { label: signingFieldLabel(field) })}
-                              onPointerDown={(event) => { if (phoneSheet) event.preventDefault(); }}
-                              onClick={() => interactWithField(field)}>
-                              <span style={fit ? { fontSize: `${fit.fontSizePt * pageInfo.scale}px` } : undefined}>
-                                {done ? displayText : signingFieldLabel(field)}
-                              </span>
-                              <span className="hb-fbox-chip">{signer.initials}</span>
-                            </button>;
-                          }
-
-                          const PageField = phoneSheet && !isReadOnly ? "button" : "div";
-                          return (
-                            <PageField
-                              key={field.id}
-                              aria-hidden={!phoneSheet}
-                              {...(PageField === "button" && {
-                                type: "button", disabled: !pageReady,
-                                "aria-label": signingFieldLabel(field),
-                                "aria-pressed": field.type === "checkbox" ? done : undefined,
-                                onPointerDown: (event) => event.preventDefault(),
-                              })}
-                              data-signer={String(signer.colorSlot)}
-                              className={[
-                                "hb-placed-field",
-                                isReadOnly || !pageReady
-                                  ? "hb-placed-field-readonly"
-                                  : "hb-placed-field-interactive",
-                                isCurrent ? "hb-placed-field-selected" : "",
-                              ]
-                                .filter(Boolean)
-                                .join(" ")}
-                              style={position}
-                              onClick={
-                                isReadOnly || !pageReady
-                                  ? undefined
-                                  : () => interactWithField(field)
-                              }
-                            >
-                              {done ? (
-                                field.type === "signature" ||
-                                field.type === "initials" ? (
-                                  <SignatureStampPreview rect={field.rect} type={field.type}
-                                  strokes={field.committedStrokes ?? session.drawnAdoption?.[field.type]?.strokes}
-                                  style={signer.adoptedStyle} text={displayText}
-                                  mark={demo ? t("demo.pdf.signature") : t("pdf.auditMark", { code: agreement.code })} />
-                                ) : (
-                                  <span
-                                    style={
-                                      fit
-                                        ? {
-                                            fontSize: `${(fit.fontSizePt * pageInfo.scale).toFixed(2)}px`,
-                                          }
-                                        : undefined
-                                    }
-                                  >
-                                    {displayText}
-                                  </span>
-                                )
-                              ) : (
-                                <span>{t(FIELD_LABEL_KEYS[field.type])}</span>
-                              )}
-                              {!(done && (field.type === "signature" || field.type === "initials")) ? (
-                                <span className="hb-fbox-chip">{signer.initials}</span>
-                              ) : null}
-                            </PageField>
-                          );
-                        })}
-                      </div>}
-                    </div>
-                  </div>
-
-                  {/* Accessible 44px phone-first guided fields for this page */}
-                  {!phoneSheet && myPageFields.length > 0 ? (
-                    <div className="hb-sign-fields-list">
-                      <p className="hb-label">
-                        {t("sign.pageFieldsHeading", { page: pageNum })}
-                      </p>
-
-                      {myPageFields.map((field) => {
-                        const fieldLabel = signingFieldLabel(field);
-                        const done = isFieldValueFilled(field);
-                        const isCurrent = highlightedField?.id === field.id;
-                        const isAutoDate = field.type === "date_signed";
-                        const isReadOnly = isReadOnlySignerField(field.type);
-                        const isIdentityField =
-                          field.type === "full_name" || field.type === "email";
-                        const guideLabel =
-                          field.type === "signature" ||
-                          field.type === "initials"
-                            ? t("sign.guideSign")
-                            : t("sign.guideFill");
-
-                        const placeholder =
-                          field.type === "signature"
-                            ? t("sign.tapToSign")
-                            : field.type === "initials"
-                              ? t("sign.tapToInitial")
-                              : isAutoDate
-                                ? t("sign.dateSignedPending")
-                                : field.type === "checkbox"
-                                  ? t("sign.checkboxUnchecked")
-                                  : field.required
-                                    ? t("sign.fieldRequiredPlaceholder", {
-                                        label: fieldLabel,
-                                      })
-                                    : t("sign.fieldOptionalPlaceholder", {
-                                        label: fieldLabel,
-                                      });
-
-                        const boxContent = (
-                          <>
-                            <span className="hb-fbox-label">
-                              {done ? (
-                                <Icon name="check" size="sm" />
-                              ) : (
-                                <Icon
-                                  name={FIELD_ICONS[field.type]}
-                                  size={field.type === "signature" ? "md" : "sm"}
-                                />
-                              )}
-                              {done ? (
-                                field.type === "signature" ||
-                                field.type === "initials" ? (
-                                  <>
-                                    <span className="hb-sr">{formatDisplayFieldValue(field)}</span>
-                                    <SignatureStampPreview rect={field.rect} type={field.type}
-                                      strokes={field.committedStrokes ?? session.drawnAdoption?.[field.type]?.strokes}
-                                      style={signer.adoptedStyle} text={formatDisplayFieldValue(field)} />
-                                  </>
-                                ) : (
-                                  <span>{formatDisplayFieldValue(field)}</span>
-                                )
-                              ) : (
-                                <span>{placeholder}</span>
-                              )}
-                            </span>
-                            <span className="hb-fbox-chip">
-                              {signer.initials}
-                            </span>
-                          </>
-                        );
-
-                        return (
-                          <div
-                            key={field.id}
-                            className="hb-sign-field-item"
-                            ref={(el) => {
-                              if (el) {
-                                fieldCardRefs.current.set(field.id, el);
-                              } else {
-                                fieldCardRefs.current.delete(field.id);
-                              }
-                            }}
-                          >
-                            <span className="hb-meta">
-                              {isIdentityField
-                                ? `${fieldLabel} · ${t("sign.readOnlyFromSender", {
-                                    senderFirstName: agreement.senderFirstName,
-                                  })}`
-                                : fieldLabel}
-                            </span>
-                            {isReadOnly ? (
-                              <div
-                                className={
-                                  done ? "hb-fbox hb-fbox-done" : "hb-fbox"
-                                }
-                                data-signer={String(signer.colorSlot)}
-                                data-readonly="true"
-                              >
-                                {boxContent}
-                              </div>
-                            ) : (
-                              <div className={isCurrent ? "hb-guide-row" : undefined}>
-                                {isCurrent ? (
-                                  <button
-                                    type="button"
-                                    className="hb-guide"
-                                    disabled={!pageReady}
-                                    aria-label={t("sign.guideNextAria", {
-                                      label: fieldLabel,
-                                    })}
-                                    onClick={() => interactWithField(field, false)}
-                                  >
-                                    <Icon name="pen" size="sm" />
-                                    <span>{guideLabel}</span>
-                                  </button>
-                                ) : null}
-                                <button
-                                  type="button"
-                                  className={`hb-fbox${isCurrent ? " hb-fbox-active" : done ? " hb-fbox-done" : ""}`}
-                                  disabled={!pageReady}
-                                  data-signer={String(signer.colorSlot)}
-                                  aria-pressed={field.type === "checkbox" ? done : undefined}
-                                  onKeyDown={(event) => {
-                                    if (field.type === "checkbox" && event.key === "Enter" && event.repeat) event.preventDefault();
-                                  }}
-                                  onClick={() =>
-                                    interactWithField(field)
-                                  }
-                                >
-                                  {boxContent}
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : null}
-
-                  {/* Other signers' status on the final page */}
-                  {isLastPage && otherSigners.length > 0 ? (
-                    <div className="hb-stack-xs">
-                      {otherSigners.map((other) => (
-                        <p key={other.id} className="hb-meta">
-                          {other.status === "signed" && other.signedAt
-                            ? t("sign.otherSignerSigned", {
-                                name: other.name,
-                                date: formatDateTime(other.signedAt, organization.timezone),
-                              })
-                            : agreement.signInOrder
-                              ? `${other.name} · ${t(other.id === nextSigner?.id ? "order.signsAfterYou" : "sign.done.statusWaiting")}`
-                              : t("sign.otherSignerWaiting", {
-                                name: other.name,
-                              })}
-                        </p>
-                      ))}
-                    </div>
-                  ) : null}
-                </section>
-              );
-            })}
+            {pageNumbers.map(pageNum => (
+              <SigningPage
+                key={pageNum}
+                pageNum={pageNum}
+                session={session}
+                demo={demo}
+                pdfDoc={pdf.doc}
+                pdfStatus={pdf.status}
+                pageReady={isPageReady(pageNum)}
+                myPageFields={fieldsByPage.get(pageNum) ?? noFields}
+                otherSignedPageFields={otherFieldsByPage.get(pageNum) ?? noFields}
+                active={editingPage === pageNum || (activePage === pageNum && (adoptOpen || !pages[pageNum]))}
+                highlightedField={highlightedField?.rect.page === pageNum ? highlightedField : null}
+                phoneSheet={phoneSheet}
+                editing={editingPage === pageNum ? editing : null}
+                fieldInputProps={editingPage === pageNum ? fieldInputProps : null}
+                editorLabel={editingPage === pageNum ? editorLabel : ""}
+                editorId={editorId}
+                handleEditorBlur={editingPage === pageNum ? handleEditorBlur : undefined}
+                setEditingMetrics={setEditingMetrics}
+                handlePageChange={handlePageChange}
+                interactWithField={onField}
+                pageSectionRefs={pageSectionRefs}
+                textBoxRefs={textBoxRefs}
+                fieldCardRefs={fieldCardRefs}
+              />
+            ))}
 
             <SignerFooter newTab />
-          </main>
+          </PdfPageStack>
 
           {/* Sticky bottom bar */}
           <div ref={bottomBar} className={`hb-bottombar${phoneSheet ? " hb-sign-entry-sheet" : ""}`}
@@ -1449,6 +1078,9 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
                 (!highlightedField && !editing && !canFinish) ||
                 (phoneTextPage !== undefined && !isPageReady(phoneTextPage)) ||
                 (editing !== null && !isPageReady(editing.field.rect.page))}
+                onKeyDown={event => {
+                  if (event.key === "Enter" && event.repeat) event.preventDefault();
+                }}
                 onPointerDown={(event) => { if (editing) event.preventDefault(); }}
                 onClick={() => {
                   if (editing) void leaveEditor("advance");
@@ -1637,6 +1269,7 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
         needsInitials={myFields.some(({ type }) => type === "initials")}
         loadStyles={signingRepo.getTypingStyles ? loadTypingStyles : undefined}
         error={actionError}
+        documentFailed={documentFailed}
         busy={busy}
         onConfirm={(style) => void handleAdoptConfirmed(style)}
         onDrawnConfirm={signingRepo.adoptDrawnSignature ? (drawing) => void handleAdoptConfirmed(drawing) : undefined}
@@ -1645,3 +1278,447 @@ export function SigningExperience({ access, initialSession, demo = false }: Sign
     </SignerFrame>
   );
 }
+
+const noFields: AgreementField[] = [];
+
+function groupFields(fields: readonly AgreementField[] = []) {
+  const groups = new Map<number, AgreementField[]>();
+  for (const field of sortFieldsReadingOrder(fields)) {
+    const group = groups.get(field.rect.page);
+    if (group) group.push(field);
+    else groups.set(field.rect.page, [field]);
+  }
+  return groups;
+}
+
+interface SigningPageProps {
+  pageNum: number;
+  session: SigningSession;
+  demo: boolean;
+  pdfDoc: PdfPageCanvasProps["pdfDoc"];
+  pdfStatus: PdfPageCanvasProps["docStatus"];
+  pageReady: boolean;
+  myPageFields: AgreementField[];
+  otherSignedPageFields: AgreementField[];
+  active: boolean;
+  highlightedField: AgreementField | null;
+  phoneSheet: boolean;
+  editing: TextEdit | null;
+  fieldInputProps: ComponentProps<typeof SigningFieldInput> | null;
+  editorLabel: string;
+  editorId: string;
+  handleEditorBlur?: (event: FocusEvent<HTMLElement>) => void;
+  setEditingMetrics: (metrics: RenderedPageMetrics | null) => void;
+  handlePageChange: (page: number, state: PdfPageState) => void;
+  interactWithField: (field: AgreementField, toggle?: boolean) => void;
+  pageSectionRefs: RefObject<Map<number, HTMLElement>>;
+  textBoxRefs: RefObject<Map<string, HTMLElement>>;
+  fieldCardRefs: RefObject<Map<string, HTMLElement>>;
+}
+
+const SigningPage = memo(function SigningPage({
+  pageNum, session, demo, pdfDoc, pdfStatus, pageReady, myPageFields, otherSignedPageFields,
+  active, highlightedField, phoneSheet, editing, fieldInputProps, editorLabel, editorId,
+  handleEditorBlur, setEditingMetrics, handlePageChange, interactWithField, pageSectionRefs, textBoxRefs, fieldCardRefs,
+}: SigningPageProps) {
+  const { agreement, signer, organization } = session;
+  const signerPosition = agreement.signers.findIndex(({ id }) => id === signer.id);
+  const nextSigner = agreement.signInOrder ? agreement.signers[signerPosition + 1] : undefined;
+  const [metrics, setMetrics] = useState<RenderedPageMetrics | null>(null);
+  const editingId = editing?.field.id;
+  useLayoutEffect(() => {
+    if (editingId) setEditingMetrics(metrics);
+  }, [editingId, metrics, setEditingMetrics]);
+  const pageInfo = metrics && {
+    size: { width: metrics.widthPt, height: metrics.heightPt },
+    scale: metrics.scale,
+  };
+  const isLastPage = pageNum === agreement.document.pageCount;
+  const otherSigners = agreement.signers.filter(
+    (s) => s.id !== signer.id
+  );
+
+  return (
+    <section
+      className="hb-sign-page-card"
+      ref={(el) => {
+        if (el) {
+          pageSectionRefs.current.set(pageNum, el);
+        } else {
+          pageSectionRefs.current.delete(pageNum);
+        }
+      }}
+      aria-label={t("pdf.pageOfTotal", {
+        page: pageNum,
+        total: agreement.document.pageCount,
+      })}
+    >
+      <div className="hb-sign-page-head">
+        <span>{agreement.title}</span>
+        <span className="hb-token">
+          {t("pdf.pageOfTotal", {
+            page: pageNum,
+            total: agreement.document.pageCount,
+          })}
+        </span>
+      </div>
+
+      <div className="hb-pdf-stage">
+        <div
+          className="hb-pdf-page-box"
+          style={
+            {
+              "--hb-pdf-scale": String(pageInfo?.scale ?? 1),
+            } as React.CSSProperties
+          }
+        >
+          <PdfPageCanvas
+            signingDocumentId={demo ? undefined : agreement.document.id}
+            pdfDoc={pdfDoc}
+            docStatus={pdfStatus}
+            docError={t("sign.documentLoadFailedBody")}
+            pageNumber={pageNum}
+            fitWidth="fill"
+            lazy
+            background={pageNum === 1 || myPageFields.length > 0}
+            active={active}
+            onPaintChange={setMetrics}
+            onPageChange={state => handlePageChange(pageNum, state)}
+          />
+
+          {pageInfo && <div className="hb-pdf-overlay">
+            {/* Other signers' ALREADY COMMITTED fields only */}
+            {otherSignedPageFields.map((field) => {
+              const owner = agreement.signers.find(s => s.id === field.signerId);
+              const vp = pdfRectToViewportRect(
+                field.rect,
+                pageInfo.size,
+                pageInfo.scale
+              );
+              const displayText = formatDisplayFieldValue(field);
+              const fit =
+                field.type !== "signature" &&
+                field.type !== "initials" &&
+                field.type !== "checkbox"
+                  ? computeFieldTextFit(field, displayText)
+                  : null;
+
+              return (
+                <div
+                  key={field.id}
+                  aria-hidden="true"
+                  className="hb-placed-field hb-placed-field-readonly"
+                  data-signer={
+                    owner ? String(owner.colorSlot) : "1"
+                  }
+                  style={{
+                    left: `${vp.left}px`,
+                    top: `${vp.top}px`,
+                    width: `${vp.width}px`,
+                    height: `${vp.height}px`,
+                  }}
+                >
+                  {field.type === "signature" ||
+                  field.type === "initials" ? (
+                    <SignatureStampPreview rect={field.rect} type={field.type}
+                      strokes={field.committedStrokes}
+                      style={owner?.adoptedStyle} text={displayText}
+                      mark={demo ? t("demo.pdf.signature") : t("pdf.auditMark", { code: agreement.code })} />
+                  ) : (
+                    <span
+                      style={
+                        fit
+                          ? {
+                              fontSize: `${(fit.fontSizePt * pageInfo.scale).toFixed(2)}px`,
+                            }
+                          : undefined
+                      }
+                    >
+                      {displayText}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+
+            {/* Current signer's fields positioned on the real PDF page */}
+            {myPageFields.map((field) => {
+              const vp = pdfRectToViewportRect(
+                field.rect,
+                pageInfo.size,
+                pageInfo.scale
+              );
+              const done = isFieldValueFilled(field);
+              const isEditing = editingId === field.id;
+              const isCurrent = phoneSheet ? isEditing : highlightedField?.id === field.id || isEditing;
+              const isReadOnly = isReadOnlySignerField(field.type);
+              const displayText = done
+                ? formatDisplayFieldValue(field)
+                : "";
+              const fit =
+                done &&
+                field.type !== "signature" &&
+                field.type !== "initials" &&
+                field.type !== "checkbox"
+                  ? computeFieldTextFit(field, displayText)
+                  : null;
+              const position = {
+                left: `${vp.left}px`, top: `${vp.top}px`, width: `${vp.width}px`, height: `${vp.height}px`,
+              };
+
+              if (isSigningTextField(field.type)) {
+                const register = (element: HTMLElement | null) => {
+                  if (element) textBoxRefs.current.set(field.id, element);
+                  else textBoxRefs.current.delete(field.id);
+                };
+                if (editing && isEditing && phoneSheet) {
+                  const preview = formatDisplayFieldValue({ ...field, value: editing.value });
+                  const { fontSizePt } = computeFieldTextFit(field, editing.value);
+                  return <div key={field.id} ref={register} aria-hidden="true" style={position}
+                    className="hb-placed-field hb-placed-field-selected hb-sign-field-preview">
+                    <span style={{ fontSize: `${fontSizePt * pageInfo.scale}px` }}>{preview}</span>
+                  </div>;
+                }
+                if (isEditing && !phoneSheet && fieldInputProps) {
+                  return <div key={field.id} ref={register} className="hb-sign-inline-field"
+                    style={{ ...position, "--hb-sign-label-room": `${pageInfo.size.width * pageInfo.scale - vp.left}px` } as CSSProperties}>
+                    <label className="hb-sign-inline-tag" htmlFor={editorId}>{editorLabel}</label>
+                    <SigningFieldInput {...fieldInputProps} onBlur={handleEditorBlur}
+                      inlineSize={getTextFieldBaseSizePt(field.rect) * pageInfo.scale} />
+                  </div>;
+                }
+                return <button key={field.id} type="button" ref={register} data-signer={String(signer.colorSlot)}
+                  className={`hb-placed-field hb-placed-field-interactive${isCurrent ? " hb-placed-field-selected" : ""}`}
+                  style={position} disabled={!pageReady}
+                  aria-label={t("sign.editFieldOnPage", { label: signingFieldLabel(field) })}
+                  onPointerDown={(event) => { if (phoneSheet) event.preventDefault(); }}
+                  onClick={() => interactWithField(field)}>
+                  <span style={fit ? { fontSize: `${fit.fontSizePt * pageInfo.scale}px` } : undefined}>
+                    {done ? displayText : signingFieldLabel(field)}
+                  </span>
+                  <span className="hb-fbox-chip">{signer.initials}</span>
+                </button>;
+              }
+
+              const PageField = phoneSheet && !isReadOnly ? "button" : "div";
+              return (
+                <PageField
+                  key={field.id}
+                  aria-hidden={!phoneSheet}
+                  {...(PageField === "button" && {
+                    type: "button", disabled: !pageReady,
+                    "aria-label": signingFieldLabel(field),
+                    "aria-pressed": field.type === "checkbox" ? done : undefined,
+                    onPointerDown: (event) => event.preventDefault(),
+                  })}
+                  data-signer={String(signer.colorSlot)}
+                  className={[
+                    "hb-placed-field",
+                    isReadOnly || !pageReady
+                      ? "hb-placed-field-readonly"
+                      : "hb-placed-field-interactive",
+                    isCurrent ? "hb-placed-field-selected" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  style={position}
+                  onClick={
+                    isReadOnly || !pageReady
+                      ? undefined
+                      : () => interactWithField(field)
+                  }
+                >
+                  {done ? (
+                    field.type === "signature" ||
+                    field.type === "initials" ? (
+                      <SignatureStampPreview rect={field.rect} type={field.type}
+                      strokes={field.committedStrokes ?? session.drawnAdoption?.[field.type]?.strokes}
+                      style={signer.adoptedStyle} text={displayText}
+                      mark={demo ? t("demo.pdf.signature") : t("pdf.auditMark", { code: agreement.code })} />
+                    ) : (
+                      <span
+                        style={
+                          fit
+                            ? {
+                                fontSize: `${(fit.fontSizePt * pageInfo.scale).toFixed(2)}px`,
+                              }
+                            : undefined
+                        }
+                      >
+                        {displayText}
+                      </span>
+                    )
+                  ) : (
+                    <span>{t(FIELD_LABEL_KEYS[field.type])}</span>
+                  )}
+                  {!(done && (field.type === "signature" || field.type === "initials")) ? (
+                    <span className="hb-fbox-chip">{signer.initials}</span>
+                  ) : null}
+                </PageField>
+              );
+            })}
+          </div>}
+        </div>
+      </div>
+
+      {/* Accessible 44px phone-first guided fields for this page */}
+      {!phoneSheet && myPageFields.length > 0 ? (
+        <div className="hb-sign-fields-list">
+          <p className="hb-label">
+            {t("sign.pageFieldsHeading", { page: pageNum })}
+          </p>
+
+          {myPageFields.map((field) => {
+            const fieldLabel = signingFieldLabel(field);
+            const done = isFieldValueFilled(field);
+            const isCurrent = highlightedField?.id === field.id;
+            const isAutoDate = field.type === "date_signed";
+            const isReadOnly = isReadOnlySignerField(field.type);
+            const isIdentityField =
+              field.type === "full_name" || field.type === "email";
+            const guideLabel =
+              field.type === "signature" ||
+              field.type === "initials"
+                ? t("sign.guideSign")
+                : t("sign.guideFill");
+
+            const placeholder =
+              field.type === "signature"
+                ? t("sign.tapToSign")
+                : field.type === "initials"
+                  ? t("sign.tapToInitial")
+                  : isAutoDate
+                    ? t("sign.dateSignedPending")
+                    : field.type === "checkbox"
+                      ? t("sign.checkboxUnchecked")
+                      : field.required
+                        ? t("sign.fieldRequiredPlaceholder", {
+                            label: fieldLabel,
+                          })
+                        : t("sign.fieldOptionalPlaceholder", {
+                            label: fieldLabel,
+                          });
+
+            const boxContent = (
+              <>
+                <span className="hb-fbox-label">
+                  {done ? (
+                    <Icon name="check" size="sm" />
+                  ) : (
+                    <Icon
+                      name={FIELD_ICONS[field.type]}
+                      size={field.type === "signature" ? "md" : "sm"}
+                    />
+                  )}
+                  {done ? (
+                    field.type === "signature" ||
+                    field.type === "initials" ? (
+                      <>
+                        <span className="hb-sr">{formatDisplayFieldValue(field)}</span>
+                        <SignatureStampPreview rect={field.rect} type={field.type}
+                          strokes={field.committedStrokes ?? session.drawnAdoption?.[field.type]?.strokes}
+                          style={signer.adoptedStyle} text={formatDisplayFieldValue(field)} />
+                      </>
+                    ) : (
+                      <span>{formatDisplayFieldValue(field)}</span>
+                    )
+                  ) : (
+                    <span>{placeholder}</span>
+                  )}
+                </span>
+                <span className="hb-fbox-chip">
+                  {signer.initials}
+                </span>
+              </>
+            );
+
+            return (
+              <div
+                key={field.id}
+                className="hb-sign-field-item"
+                ref={(el) => {
+                  if (el) {
+                    fieldCardRefs.current.set(field.id, el);
+                  } else {
+                    fieldCardRefs.current.delete(field.id);
+                  }
+                }}
+              >
+                <span className="hb-meta">
+                  {isIdentityField
+                    ? `${fieldLabel} · ${t("sign.readOnlyFromSender", {
+                        senderFirstName: agreement.senderFirstName,
+                      })}`
+                    : fieldLabel}
+                </span>
+                {isReadOnly ? (
+                  <div
+                    className={
+                      done ? "hb-fbox hb-fbox-done" : "hb-fbox"
+                    }
+                    data-signer={String(signer.colorSlot)}
+                    data-readonly="true"
+                  >
+                    {boxContent}
+                  </div>
+                ) : (
+                  <div className={isCurrent ? "hb-guide-row" : undefined}>
+                    {isCurrent ? (
+                      <button
+                        type="button"
+                        className="hb-guide"
+                        disabled={!pageReady}
+                        aria-label={t("sign.guideNextAria", {
+                          label: fieldLabel,
+                        })}
+                        onClick={() => interactWithField(field, false)}
+                      >
+                        <Icon name="pen" size="sm" />
+                        <span>{guideLabel}</span>
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className={`hb-fbox${isCurrent ? " hb-fbox-active" : done ? " hb-fbox-done" : ""}`}
+                      disabled={!pageReady}
+                      data-signer={String(signer.colorSlot)}
+                      aria-pressed={field.type === "checkbox" ? done : undefined}
+                      onKeyDown={(event) => {
+                        if (field.type === "checkbox" && event.key === "Enter" && event.repeat) event.preventDefault();
+                      }}
+                      onClick={() =>
+                        interactWithField(field)
+                      }
+                    >
+                      {boxContent}
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {/* Other signers' status on the final page */}
+      {isLastPage && otherSigners.length > 0 ? (
+        <div className="hb-stack-xs">
+          {otherSigners.map((other) => (
+            <p key={other.id} className="hb-meta">
+              {other.status === "signed" && other.signedAt
+                ? t("sign.otherSignerSigned", {
+                    name: other.name,
+                    date: formatDateTime(other.signedAt, organization.timezone),
+                  })
+                : agreement.signInOrder
+                  ? `${other.name} · ${t(other.id === nextSigner?.id ? "order.signsAfterYou" : "sign.done.statusWaiting")}`
+                  : t("sign.otherSignerWaiting", {
+                    name: other.name,
+                  })}
+            </p>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+});

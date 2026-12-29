@@ -1,9 +1,9 @@
 "use client";
 
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, type ComponentProps, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { queuePdfRender } from "./renderQueue";
+import { queuePdfRender, releasePdfCanvas } from "./renderQueue";
 import { A4_PAGE_SIZE_PT } from "@/lib/pdf/geometry";
 import { t } from "@/i18n";
 import {
@@ -44,6 +44,9 @@ export interface PdfPageCanvasProps {
   lazy?: boolean;
   /** Check even when off screen, behind pages near the viewport. */
   background?: boolean;
+  /** Keep an active editor mounted even during a programmatic scroll. */
+  active?: boolean;
+  onPaintChange?: (metrics: RenderedPageMetrics | null) => void;
   /** Signing only. The immutable document ID, never the personal link. */
   signingDocumentId?: string;
   ariaLabel?: string;
@@ -60,21 +63,45 @@ const loading: PdfPageState = { status: "loading", metrics: null, error: null };
 const MAX_FILL_WIDTH_PX = 680;
 const LAZY_ROOT_MARGIN = "400px 0px";
 
-function measureStageInnerWidth(canvas: HTMLCanvasElement): number | null {
-  // Chromium can briefly collapse the viewport to 1×1 during a full-page
-  // capture. Keep the last usable layout instead of scheduling a redraw.
+function measureStageInnerWidth(stage: HTMLElement): number | null {
   if (window.innerWidth <= 1 || window.innerHeight <= 1) return null;
-
-  const stage =
-    canvas.closest<HTMLElement>(".hb-pdf-stage") ??
-    canvas.parentElement?.parentElement ??
-    canvas.parentElement;
-  if (!stage) return null;
   const style = window.getComputedStyle(stage);
   const padLeft = Number.parseFloat(style.paddingLeft) || 0;
   const padRight = Number.parseFloat(style.paddingRight) || 0;
   const inner = Math.floor(stage.clientWidth - padLeft - padRight - 2);
   return inner > 0 ? inner : null;
+}
+
+function observeWidth(stage: HTMLElement, update: (width: number) => void) {
+  function measure() {
+    const width = measureStageInnerWidth(stage);
+    if (width !== null) update(width);
+  }
+  measure();
+  // Invalidate placement before the next browser input event.
+  const resize = () => flushSync(measure);
+  if (typeof ResizeObserver === "undefined") {
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }
+  const observer = new ResizeObserver(resize);
+  observer.observe(stage);
+  return () => observer.disconnect();
+}
+
+// Signing cards all have the same gutters. Only their canvases subscribe to width.
+const StackWidth = createContext<number | undefined>(undefined);
+
+export function PdfPageStack({ children, ...props }: ComponentProps<"main">) {
+  const container = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const stage = container.current?.querySelector<HTMLElement>(".hb-pdf-stage");
+    if (stage) return observeWidth(stage, inner => setWidth(Math.min(inner, MAX_FILL_WIDTH_PX)));
+  }, []);
+  return <main {...props} ref={container}>
+    <StackWidth.Provider value={width}>{children}</StackWidth.Provider>
+  </main>;
 }
 
 export function PdfPageCanvas({
@@ -87,6 +114,8 @@ export function PdfPageCanvas({
   fitWidth = "contain",
   lazy = false,
   background = false,
+  active = false,
+  onPaintChange,
   signingDocumentId,
   ariaLabel,
   onPageChange,
@@ -94,9 +123,12 @@ export function PdfPageCanvas({
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [nearViewport, setNearViewport] = useState(false);
-  const [stageWidthPx, setStageWidthPx] = useState<number | null>(null);
+  const sharedWidth = useContext(StackWidth);
+  const [localWidth, setLocalWidth] = useState<number | null>(null);
+  const stageWidthPx = sharedWidth ?? localWidth;
+  const naturalWidth = useRef(Infinity);
   const [aspect, setAspect] = useState(A4_PAGE_SIZE_PT.height / A4_PAGE_SIZE_PT.width);
-  const near = !lazy || nearViewport || typeof IntersectionObserver === "undefined";
+  const near = !lazy || active || nearViewport || typeof IntersectionObserver === "undefined";
   // A fresh tab has no render history. On reload, recheck even a previously
   // failed page with no fields. Never persist success, PDF bytes or a bearer.
   const retryKey = signingDocumentId ? `pdf-retry:${signingDocumentId}:${pageNumber}` : null;
@@ -120,83 +152,111 @@ export function PdfPageCanvas({
   }, [lazy]);
 
   useLayoutEffect(() => {
-    if (fitWidthPx || fitWidth === false) return;
+    if (sharedWidth !== undefined || fitWidthPx || fitWidth === false) return;
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const stage =
-      canvas.closest<HTMLElement>(".hb-pdf-stage") ??
-      canvas.parentElement?.parentElement ??
-      canvas.parentElement;
+    const stage = canvas?.closest<HTMLElement>(".hb-pdf-stage") ??
+      canvas?.parentElement?.parentElement ?? canvas?.parentElement;
     if (!stage) return;
-
-    const update = () => {
-      const inner = measureStageInnerWidth(canvas);
-      if (inner !== null) setStageWidthPx(fitWidth === "fill" ? Math.min(inner, MAX_FILL_WIDTH_PX) : inner);
-    };
-    update();
-    // Invalidate placement and signing before the next browser input event.
-    const resize = () => flushSync(update);
-    if (typeof ResizeObserver === "undefined") {
-      window.addEventListener("resize", resize);
-      return () => window.removeEventListener("resize", resize);
-    }
-    const observer = new ResizeObserver(resize);
-    observer.observe(stage);
-    return () => observer.disconnect();
-  }, [fitWidthPx, fitWidth]);
+    naturalWidth.current = Infinity;
+    return observeWidth(stage, inner => {
+      const cap = fitWidth === "fill" ? MAX_FILL_WIDTH_PX : naturalWidth.current;
+      setLocalWidth(previous => previous && Math.min(previous, cap) === Math.min(inner, cap) ? previous : inner);
+    });
+  }, [sharedWidth, fitWidthPx, fitWidth, pdfDoc, pageNumber]);
 
   // Object identity distinguishes A -> B -> A even when the sizes match.
-  // Leaving the viewport alone doesn't invalidate a completed paint.
+  // Releasing pixels does not change the target or its check result.
   const target = useMemo(() => ({
     pdfDoc, docStatus, pageNumber, scale, fitWidthPx, fitWidth, stageWidthPx,
   }), [pdfDoc, docStatus, pageNumber, scale, fitWidthPx, fitWidth, stageWidthPx]);
+  // A return to the same width needs fresh pixels after eviction.
+  const visit = useMemo(() => near ? { near } : null, [near]);
   // A paged editor reuses the same canvas. A success on another page
   // cannot clear a failure on this one.
   const [results, setResults] = useState<{
     doc: PDFDocumentProxy;
-    pages: Record<number, { target: typeof target; page: PdfPageState }>;
+    pages: Record<number, { target: typeof target; visit: typeof visit; page: PdfPageState }>;
   }>();
   const result = results?.doc === pdfDoc ? results.pages[pageNumber] : undefined;
   const failure = useMemo<PdfPageState>(() => ({
     status: "error", metrics: null, error: docError ?? t("pdf.loadError"),
   }), [docError]);
   const retry = failedBeforeReload && !result;
-  const shouldRender = near || background || retry;
+  const hasBitmap = visit !== null && result?.target === target && result.visit === visit;
+  // A new fit width changes the bitmap, not the frozen content checked for signing.
+  // Paged editors and explicit zoom still require a matching render.
+  const checked = Boolean(result && (result.target === target || (lazy && result.target.scale === scale)));
+  const shouldRender = near || (background && !checked) || retry;
   let pageState: PdfPageState = loading;
   if (docStatus === "error" || retry) pageState = failure;
-  else if (result && (result.target === target || result.page.status === "error")) {
+  else if (result && (checked || result.page.status === "error")) {
     pageState = result.page;
   }
 
   useLayoutEffect(() => {
-    if (!retryKey || !result || result.target !== target) return;
+    if (!retryKey || !result) return;
     try {
       if (result.page.status === "error") sessionStorage.setItem(retryKey, "1");
       else sessionStorage.removeItem(retryKey);
     } catch {
       // A blocked write must not interrupt status delivery.
     }
-  }, [retryKey, result, target]);
+  }, [retryKey, result]);
 
   const notify = useRef(onPageChange);
   useLayoutEffect(() => { notify.current = onPageChange; });
   useLayoutEffect(() => { notify.current?.(pageState); }, [pageState, pageNumber]);
 
-  const job = useRef<ReturnType<typeof queuePdfRender> | null>(null);
-  const ready = pageState.status === "ready";
-  useLayoutEffect(() => {
-    const canvas = canvasRef.current;
-    const { pdfDoc, docStatus, pageNumber, scale, fitWidthPx, fitWidth, stageWidthPx } = target;
-    if (!canvas || !pdfDoc || docStatus !== "ready" || !shouldRender || ready) return;
+  const visibleMetrics = hasBitmap ? pageState.metrics : null;
+  useLayoutEffect(() => { onPaintChange?.(visibleMetrics); }, [onPaintChange, visibleMetrics]);
 
-    const queued = queuePdfRender(canvas, background, async (signal) => {
+  const job = useRef<{
+    target: typeof target;
+    queue: ReturnType<typeof queuePdfRender>;
+    handle?: ReturnType<typeof startRenderPdfPageToCanvas>;
+  } | null>(null);
+  const currentVisit = useRef(visit);
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current!;
+    return () => {
+      job.current?.queue.cancel();
+      job.current = null;
+      releasePdfCanvas(canvas);
+    };
+  }, [pdfDoc]);
+
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current!;
+    currentVisit.current = visit;
+    const previous = job.current;
+    if (previous && previous.target !== target) {
+      // The queue serializes a replacement behind a check that has already started.
+      if (!previous.handle?.painted) previous.queue.cancel();
+      job.current = null;
+    }
+    // A scroll can discard queued work. Let a running task publish even if
+    // the page is no longer visible when the check settles.
+    if (job.current && !shouldRender && job.current.queue.dropPending()) job.current = null;
+    if (job.current) {
+      job.current.queue.prioritize(near);
+      return;
+    }
+    if (!near && canvas.width) canvas.width = canvas.height = 0;
+    const { pdfDoc, docStatus, pageNumber, scale, fitWidthPx, fitWidth, stageWidthPx } = target;
+    if (!pdfDoc || docStatus !== "ready" || !shouldRender || hasBitmap) return;
+
+    const queue = queuePdfRender(canvas, !near, async (signal) => {
       const publish = (page: PdfPageState) => {
         if (signal.aborted) return;
+        if (job.current?.queue === queue) job.current = null;
+        const retained = currentVisit.current;
+        if (!retained) canvas.width = canvas.height = 0;
+        else if (page.metrics) setAspect(page.metrics.heightPt / page.metrics.widthPt);
         setResults(previous => ({
           doc: pdfDoc,
           pages: {
             ...(previous?.doc === pdfDoc ? previous.pages : {}),
-            [pageNumber]: { target, page },
+            [pageNumber]: { target, visit: retained, page },
           },
         }));
       };
@@ -204,11 +264,12 @@ export function PdfPageCanvas({
         const page = await pdfDoc.getPage(pageNumber);
         if (signal.aborted) return;
         const base = page.getViewport({ scale: 1 });
-        if (fitWidth === "fill") setAspect(base.height / base.width);
+        naturalWidth.current = base.width;
         const width = fitWidthPx || (fitWidth && stageWidthPx
           ? (fitWidth === "fill" ? stageWidthPx : Math.min(stageWidthPx, base.width))
           : base.width);
         const handle = startRenderPdfPageToCanvas(pdfDoc, pageNumber, canvas, width / base.width * scale);
+        if (job.current) job.current.handle = handle;
         signal.addEventListener("abort", handle.cancel, { once: true });
         const metrics = await handle.promise;
         signal.removeEventListener("abort", handle.cancel);
@@ -220,14 +281,8 @@ export function PdfPageCanvas({
         publish({ status: "error", metrics: null, error });
       }
     });
-    job.current = queued;
-    return () => {
-      job.current = null;
-      queued.cancel();
-    };
-  }, [target, shouldRender, ready, background]);
-
-  useLayoutEffect(() => { job.current?.prioritize(near); }, [near, target, shouldRender, background]);
+    job.current = { target, queue };
+  }, [target, shouldRender, near, hasBitmap, visit]);
 
   // Reserve the page independently of PDF.js changing the backing bitmap.
   // A4 is the initial estimate until this page's viewport is available.
@@ -240,11 +295,12 @@ export function PdfPageCanvas({
       role="img"
       aria-label={ariaLabel ?? t("pdf.pageAriaLabel", { page: pageNumber })}
       data-pdf-status={pageState.status}
-      data-pdf-lazy-deferred={shouldRender || ready ? undefined : "true"}
+      data-pdf-painted={hasBitmap && pageState.status === "ready"}
+      data-pdf-lazy-deferred={shouldRender || checked ? undefined : "true"}
     >
-      <canvas ref={canvasRef} className="hb-pdf-canvas"
+      <canvas ref={canvasRef} width={0} height={0} className="hb-pdf-canvas" data-fit-layout={layoutWidth ? "" : undefined}
         style={layoutWidth ? { width: layoutWidth, height: layoutWidth * aspect } : undefined} />
-      {pageState.status === "loading" ? (
+      {pageState.status === "loading" || (near && !hasBitmap && pageState.status === "ready") ? (
         <p className="hb-pdf-status hb-meta">{t("pdf.loading")}</p>
       ) : null}
       {pageState.status === "error" ? (

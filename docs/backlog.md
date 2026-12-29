@@ -83,7 +83,7 @@ Moved from the product brief on 28 Dec 2026 (decision D41). Each gap is where an
 
 ## Resolved work
 
-- Signing waits for the first page and the signer's field pages before consent and Finish. A failed page stays blocked through redraw. Resizing a long document queues nearby pages and signing checks with two renders at a time. Both field editors wait for current page metrics before accepting placement.
+- Consent waits for the first page. Finish also waits for the signer's field pages. A failed page stays blocked through redraw. Signing keeps successful checks across width changes and releases distant canvases. Up to two renders run at once. Both field editors wait for current page metrics before accepting placement.
 
 - Holding Enter toggles a guided signing checkbox only once.
 - The brand link leaves the browser’s context menu available when the Popover API is missing.

@@ -1,4 +1,5 @@
 import "./pdfjs-compat.mjs";
+import { version } from "pdfjs-dist/package.json";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { t } from "@/i18n";
 import { fontFailed, fontsSet } from "./page-fonts.mjs";
@@ -25,15 +26,27 @@ export async function getPdfJs(): Promise<PdfJs> {
  * PDF.js draws a page without its scan when a decoder can't be downloaded, and only its worker
  * knows. Fetch the decoders this file needs first. The worker then reads them from the cache.
  */
-async function requireImageDecoders(bytes: Uint8Array, directory: string) {
-  // Compressed page content can hide an inline fax image. JPEG 2000 can't be inline.
-  const files = ["jbig2_nowasm_fallback.js"];
-  if (/\/JPXDecode\b/.test(new TextDecoder("latin1").decode(bytes))) files.push("openjpeg_nowasm_fallback.js");
-  await Promise.all(files.map(async (file) => {
-    const response = await fetch(directory + file).catch(() => null);
-    const loaded = response?.ok && await response.arrayBuffer().catch(() => null);
-    if (!loaded || !loaded.byteLength) throw new Error(t("pdf.loadError"));
-  }));
+async function requireDecoder(file: string) {
+  const response = await fetch(`/pdf-worker/${version}/wasm/${file}`).catch(() => null);
+  const loaded = response?.ok && await response.arrayBuffer().catch(() => null);
+  if (!loaded || !loaded.byteLength) throw new Error(t("pdf.loadError"));
+}
+
+export async function preparePdfViewer() {
+  // Compressed content can hide an inline fax. Start both requests before the PDF arrives.
+  const [pdfjs] = await Promise.all([getPdfJs(), requireDecoder("jbig2_nowasm_fallback.js")]);
+  return pdfjs;
+}
+
+// JPEG 2000 can't be inline. Match /JPXDecode at a word boundary without a file-sized string.
+const jpx = "/JPXDecode";
+function needsJpeg2000(bytes: Uint8Array) {
+  for (let i = bytes.indexOf(47); i !== -1; i = bytes.indexOf(47, i + 1)) {
+    let j = 1;
+    while (j < jpx.length && bytes[i + j] === jpx.charCodeAt(j)) j++;
+    if (j === jpx.length && !/\w/.test(String.fromCharCode(bytes[i + j]))) return true;
+  }
+  return false;
 }
 
 /**
@@ -45,11 +58,12 @@ async function requireImageDecoders(bytes: Uint8Array, directory: string) {
  * - Main-thread canvas rendering (disableWorkerRendering: true)
  */
 export async function loadPdfDocument(
-  bytes: Uint8Array
+  bytes: Uint8Array,
+  prepared?: PdfJs
 ): Promise<PDFDocumentProxy> {
-  const pdfjs = await getPdfJs();
+  const pdfjs = prepared ?? await preparePdfViewer();
   const assets = `/pdf-worker/${pdfjs.version}/`;
-  await requireImageDecoders(bytes, assets + "wasm/");
+  if (needsJpeg2000(bytes)) await requireDecoder("openjpeg_nowasm_fallback.js");
   const task = pdfjs.getDocument({
     data: new Uint8Array(bytes),
     enableXfa: false,
@@ -98,6 +112,7 @@ export interface RenderedPageMetrics {
 export interface PdfRenderHandle {
   promise: Promise<RenderedPageMetrics>;
   cancel: () => void;
+  readonly painted?: boolean;
 }
 
 const maxCanvasPixels = 16_777_216;
@@ -110,6 +125,8 @@ export function startRenderPdfPageToCanvas(
   scale: number
 ): PdfRenderHandle {
   let cancelled = false;
+  let painted = false;
+  let cancelCheck: (() => void) | undefined;
   let activeTask: { cancel: () => void; promise: Promise<void> } | null = null;
 
   const promise = (async (): Promise<RenderedPageMetrics> => {
@@ -130,8 +147,10 @@ export function startRenderPdfPageToCanvas(
       maxCanvasPixels / viewport.width, maxCanvasPixels / viewport.height);
     canvas.width = Math.max(1, Math.floor(viewport.width * ratio));
     canvas.height = Math.max(1, Math.min(Math.floor(viewport.height * ratio), Math.floor(maxCanvasPixels / canvas.width)));
-    canvas.style.width = `${viewport.width}px`;
-    canvas.style.height = `${viewport.height}px`;
+    if (!canvas.hasAttribute?.("data-fit-layout")) {
+      canvas.style.width = `${viewport.width}px`;
+      canvas.style.height = `${viewport.height}px`;
+    }
 
     // Calling cleanup during another render makes PDF.js clear the objects before
     // that render's promise resolves. Count through the check, including on cancellation.
@@ -145,7 +164,19 @@ export function startRenderPdfPageToCanvas(
         transform: [canvas.width / viewport.width, 0, 0, canvas.height / viewport.height, 0, 0],
       });
       await activeTask.promise;
-      await requireImagesAndFonts(page, pdfjs);
+      painted = true;
+      activeTask = null;
+      // A worker waiting on a missing character map may never answer after
+      // teardown. End the check on disposal, or fail closed on a stalled request.
+      const stop = Promise.withResolvers<never>();
+      cancelCheck = () => stop.reject(new Error("RenderCancelled"));
+      const timeout = setTimeout(() => stop.reject(new Error(t("pdf.loadError"))), 30_000);
+      try {
+        await Promise.race([requireImagesAndFonts(page, pdfjs), stop.promise]);
+      } finally {
+        clearTimeout(timeout);
+        cancelCheck = undefined;
+      }
     } finally {
       activeTask = null;
       const remaining = pageRenders.get(page)! - 1;
@@ -168,8 +199,10 @@ export function startRenderPdfPageToCanvas(
 
   return {
     promise,
+    get painted() { return painted; },
     cancel: () => {
       cancelled = true;
+      cancelCheck?.();
       if (activeTask) {
         try {
           activeTask.cancel();
