@@ -1,6 +1,6 @@
 # Inwitness in the ChatGPT plugin directory
 
-**24 Dec 2026. Version 1.0.0 resubmitted and in review.** OpenAI rejected the first submission on 21 Dec (guideline 1.4: the reviewer account's sign-in asked for an emailed code). The reviewer account now bypasses Clerk's Device Trust, the MCP rescan found nothing, and the same package went back as a new draft. The ZIP includes the production walkthrough video link. For any later submission, the tool metadata and privacy notice must be on production before the directory scan.
+**24 Dec 2026. Version 1.0.0 resubmitted and in review.** OpenAI rejected the first submission on 21 Dec (guideline 1.4: the reviewer account's sign-in asked for an emailed code). The reviewer account's sign-in was fixed, the MCP rescan found nothing, and the same package went back as a new draft. The ZIP includes the production walkthrough video link. For any later submission, the tool metadata and privacy notice must be on production before the directory scan.
 
 | Listing field | Value |
 | --- | --- |
@@ -17,7 +17,7 @@ The [manifest](../chatgpt-plugin/plugin.json) holds the full listing copy, start
 
 ## Reviewer account
 
-Use a dedicated production email-and-password account with permission to send in an isolated test workspace. Seed a recent waiting agreement named **Review Services Agreement** with known signing progress. Keep it visible to the reviewer. Seed **Review Services Template** with two signer roles, **Client** and **Provider**, and a sender-filled field named **Project**. The two test mailboxes in the send case are controlled by Inwitness. Leave enough sending allowance for the walkthrough, review and retries. In the production Clerk dashboard, open **Users**, then the account's **Settings** tab, and turn on **Bypass Device Trust**: Clerk's Device Trust is on by default for this instance and emails a code at a password sign-in from a new browser, which rejected version 1.0.0 (21 Dec 2026). Verify from a fresh browser on another network that password sign-in succeeds without a new-device email code, MFA, magic link or private network.
+Use a dedicated production email-and-password account with permission to send in an isolated test workspace. Seed a recent waiting agreement named **Review Services Agreement** with known signing progress. Keep it visible to the reviewer. Seed **Review Services Template** with two signer roles, **Client** and **Provider**, and a sender-filled field named **Project**. The two test mailboxes in the send case are controlled by Inwitness. Leave enough sending allowance for the walkthrough, review and retries. In the production Clerk dashboard, open **Users**, then the account's **Settings** tab, and turn on **Bypass Device Trust**: Clerk's Device Trust is on by default for this instance and emails a code at a password sign-in from a new browser, which rejected version 1.0.0 (21 Dec 2026). Verify from a fresh browser on another network that password sign-in succeeds without a new-device email code, MFA, magic link or private network. Turn the bypass off again once the review ends, and back on only for the next submission.
 
 Keep the account available for later reviews. Enter the credentials, login URL, workspace name and sign-in instructions in **Review details**. Keep credentials out of the repository and ZIP.
 
