@@ -511,6 +511,11 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
                 <span className="hb-meta">{t("order.waitingFor", { name: summary.currentTurn.name })}</span>
               )}
               <span className="hb-mono hb-token">{agreement.code}</span>
+              {agreement.status === "expired" && agreement.expiresAt && (
+                <time className="hb-meta" dateTime={agreement.expiresAt}>
+                  {t("schedule.expiredOn", { date: formatDateTime(agreement.expiresAt, workspaceTimezone) })}
+                </time>
+              )}
               <span className="hb-meta">
                 {t("detail.sentByMeta", {
                   date: formatDate(agreement.sentAt ?? agreement.createdAt, timezone),
@@ -985,7 +990,7 @@ export function AgreementDetailView({ agreementId, initial, folders }: Agreement
                 </>
               ) : null}
             </Card>
-            {agreement.expiresAt && <AgreementScheduleCard agreement={agreement} timeZone={workspaceTimezone} now={clock}
+            {windowOpen && agreement.expiresAt && <AgreementScheduleCard agreement={agreement} timeZone={workspaceTimezone} now={clock}
               onSave={canManage && agreementsRepo.updateSchedule
                 ? (input) => agreementsRepo.updateSchedule!(agreementId, input) : undefined} />}
             {correctionSigner && agreementsRepo.correctSigner && (

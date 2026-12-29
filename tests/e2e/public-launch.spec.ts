@@ -257,9 +257,9 @@ test("P5 public pages share the site footer, use no browser storage and lead to 
   await captureBrandMenu(page, "public", true);
   await expect(banner.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/sign-in");
   await expect(banner.getByRole("link", { name: "Start free" })).toHaveAttribute("href", "/sign-up");
-  await expect(page.locator("#pricing").getByText("500 agreements a month, 50 a day", { exact: true })).toBeVisible();
+  await expect(page.locator("#pricing").getByText("500 agreements a month, 50 a day by default", { exact: true })).toBeVisible();
   const hero = page.getByRole("region", { name: "Inwitness: free e-signature for small organizations" });
-  await expect(hero.getByText("Free for your whole organization: 500 agreements a month, 50 a day. No credit card.")).toBeVisible();
+  await expect(hero.getByText("Free for your whole organization: 500 agreements a month, 50 a day by default. No credit card.")).toBeVisible();
   await expect(hero.getByText("Inwitness uses your Google account only to let you sign in.")).toBeVisible();
   await expect(page.locator('meta[property="og:image"]')).toHaveAttribute("content", "https://inwitness.app/social-image.png");
   expect((await page.request.get("/social-image.png")).headers()["content-type"]).toContain("image/png");
@@ -393,6 +393,9 @@ test("the public guides link to each article and reflow in a single column", asy
     await checkMetadata(guide.path, guide.title);
     await cards.getByRole("heading", { level: 2, name: guide.title, exact: true }).getByRole("link").click();
     await expect(page.getByRole("heading", { name: guide.title, level: 1 })).toBeVisible();
+    if (guide.path === "/guides/send-an-agreement-for-signature") {
+      await expect(page.getByText(t("guides.pdfImageTooLarge"), { exact: true })).toBeVisible();
+    }
     await checkLayout("main article > section");
     const pictures = page.getByRole("article", { name: guide.title }).getByRole("link", { name: /^Open full-size image\./u });
     expect(await pictures.count()).toBeGreaterThan(0);
@@ -742,6 +745,20 @@ test("the landing artwork and theme cookie follow the device and explicit choice
     await page.emulateMedia({ colorScheme: override });
     await expect(visibleHero).toHaveAttribute("data-picture-theme", override);
   }
+});
+
+test("the browser keeps its logo context menu without the Popover API", async ({ page }) => {
+  await page.goto("/privacy");
+  const logo = productLogo(page);
+  await logo.click({ button: "right" });
+  await expect(page.getByRole("menu", { name: "Brand files" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(logo).toBeFocused();
+  await page.evaluate(() => { Reflect.deleteProperty(HTMLElement.prototype, "showPopover"); });
+  expect(await logo.evaluate((link) => link.dispatchEvent(new MouseEvent("contextmenu", {
+    bubbles: true, cancelable: true, button: 2,
+  })))).toBe(true);
+  await expect(page.getByRole("menu", { name: "Brand files" })).toHaveCount(0);
 });
 
 test("logo context menu serves the public brand files and keeps home navigation", async ({ page }) => {

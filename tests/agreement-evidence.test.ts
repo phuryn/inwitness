@@ -14,6 +14,15 @@ import { sealSignerList } from "@/lib/data/real/completion";
 import type { Member } from "@/lib/data/types";
 import type { AgreementRow, CopyRecipientRow, EventRow, SignerRow } from "@/lib/supabase/types";
 
+it("distinguishes a bounce notice sent to the sender from the invitation that bounced", () => {
+  expect(evidenceEventText({
+    id: "notice", kind: "emailed", at: "2026-12-01T10:00:00Z", signerId: null, ip: null, device: "",
+    actor: { id: null, name: "Inwitness", email: null, identification: "system" },
+    email: { receiptId: "receipt", kind: "invitation_bounced", providerMessageId: null,
+      recipient: { id: "sender", name: "Alex Sender", email: "sender@example.test", role: "member" } },
+  })).toBe("Email sent to Alex Sender about a bounced signing invitation");
+});
+
 const referencePattern = /^AGR-[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{4}-[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{4}$/;
 
 it.each([

@@ -205,6 +205,11 @@ it("keeps the full-size picture link in sync with the current crop and theme", a
   }
 });
 
+it("explains how to upload a PDF again after a large image refusal", async () => {
+  render(await GuidePage({ params: Promise.resolve({ slug: "send-an-agreement-for-signature" }), searchParams: Promise.resolve({}) }));
+  expect(screen.getByText("If an image in the PDF is too large, scan or save it at a lower resolution, then upload the new file.")).toBeVisible();
+});
+
 it.each(guides)("renders checked control labels and live numbers in $slug", async (guide) => {
   const bodyKeys = guide.steps.flatMap((step) => [step.title, ...step.paragraphs]);
   const copyKeys = [guidesIndex.title, guidesIndex.summary, guide.title, guide.summary, ...bodyKeys];

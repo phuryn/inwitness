@@ -77,8 +77,14 @@ export async function drawCompletionCertificate(
   pdf.setSubject(evidence.reference);
   pdf.registerFontkit(fontkit);
   const fonts = Object.assign(readSignatureFonts(fontBytes), { document: readOutlineFont(fontBytes.document) });
+  // Wrapping tests the same fragments of long names and addresses across rows.
+  // Limit how many intermediate measurements we retain for one certificate.
+  const measured = new Map<string, CertificateLine>();
   const hasGlyph = (face: CertificateFace, codePoint: number) => fonts[face]?.hasGlyphForCodePoint(codePoint) ?? false;
   const layout = (value: string, size: number, order: readonly CertificateFace[]): CertificateLine => {
+    const key = `${order.join(",")}:${size}:${value}`;
+    const cached = measured.get(key);
+    if (cached) return cached;
     const runs = fontRuns(value, order, hasGlyph, () => ({
       face: order.find((face) => hasGlyph(face, 0xfffd)) ?? order[0], text: "�",
     })).map((run) => {
@@ -86,7 +92,9 @@ export async function drawCompletionCertificate(
       const advance = font.layout(run.text).glyphs.reduce((sum, glyph) => sum + glyph.advanceWidth, 0);
       return { ...run, width: advance * size / font.unitsPerEm };
     });
-    return { runs, width: runs.reduce((sum, run) => sum + run.width, 0) };
+    const line = { runs, width: runs.reduce((sum, run) => sum + run.width, 0) };
+    if (measured.size < 1024) measured.set(key, line);
+    return line;
   };
   const wrapped = new Map<string, CertificateLine[]>();
   const wrap = (value: string, size: number, available: number, order = bodyFonts) => {

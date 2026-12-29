@@ -224,7 +224,7 @@ describe("Stage A1 screens", () => {
 
     const hero = within(screen.getByRole("region", { name: /free e-signature/ }));
     const pricing = within(screen.getByRole("region", { name: "Free for your whole organization" }));
-    const allowance = hero.getByText("Free for your whole organization: 487 agreements a month, 42 a day. No credit card.");
+    const allowance = hero.getByText("Free for your whole organization: 487 agreements a month, 42 a day by default. No credit card.");
     const google = hero.getByText("Inwitness uses your Google account only to let you sign in.");
     const assistants = within(screen.getByRole("region", { name: "Send from Claude" }));
     expect(assistants.getByRole("link", { name: "Add Inwitness to Claude" })).toHaveAttribute("href", "https://claude.ai/directory/connectors/inwitness");
@@ -237,7 +237,7 @@ describe("Stage A1 screens", () => {
     expect(screen.getByText("Upload a PDF or Word file and add who signs. You don’t have to sign it yourself. Everyone else signs from an email link; people outside your workspace need no account. Set a signing order if needed.")).toBeVisible();
     const privacy = within(screen.getByRole("region", { name: "EU document storage and preparation" }));
     expect(privacy.getByRole("link", { name: "Data processing agreement" })).toHaveAttribute("href", "/dpa");
-    expect(pricing.getByText("487 agreements a month, 42 a day")).toBeInTheDocument();
+    expect(pricing.getByText("487 agreements a month, 42 a day by default")).toBeInTheDocument();
     expect(pricing.getByText("Only a free version exists today. There is no trial that ends.")).toBeVisible();
     expect(pricing.getByText("Each agreement you send counts once, however many people sign it. Signing what others send you never counts.")).toHaveClass("hb-meta");
     expect(pricing.getByText("Invite every colleague at no extra cost. No card.")).toBeVisible();

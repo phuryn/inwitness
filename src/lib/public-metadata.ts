@@ -12,7 +12,7 @@ export const demoFilm = {
 
 // Content revision dates for the public pages. Update a date when the page content changes.
 export const publicPages = {
-  "/": "2026-12-28",
+  "/": "2026-12-29",
   "/privacy": "2026-12-26",
   "/terms": "2026-12-12",
   "/dpa": "2026-12-12",
@@ -22,7 +22,7 @@ export const publicPages = {
   "/brand": "2026-12-09",
   "/for-signers": "2026-12-09",
   "/the-law": "2026-12-09",
-  "/pricing": "2026-12-27",
+  "/pricing": "2026-12-29",
   "/sub-processors": "2026-12-09",
 } as const;
 

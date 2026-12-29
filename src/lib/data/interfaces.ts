@@ -37,7 +37,7 @@ export interface AgreementsRepository {
     query?: string;
   }): Promise<Agreement[]>;
   getViewCounts(): Promise<AgreementViewCounts>;
-  getAgreement(id: string): Promise<Agreement | null>;
+  getAgreement(id: string, view?: "review"): Promise<Agreement | null>;
   /**
    * Freezes an uploaded PDF (flattens forms, strips active content, normalizes
    * rotation and crop box), registers it as an organization-owned document in the

@@ -9,14 +9,18 @@ const allowedTypes = new Set(["image/png", "image/jpeg", "image/webp", "image/gi
 export async function fetchCertificateLogo(value?: string) {
   const url = value && clerkLogoUrl(value);
   if (!url) return undefined;
+  const signal = AbortSignal.timeout(2000);
+  let cause = "network";
   try {
     const response = await fetch(url, {
-      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(2000),
+      cache: "no-store", redirect: "error", signal,
       headers: { Accept: "image/png, image/jpeg, image/webp, image/gif" },
     });
     const type = response.headers.get("content-type")?.split(";", 1)[0].trim();
     if (!response.ok || !response.body || !allowedTypes.has(type ?? "")) {
-      await response.body?.cancel();
+      await response.body?.cancel().catch(() => {});
+      console.warn("Certificate logo omitted", !response.ok
+        ? { cause: "http", status: response.status } : { cause: "invalid_response" });
       return undefined;
     }
     const reader = response.body.getReader();
@@ -27,14 +31,17 @@ export async function fetchCertificateLogo(value?: string) {
       if (done) break;
       length += value.byteLength;
       if (length > maxBytes) {
-        await reader.cancel();
+        await reader.cancel().catch(() => {});
+        console.warn("Certificate logo omitted", { cause: "size" });
         return undefined;
       }
       parts.push(value);
     }
+    cause = "decode";
     return await sharp(Buffer.concat(parts), { limitInputPixels: 4_194_304 })
       .resize(128, 128, { fit: "inside", withoutEnlargement: true }).png().toBuffer();
   } catch {
+    console.warn("Certificate logo omitted", { cause: cause === "network" && signal.aborted ? "timeout" : cause });
     return undefined;
   }
 }

@@ -28,6 +28,15 @@ function renderHeader() {
   return within(screen.getByRole("banner")).getByRole("link", { name: "Inwitness" });
 }
 
+it("leaves mouse and keyboard context menus native without showPopover", () => {
+  Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
+  const logo = renderHeader();
+  expect(fireEvent.contextMenu(logo, { button: 2 })).toBe(true);
+  expect(fireEvent.keyDown(logo, { key: "F10", shiftKey: true })).toBe(true);
+  expect(fireEvent.keyDown(logo, { key: "ContextMenu" })).toBe(true);
+  expect(logo).toHaveAttribute("aria-expanded", "false");
+});
+
 it("opens an ordered four-item menu from the product logo with same-origin downloads", () => {
   const logo = renderHeader();
   fireEvent.contextMenu(logo, { button: 2, clientX: 16, clientY: 20 });

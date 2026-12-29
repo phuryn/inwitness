@@ -13,6 +13,7 @@ import { SigningInputError, signingOperationSchema } from "@/lib/data/real/signi
 import { scheduleAgreementUpdates } from "@/lib/email/signing-outbox";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { SigningClosure } from "@/lib/domain/agreement-closure";
+import { closedSigningNotice } from "@/lib/data/real/agreement-closure";
 
 type ResolveSigner = () => ReturnType<typeof requireMemberSigner>;
 
@@ -35,11 +36,11 @@ async function lookup(resolve: ResolveSigner): Promise<ActionResult<SigningSessi
     return { ok: true, data: { state: "active", session } };
   } catch (error) {
     if (error instanceof SigningTurnError) return { ok: true, data: { state: "waiting-turn", ...error.details } };
-    if (error instanceof AgreementClosedError) return { ok: true, data: { state: "closed", closure: error.closure } };
+    if (error instanceof AgreementClosedError) return { ok: true, data: { state: "closed", closure: await closedSigningNotice(error) } };
     if (error instanceof AuthzError && error.status === 410) {
       try { await resolve(); }
       catch (closed) {
-        if (closed instanceof AgreementClosedError) return { ok: true, data: { state: "closed", closure: closed.closure } };
+        if (closed instanceof AgreementClosedError) return { ok: true, data: { state: "closed", closure: await closedSigningNotice(closed) } };
       }
       return { ok: false, error: error.message };
     }
@@ -117,9 +118,11 @@ async function decline(resolve: ResolveSigner, reason: unknown): Promise<ActionR
     requireMutationOrigin(incoming);
     const row = await declineSigning(await resolve(), reason, incoming);
     scheduleAgreementUpdates(row);
-    return { ok: true, data: { status: "declined", title: row.title, closedByName: row.closed_by_name ?? undefined } };
+    return { ok: true, data: await closedSigningNotice({
+      closure: { status: "declined", title: row.title, closedByName: row.closed_by_name ?? undefined }, sender: row,
+    }) };
   } catch (error) {
-    if (error instanceof AgreementClosedError) return { ok: true, data: error.closure };
+    if (error instanceof AgreementClosedError) return { ok: true, data: await closedSigningNotice(error) };
     return { ok: false, error: error instanceof AuthzError || error instanceof AgreementInputError
       ? error.message : t("auth.actionFailed") };
   }

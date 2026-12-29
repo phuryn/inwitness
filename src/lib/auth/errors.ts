@@ -25,8 +25,11 @@ export class AuthzError extends Error {
 }
 
 export class AgreementClosedError extends AuthzError {
-  constructor(readonly closure: SigningClosure) {
+  readonly sender?: { workspace_id: string; sender_id: string };
+
+  constructor(readonly closure: SigningClosure, row?: { workspace_id: string; sender_id: string }) {
     super("AGREEMENT_CLOSED", 410, signingClosureCopy(closure).title);
+    if (row) this.sender = { workspace_id: row.workspace_id, sender_id: row.sender_id };
   }
 }
 

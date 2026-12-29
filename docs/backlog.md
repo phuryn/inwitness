@@ -20,7 +20,6 @@ Known limitations and deferred work, each with its reopening trigger.
 | Opening completed agreement detail downloads the signed PDF immediately for inline preview | `src/components/agreements/AgreementDetailView.tsx` | Signed PDFs over 5 MB are common |
 | Drain and erasure workers run sequentially within each cron tick | `src/app/api/internal/` | Queue age exceeds one tick or erasure lasts more than three ticks |
 | Signature pad reads layout and re-renders on every pointer move | `src/components/signing/SignaturePad.tsx` | Signers report laggy drawing on mid-range phones |
-| The long-signer certificate rendering test reached its 20-second timeout during parallel unit runs on 24 Dec 2026, including a four-worker run, and passed both in isolation and in the complete single-worker suite | `tests/completion-certificate.test.ts` | Investigate the rendering test's runtime and worker concurrency before the next default-parallel gate |
 
 ## Security reports
 
@@ -47,11 +46,6 @@ Report vulnerabilities privately as described in [SECURITY.md](../SECURITY.md).
 | Copy initials on mixed-size PDFs | Uses A4 fallback for unopened pages before Send's exact bounds check | Senders report mixed-size copy-initials rejections |
 | Combining marks across fallback fonts on certificates | Precomposed Latin Extended characters (including Polish and Ukrainian) work cleanly; decomposed NFD clusters can offset across fallback faces | Signers report misplaced combining accents |
 | Non-breaking hyphen copy-paste fidelity on certificates | Drawn text matches; copied text can return U+2011 when sharing a subset | Readers need byte-exact copy/paste from certificate text |
-| Certificate logo fetch fallback logging | When Clerk's image host exceeds 2 s, the certificate seals cleanly without the logo and logs nothing | Investigate missing logos by logging fallback causes |
-| Reminders card visibility on closed agreements | Declined, voided, and expired agreements still show the Reminders and deadline card | Next agreement detail page pass |
-| Signer closed-state header byline & bounce activity wording | Closed-state header omits sender byline; bounce notice activity reads "Email sent" | Next signer/activity wording pass |
-| Right-click brand menu on Safari < 17 | Suppresses context menu before calling `showPopover()` without feature-detecting the Popover API | Feature-detect `popover` support in `ProductLogoLink` |
-| Held Enter key repeat on guided signing checkboxes | Key-repeat `keydown` events can toggle a focused checkbox back and forth | Ignore `event.repeat` on guided checkboxes |
 | Send guide overview for old drafts with unverified self-signers (review 052, R6, Low) | Sending can turn the older self-signer into an email invite even with signing order off | Next Send guide copy pass |
 
 ## Additional product follow-ups
@@ -64,7 +58,6 @@ Report vulnerabilities privately as described in [SECURITY.md](../SECURITY.md).
 | Opening Download during a pending field save can close the editor before the updated value appears | A signer reports a lost edit. |
 | The public FAQ shows the default limits of 500 per month and 50 per day | The global defaults change or the FAQ begins reading them from settings. |
 | Mailbox previews from before the Privacy footer was added can omit that link | The development mailbox needs to show current footers on historical messages. |
-| The hero and pricing card show the default allowance (500 a month, 50 a day); an operator can lower one workspace's limit, which that workspace meets only at Send | `src/app/page.tsx`, `landing.hero.allowanceWithLimits` | The next landing copy pass: add "by default" |
 | The `/try` sample certificate isn't stamped as a sample (the downloaded PDF already carries the signature the visitor drew) | `SigningExperience.tsx`, `scripts/generate-sample-pdfs.mjs` | The next sample refresh |
 | Library documents are files the workspace keeps and may or may not send for signature. Only PDF and Word are accepted. Two ideas remain open. Accept other file types (a deck, a spreadsheet) beside a client's agreements, and keep contracts signed outside Inwitness with the ones signed here. The segment already keeps a shared drive, and every library-document send so far was a file meant for signing. | Three customers ask to keep other file types or externally signed contracts in Inwitness. |
 
@@ -91,6 +84,17 @@ Moved from the product brief on 28 Dec 2026 (decision D41). Each gap is where an
 ## Resolved work
 
 - Signing waits for the first page and the signer's field pages before consent and Finish. A failed page stays blocked through redraw. Resizing a long document queues nearby pages and signing checks with two renders at a time. Both field editors wait for current page metrics before accepting placement.
+
+- Holding Enter toggles a guided signing checkbox only once.
+- The brand link leaves the browser’s context menu available when the Popover API is missing.
+- Agreement detail shows the reminder schedule only while signing is open. The expiry time stays in the header of an expired agreement.
+- Closed signing links show the sender byline when available. Activity names the person emailed about a bounced invitation.
+- The landing hero and pricing card label the displayed sending allowance as the default.
+- Certificate logo failures log the cause without personal data or URLs.
+- Certificate layout reuses measurements of repeated text. The 20-signer test took 1.15 s in isolation on 29 Dec 2026, down from 1.63 s with the same assertions.
+- The PDF upload test compares every frozen byte using the same metadata dates.
+- The upload documentation distinguishes page failures from whole-file refusals and identifies where browser tests retry. The sending guide explains how to retry with a lower-resolution scan.
+- Review checks typed addresses for verified workspace membership before explaining how each signer signs.
 
 - Browser PDF previews, field placement and signing now load JavaScript scan decoders, CMaps and standard fonts. New PDFs that the viewer can't show in full are refused during upload, in a separate process with time and memory limits. Existing stored files are not rechecked, but signing pauses when the viewer finds an image it can't decode or a font it can't load.
 

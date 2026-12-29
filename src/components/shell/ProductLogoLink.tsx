@@ -75,6 +75,7 @@ export function ProductLogoLink({ href, newTab }: Pick<ComponentProps<typeof Pag
       target={newTab ? "_blank" : undefined} rel={newTab ? "noopener noreferrer" : undefined}
       aria-haspopup="menu" aria-expanded={point !== null} aria-controls={point ? menuId : undefined}
       onContextMenu={(event) => {
+        if (typeof HTMLElement.prototype.showPopover !== "function") return;
         if ("pointerType" in event.nativeEvent && event.nativeEvent.pointerType === "touch") return;
         event.preventDefault();
         const bounds = event.currentTarget.getBoundingClientRect();
@@ -82,6 +83,7 @@ export function ProductLogoLink({ href, newTab }: Pick<ComponentProps<typeof Pag
         else open(bounds.left, bounds.bottom);
       }}
       onKeyDown={(event) => {
+        if (typeof HTMLElement.prototype.showPopover !== "function") return;
         if (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey)) return;
         event.preventDefault();
         const bounds = event.currentTarget.getBoundingClientRect();

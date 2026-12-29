@@ -465,6 +465,18 @@ describe("Stage A3 signer flow (/sign/[token] and /agreements/[id]/sign)", () =>
     expect(await screen.findByRole("button", { name: "Finish" })).toBeEnabled();
   });
 
+  it("cancels the repeated Enter click on a guided checkbox but allows the next press", async () => {
+    const { user, access, next, save } = await revisionedSigning(["checkbox", "text"]);
+    await user.click(next);
+    await user.keyboard("{Enter}");
+    const checked = screen.getByRole("button", { name: /Checked/ });
+    expect(checked).toHaveFocus();
+    expect(fireEvent.keyDown(checked, { key: "Enter", repeat: true })).toBe(false);
+    expect(save).toHaveBeenCalledExactlyOnceWith(access, "checkbox", true, 1);
+    await user.keyboard("{Enter}");
+    expect(save).toHaveBeenLastCalledWith(access, "checkbox", false, 2);
+  });
+
   it("keeps keyboard focus on the guided checkbox across two Space presses", async () => {
     const { user, access, next, save } = await revisionedSigning(["checkbox", "text"]);
     await user.click(next);
