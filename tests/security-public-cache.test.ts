@@ -60,11 +60,15 @@ it("re-probes the first failure after a pass, reuses a repeated one, and logs on
     const { GET } = await import("@/app/health/route");
     expect(await status(GET)).toBe(503);
     const timing = expect.any(Number);
-    expect(warn.mock.calls).toStrictEqual([["Health probe failed", {
+    expect(warn).toHaveBeenCalledTimes(1);
+    const [line, ...rest] = warn.mock.calls[0] as [string, ...unknown[]];
+    expect(rest).toStrictEqual([]);
+    expect(line).toMatch(/^Health probe failed \{[^\n]*\}$/);
+    expect(JSON.parse(line.slice("Health probe failed ".length))).toStrictEqual({
       failed: ["storage"],
       elapsedMs: { database: timing, email: timing, storage: timing, conversion: timing },
       timedOut: false,
-    }]]);
+    });
     // A monitor's confirming re-check a second later probes again instead of repeating the failure.
     expect(await status(GET)).toBe(200);
     expect(mocks.fetch).toHaveBeenCalledTimes(2);

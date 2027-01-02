@@ -88,11 +88,11 @@ async function probe() {
   const ok = databaseOk && email.ok && sealOk && storageOk && conversionOk;
   if (!ok) {
     const flags = { database: databaseOk, email: email.ok, seal: sealOk, storage: storageOk, conversion: conversionOk };
-    // Names and timings only, so a slow dependency can be told from a failing one.
-    console.warn("Health probe failed", {
+    // Names and timings only, on one line so a log filter on the prefix keeps them.
+    console.warn(`Health probe failed ${JSON.stringify({
       failed: Object.entries(flags).filter(([, passed]) => !passed).map(([name]) => name),
       elapsedMs, timedOut: signal.aborted,
-    });
+    })}`);
   }
   return {
     ok, database: { ok: databaseOk }, email, seal: { ok: sealOk },
