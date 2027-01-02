@@ -37,6 +37,42 @@ it("shares the health probes, serves separate no-store responses, and refreshes 
   } finally { clock.mockRestore(); vi.unstubAllGlobals(); }
 });
 
+it("probes again right after a failure and logs only the failing names and timings", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(100_000);
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const upstream = {
+    select: () => upstream, eq: () => upstream, lte: () => upstream, order: () => upstream, limit: () => upstream,
+    is: () => upstream, not: () => upstream, or: () => upstream,
+    maybeSingle: async () => ({ data: null, error: null }),
+  };
+  mocks.admin.mockReset().mockReturnValue({ from: () => upstream, storage: { getBucket: mocks.bucket } });
+  mocks.bucket.mockReset()
+    .mockResolvedValueOnce({ data: { public: true, id: "private bucket identifier" }, error: null })
+    .mockResolvedValue({ data: { public: false }, error: null });
+  mocks.fetch.mockReset().mockImplementation(async () => new Response(null));
+  vi.stubGlobal("fetch", mocks.fetch);
+  try {
+    vi.resetModules();
+    const { GET } = await import("@/app/health/route");
+    const failed = await GET();
+    expect(failed.status).toBe(503);
+    expect(await failed.json()).toMatchObject({ ok: false, storage: { ok: false } });
+    const timing = expect.any(Number);
+    expect(warn.mock.calls).toStrictEqual([["Health probe failed", {
+      failed: ["storage"],
+      elapsedMs: { database: timing, email: timing, storage: timing, conversion: timing },
+      timedOut: false,
+    }]]);
+    // The confirming re-check a second later probes again instead of repeating the failure.
+    const confirming = await GET();
+    expect(confirming.status).toBe(200);
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
+    await GET();
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledTimes(1);
+  } finally { clock.mockRestore(); warn.mockRestore(); vi.unstubAllGlobals(); }
+});
+
 it("serves the last good landing limits during a failed refresh and omits unavailable defaults on first load", async () => {
   let now = 100_000;
   const clock = vi.spyOn(Date, "now").mockImplementation(() => now);

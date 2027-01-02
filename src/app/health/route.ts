@@ -64,13 +64,17 @@ async function checkConversion(signal: AbortSignal) {
 
 async function probe() {
   const now = Date.now();
+  const started = performance.now();
+  const elapsedMs: Record<string, number> = {};
+  const timed = <T>(name: string, work: Promise<T>) =>
+    work.finally(() => { elapsedMs[name] = Math.round(performance.now() - started); });
   const signal = AbortSignal.timeout(probeTimeoutMs);
   const client = Promise.resolve().then(() => getSupabaseAdmin(signal));
   const [databaseOk, email, storageOk, conversionOk] = await Promise.all([
-    client.then(checkDatabase).catch(() => false),
-    client.then((admin) => checkEmail(admin, now)).catch(() => ({ ok: false, oldestDueAgeSeconds: null })),
-    client.then(checkStorage).catch(() => false),
-    checkConversion(signal).catch(() => false),
+    timed("database", client.then(checkDatabase)).catch(() => false),
+    timed("email", client.then((admin) => checkEmail(admin, now))).catch(() => ({ ok: false, oldestDueAgeSeconds: null })),
+    timed("storage", client.then(checkStorage)).catch(() => false),
+    timed("conversion", checkConversion(signal)).catch(() => false),
   ]);
   let sealOk = false;
   try {
@@ -80,6 +84,14 @@ async function probe() {
     // A health probe can outlive the configuration that was valid at boot.
   }
   const ok = databaseOk && email.ok && sealOk && storageOk && conversionOk;
+  if (!ok) {
+    const flags = { database: databaseOk, email: email.ok, seal: sealOk, storage: storageOk, conversion: conversionOk };
+    // Names and timings only, so a slow dependency can be told from a failing one.
+    console.warn("Health probe failed", {
+      failed: Object.entries(flags).filter(([, passed]) => !passed).map(([name]) => name),
+      elapsedMs, timedOut: signal.aborted,
+    });
+  }
   return {
     ok, database: { ok: databaseOk }, email, seal: { ok: sealOk },
     storage: { ok: storageOk }, conversion: { ok: conversionOk },
@@ -89,7 +101,8 @@ async function probe() {
 export async function GET() {
   const result = cached && cached.expires > Date.now() ? cached.result : await (inFlight ??= probe()
     .then((result) => {
-      cached = { result, expires: Date.now() + probeTtlMs };
+      // A failure is never reused: a monitor's confirming re-check must probe again.
+      if (result.ok) cached = { result, expires: Date.now() + probeTtlMs };
       return result;
     }).finally(() => { inFlight = undefined; }));
   return Response.json(result, {

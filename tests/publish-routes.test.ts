@@ -28,6 +28,8 @@ beforeAll(async () => { seal = await makeSealTestIdentity({ now: now.getTime() }
 async function health() {
   // Each scenario represents a fresh process with its own configured probes.
   vi.resetModules();
+  // Next's console patch needs the server runtime; the failure log itself is pinned in security-public-cache.
+  vi.spyOn(console, "warn").mockImplementation(() => {});
   return (await import("@/app/health/route")).GET();
 }
 
