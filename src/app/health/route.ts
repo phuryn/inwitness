@@ -13,10 +13,12 @@ const probeTtlMs = 5_000;
 type Client = ReturnType<typeof getSupabaseAdmin>;
 let cached: { result: Awaited<ReturnType<typeof probe>>; expires: number } | undefined;
 let inFlight: ReturnType<typeof probe> | undefined;
+let lastOk = true;
 
 async function checkDatabase(client: Client) {
-  const { error } = await client.from("workspaces").select("id", { head: true }).limit(1);
-  return !error;
+  const { error, status } = await client.from("workspaces").select("id", { head: true }).limit(1);
+  // The SDK turns an empty 404 into a 204 without an error, so only a 200 proves the table answered.
+  return !error && status === 200;
 }
 
 async function checkEmail(client: Client, now: number) {
@@ -101,8 +103,10 @@ async function probe() {
 export async function GET() {
   const result = cached && cached.expires > Date.now() ? cached.result : await (inFlight ??= probe()
     .then((result) => {
-      // A failure is never reused: a monitor's confirming re-check must probe again.
-      if (result.ok) cached = { result, expires: Date.now() + probeTtlMs };
+      // The first failure after a pass is not reused, so a monitor's confirming re-check probes again;
+      // a repeated failure is reused like a pass, keeping public callers to one probe set per window.
+      if (result.ok || !lastOk) cached = { result, expires: Date.now() + probeTtlMs };
+      lastOk = result.ok;
       return result;
     }).finally(() => { inFlight = undefined; }));
   return Response.json(result, {

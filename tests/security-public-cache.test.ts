@@ -14,7 +14,7 @@ it("shares the health probes, serves separate no-store responses, and refreshes 
   const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
   const upstream = {
     select: () => upstream, eq: () => upstream, lte: () => upstream, order: () => upstream, limit: () => upstream,
-    is: () => upstream, not: () => upstream, or: () => upstream,
+    is: () => upstream, not: () => upstream, or: () => upstream, status: 200,
     maybeSingle: async () => ({ data: null, error: null }),
   };
   mocks.admin.mockClear().mockReturnValue({ from: () => upstream, storage: { getBucket: mocks.bucket } });
@@ -37,39 +37,48 @@ it("shares the health probes, serves separate no-store responses, and refreshes 
   } finally { clock.mockRestore(); vi.unstubAllGlobals(); }
 });
 
-it("probes again right after a failure and logs only the failing names and timings", async () => {
-  const clock = vi.spyOn(Date, "now").mockReturnValue(100_000);
+it("re-probes the first failure after a pass, reuses a repeated one, and logs only names and timings", async () => {
+  let now = 100_000;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   const upstream = {
     select: () => upstream, eq: () => upstream, lte: () => upstream, order: () => upstream, limit: () => upstream,
-    is: () => upstream, not: () => upstream, or: () => upstream,
+    is: () => upstream, not: () => upstream, or: () => upstream, status: 200,
     maybeSingle: async () => ({ data: null, error: null }),
   };
+  const bucket = (passes: boolean) => ({ data: { public: !passes, id: "private bucket identifier" }, error: null });
   mocks.admin.mockReset().mockReturnValue({ from: () => upstream, storage: { getBucket: mocks.bucket } });
   mocks.bucket.mockReset()
-    .mockResolvedValueOnce({ data: { public: true, id: "private bucket identifier" }, error: null })
-    .mockResolvedValue({ data: { public: false }, error: null });
+    .mockResolvedValueOnce(bucket(false)).mockResolvedValueOnce(bucket(true))
+    .mockResolvedValueOnce(bucket(false)).mockResolvedValueOnce(bucket(false))
+    .mockResolvedValue(bucket(true));
   mocks.fetch.mockReset().mockImplementation(async () => new Response(null));
   vi.stubGlobal("fetch", mocks.fetch);
+  const status = async (GET: () => Promise<Response>) => (await GET()).status;
   try {
     vi.resetModules();
     const { GET } = await import("@/app/health/route");
-    const failed = await GET();
-    expect(failed.status).toBe(503);
-    expect(await failed.json()).toMatchObject({ ok: false, storage: { ok: false } });
+    expect(await status(GET)).toBe(503);
     const timing = expect.any(Number);
     expect(warn.mock.calls).toStrictEqual([["Health probe failed", {
       failed: ["storage"],
       elapsedMs: { database: timing, email: timing, storage: timing, conversion: timing },
       timedOut: false,
     }]]);
-    // The confirming re-check a second later probes again instead of repeating the failure.
-    const confirming = await GET();
-    expect(confirming.status).toBe(200);
+    // A monitor's confirming re-check a second later probes again instead of repeating the failure.
+    expect(await status(GET)).toBe(200);
     expect(mocks.fetch).toHaveBeenCalledTimes(2);
-    await GET();
-    expect(mocks.fetch).toHaveBeenCalledTimes(2);
-    expect(warn).toHaveBeenCalledTimes(1);
+    now += 5_001;
+    expect(await status(GET)).toBe(503);
+    expect(await status(GET)).toBe(503);
+    expect(mocks.fetch).toHaveBeenCalledTimes(4);
+    // A failure that repeats is reused for the window, so public callers can't make it probe faster.
+    expect(await status(GET)).toBe(503);
+    expect(mocks.fetch).toHaveBeenCalledTimes(4);
+    now += 5_001;
+    expect(await status(GET)).toBe(200);
+    expect(mocks.fetch).toHaveBeenCalledTimes(5);
+    expect(warn).toHaveBeenCalledTimes(3);
   } finally { clock.mockRestore(); warn.mockRestore(); vi.unstubAllGlobals(); }
 });
 

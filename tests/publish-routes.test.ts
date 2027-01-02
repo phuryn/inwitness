@@ -122,6 +122,7 @@ it("answers readiness without checking an unavailable database or overdue queue"
 function mockDatabase({ pending, expired, heldCompletion, paused, databaseFails, emailFails, heldCompletionFails }: Probe = {}, dependencies?: {
   storage?: "unavailable" | "public" | "hung";
   conversion?: "unavailable" | "hung";
+  database?: "hung" | "missing";
 }) {
   request.mockImplementation(async (input, init) => {
     const url = new URL(String(input));
@@ -148,6 +149,9 @@ function mockDatabase({ pending, expired, heldCompletion, paused, databaseFails,
     expect(query.get("limit")).toBe("1");
     if (url.pathname === "/rest/v1/workspaces") {
       expect(init?.method).toBe("HEAD");
+      if (dependencies?.database === "hung") return hung();
+      // An absent endpoint answers a HEAD with an empty 404.
+      if (dependencies?.database === "missing") return new Response(null, { status: 404 });
       return new Response(null, { status: databaseFails ? 403 : 200 });
     }
     if (url.pathname === "/rest/v1/email_outbox") {
@@ -231,7 +235,7 @@ it("reports 503 when the seal certificate reaches its 30-day renewal window", as
 
 it.each([
   { storage: "unavailable" }, { storage: "public" }, { storage: "hung" },
-  { conversion: "unavailable" }, { conversion: "hung" },
+  { conversion: "unavailable" }, { conversion: "hung" }, { database: "hung" }, { database: "missing" },
 ] as const)("reports a bounded, redacted failure for %j", async (dependencies) => {
   configureConverter();
   mockDatabase({}, dependencies);
@@ -241,7 +245,7 @@ it.each([
   expect(response.status).toBe(503);
   expect(await response.json()).toStrictEqual({
     ok: false,
-    database: { ok: true },
+    database: { ok: !("database" in dependencies) },
     email: { ok: true, oldestDueAgeSeconds: null },
     seal: { ok: true },
     storage: { ok: !("storage" in dependencies) },

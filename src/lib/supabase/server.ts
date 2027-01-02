@@ -48,6 +48,8 @@ export function getSupabaseAdmin(deadline?: AbortSignal): SupabaseClient<Databas
       global: {
         fetch: (input, init) => uncachedFetchWithTimeout(input, init, deadline),
       },
+      // The SDK can't see a deadline passed through fetch, so it would retry an expired probe for seconds.
+      ...(deadline ? { db: { retry: false } } : {}),
     }
   );
   if (!deadline) {
